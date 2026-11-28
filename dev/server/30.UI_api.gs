@@ -199,8 +199,11 @@ var UIAPI = (function () {
   function hashPendingPasswords_() {
     var s = ss_().getSheetByName(SHEETS.users);
     if (!s || s.getLastRow() < 2) return;
-    ensureUserColumns_(s);
-    var n = s.getLastRow() - 1, W = USERS_HEADER.length;
+    // The new columns must never keep anybody from logging in: if they cannot be added (protected tab, full sheet),
+    // passwords are handled as before and the PINs wait.
+    var wide = true;
+    try { ensureUserColumns_(s); } catch (e) { wide = false; console.error('UI_Users columns: ' + e); }
+    var n = s.getLastRow() - 1, W = wide ? USERS_HEADER.length : UCOL.active;
     var rows = s.getRange(2, 1, n, W).getValues();
     rows.forEach(function (r, i) {
       var row = i + 2, readable = readableRole_(roleOf_(r[2]));
@@ -209,9 +212,10 @@ var UIAPI = (function () {
         var active = r[UCOL.active - 1];
         r[UCOL.hash - 1] = hashPassword_(String(r[UCOL.plain - 1]), salt); r[UCOL.salt - 1] = salt;
         s.getRange(row, UCOL.plain, 1, 4).setValues([['', r[UCOL.hash - 1], salt, active === '' ? true : active]]);
-        s.getRange(row, UCOL.readable).setValue(readable ? String(r[UCOL.plain - 1]) : '');
+        if (wide) { try { s.getRange(row, UCOL.readable).setValue(readable ? String(r[UCOL.plain - 1]) : ''); } catch (e) { console.error('UI_Users readable: ' + e); } }
       }
-      var pin = String(r[UCOL.pinNew - 1]).trim();
+      if (!wide) return;
+      var pin = String(r[UCOL.pinNew - 1] === undefined ? '' : r[UCOL.pinNew - 1]).trim();
       if (pin !== '' && pin.charAt(0) !== '!') {
         var why = '';
         if (!/^\d{4}$/.test(pin)) why = '4 digits';
