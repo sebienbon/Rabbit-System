@@ -59,6 +59,7 @@ dev/tests/                          tests serveur (faux Sheet, node --test) + te
 - **La web app** a une seule adresse, utilisée par l'app, le POS et le staff gear :
   `https://script.google.com/macros/s/AKfycbwtm3tI5vEvnxyzSFIsvcd2lJ7pQ3scoR_LweGWFXF3wJc4gf3Es9FcdXmE4K7yxNJKoA/exec`
   Exécution « en tant que moi » (propriétaire), accès « Tout le monde » (anonyme). Chaque action vérifie elle-même une session ou une clé.
+- **En service depuis le 28/11/2026 : version 295** (liste unique des comptes : colonnes I à M de `UI_Users`, rôle maintenance, action `directory`, `pos_staff` v2). Version précédente, pour revenir en arrière : **294** (Déployer → Gérer les déploiements → crayon → choisir la version 294). Le 28/11, le fichier `30.UI_api` de l'éditeur a été mis à jour par Claude Code et vérifié identique au dépôt (même longueur, même empreinte).
 - **Mettre à jour le serveur** = Déployer → Gérer les déploiements → crayon sur le déploiement existant → **Nouvelle version**. Jamais « Nouveau déploiement » : cela changerait l'adresse.
 - **Exception : les déclencheurs horaires** (`B24_run`, `CI_cleanup`) exécutent le code **enregistré** (Head). Ils n'ont pas besoin d'un déploiement.
 - **L'interface** : un `git push` sur `main` suffit, avec la constante `VERSION` de `sw.js` changée pour que les postes se mettent à jour.
