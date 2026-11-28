@@ -458,7 +458,8 @@ var UIAPI = (function () {
     var caller = auth_(session_(body.token));
     if (caller.role !== 'manager' && caller.role !== 'admin') throw apiError_('forbidden', 'Only the POS account can read the staff');
     withLock_(hashPendingPasswords_);
-    return { v: 2, rounds: HASH_ROUNDS, staff: readUsers_().filter(function (u) { return u.username !== caller.username; }).map(function (u) {
+    // Maintenance is not POS staff: left out here, so a POS of before 28/11 does not take them for the reception.
+    return { v: 2, rounds: HASH_ROUNDS, staff: readUsers_().filter(function (u) { return u.username !== caller.username && u.role !== 'maintenance'; }).map(function (u) {
       return { username: u.username, name: u.name, role: u.role, active: u.active, pinHash: u.pinHash, pinSalt: u.pinSalt };
     }) };
   }

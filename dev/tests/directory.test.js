@@ -81,7 +81,7 @@ test('the POS reads everybody with the PIN hash, never a password', () => {
   const pos = login(env, 'bar-pos', 'pw-pos').token;
   const r = env.call({ action: 'pos_staff', token: pos });
   assert.ok(r.ok); assert.strictEqual(r.v, 2); assert.strictEqual(r.rounds, 2000);
-  assert.deepStrictEqual(r.staff.map(s => `${s.username}:${s.role}`), ['iky:staff', 'sebastien:admin', 'manager:manager', 'angga:gear', 'mugeni:maintenance']);
+  assert.deepStrictEqual(r.staff.map(s => `${s.username}:${s.role}`), ['iky:staff', 'sebastien:admin', 'manager:manager', 'angga:gear']);
   const a = r.staff.find(s => s.username === 'angga');
   assert.strictEqual(a.pinHash, hash('4444', a.pinSalt));
   assert.ok(!JSON.stringify(r).includes('pw-') && r.staff.every(s => s.hash === undefined && s.salt === undefined));
