@@ -206,6 +206,28 @@ var CHECKIN = (function () {
     if (!r) throw err_('unknown_device', 'Please check in at the reception');
     return { guest: String(r[C.name]), room: String(r[C.room]), departure: cellYmd_(r[C.dep]) };
   }
+  /** Extension (34.Extend.gs): the booking this phone was checked in for (same rule as whoami). */
+  function stayOf(key) {
+    var hash = keyHash_(key), today = ymd_(new Date());
+    var r = rows_().filter(function (x) {
+      return String(x[C.key]) === hash && String(x[C.status]) === ST.done && (!cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today);
+    }).pop();
+    if (!r) throw err_('unknown_device', 'Please see the reception');
+    return { bookId: String(r[C.book]).replace(/^'/, ''), guest: String(r[C.name]), bookName: String(r[C.bookName]), room: String(r[C.room]),
+      departure: cellYmd_(r[C.dep]), device: hash.slice(0, 16) };
+  }
+  /** After an extension: the people of this booking keep their phone (menu, extend) until the new departure. */
+  function moveDeparture(bookId, departure) {
+    bookId = String(bookId); departure = date_(departure);
+    if (!bookId || !departure) return 0;
+    var n = 0;
+    rows_().forEach(function (r) {
+      if (String(r[C.book]).replace(/^'/, '') !== bookId || String(r[C.status]) !== ST.done) return;
+      if (cellYmd_(r[C.dep]) && cellYmd_(r[C.dep]) >= departure) return;
+      var ch = {}; ch[C.dep] = departure; setCells_(r.rowNo, ch); n++;
+    });
+    return n;
+  }
 
   // ---------- the menu of the bar POS (owner 18/11) ----------
   // The table QR opens menu.html on sebienbon.github.io (the only site that can read the phone key). It asks a pass
@@ -411,7 +433,8 @@ var CHECKIN = (function () {
     if (DESK[a]) return DESK[a](body, ui);
     throw err_('unknown_action', 'Unknown action');
   }
-  return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
+  return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
+    actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 
 /** Run once from the editor: tab CI_Guests, the Drive folder for passport photos, the daily cleanup. */

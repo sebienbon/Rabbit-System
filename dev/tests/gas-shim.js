@@ -160,6 +160,7 @@ function makeEnv({ sheets = {}, tz = 'Asia/Singapore' } = {}) {
   vm.runInContext(fs.readFileSync(__dirname + '/../server/30.UI_api.gs', 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(__dirname + '/../server/32.Checkin.gs', 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(__dirname + '/../server/33.Housekeeping.gs', 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(__dirname + '/../server/34.Extend.gs', 'utf8'), ctx);
   const call = body => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
   return { ctx, book, props, call, mails, mailFail, triggers, drive, cache, fetches };
 }

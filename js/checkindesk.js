@@ -8,6 +8,7 @@ import { tokenFor } from './auth.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const day = ymd => { if (!ymd) return ''; const [y, m, d] = ymd.split('-'); return `${d}/${m}`; };
 const POLL_MS = 2000;
+const rp = n => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 const hm = iso => { if (!iso) return ''; const t = new Date(iso); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
 const STATUS = { filling: ['Filling in…', 'wait'], ready: ['Ready', 'ok'] };
 
@@ -34,6 +35,12 @@ export async function renderCheckin(root, d) {
     call('hk_day').then(r => { ci.hk = r; }).catch(e => { ci.hkError = e.code === 'unknown_action' ? 'off' : e.message; })
       .finally(() => { ci.hkLoading = false; rerender(); });
   }
+  // Extensions (owner 01/12, 34.Extend.gs): made here or by the guest from the room QR; the last 24 h are listed.
+  if (!ci.exRecent && !ci.exLoading && !ci.exOff) {
+    ci.exLoading = true;
+    call('ex_recent').then(r => { ci.exRecent = r; }).catch(e => { if (e.code === 'unknown_action') ci.exOff = true; })
+      .finally(() => { ci.exLoading = false; rerender(); });
+  }
   // a guest's answer (clean.html) shows by itself: looked for every minute while this list is on screen
   if (!ci.hkTimer) ci.hkTimer = setInterval(() => {
     if (ci.sid || !document.querySelector('.ci') || document.hidden || ci.waSent || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return;
@@ -42,6 +49,7 @@ export async function renderCheckin(root, d) {
   const hk = ci.hk || { arrivals: [], departures: [] };
   const inOf = id => hk.arrivals.find(a => a.bookId === id);
   const where = x => `${esc(x.room)}${x.unit ? ' · ' + esc(x.unit) : ''}`;
+  const exBtn = x => ci.exOff ? '' : `<button type="button" class="ghost small" data-ex="${esc(x.bookId)}">Extend</button>`;
   const markBtn = (x, type) => x.at
     ? `<span class="cidone">✓ ${type === 'in' ? 'In' : 'Out'} ${hm(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</span> <button type="button" class="tool" data-hk="${type}" data-id="${esc(x.bookId)}" data-undo="1">Undo</button>`
     : `<button type="button" class="${type === 'out' ? 'primary' : 'ghost'} small" data-hk="${type}" data-id="${esc(x.bookId)}">${type === 'in' ? 'In' : 'Out'}</button>`;
@@ -59,15 +67,36 @@ export async function renderCheckin(root, d) {
       ${ci.waFail === x.bookId ? `<div class="cinote">WhatsApp Web is probably not connected on this computer. Open <b>web.whatsapp.com</b>, connect it with the hostel's phone (Linked devices), then tap WhatsApp again.</div>` : ''}</div>
     <span>${x.phones.length > 1 ? `<select class="tool" data-waphone="${esc(x.bookId)}">${x.phones.map(p => `<option value="${esc(p.number)}">${esc(p.label)}</option>`).join('')}</select> ` : ''}
       ${x.phones.length ? `<button type="button" class="${x.due && !x.askedAt && !x.answer ? 'primary' : 'ghost'} small" data-wa="${esc(x.bookId)}">WhatsApp</button>` : `<button type="button" class="ghost small" data-wanum="${esc(x.bookId)}">+ Number</button>`}
+      ${exBtn(x)}
       ${x.answer ? `<button type="button" class="tool" data-clean="none" data-id="${esc(x.bookId)}">Undo</button>`
         : `<button type="button" class="ghost small" data-clean="yes" data-id="${esc(x.bookId)}">Yes</button> <button type="button" class="ghost small" data-clean="no" data-id="${esc(x.bookId)}">No</button>`}</span></li>`;
   const dueStays = stays.filter(x => x.due || x.askedAt || x.answer), otherStays = stays.filter(x => !(x.due || x.askedAt || x.answer));
   const staying = stays.length ? `<h3>Staying · room cleaning <span class="muted">· ask the guest before the cleaning of every 3 days</span></h3>
     ${dueStays.length ? `<ul class="cilist">${dueStays.map(stayRow).join('')}</ul>` : `<p class="muted">${hk.dueKnown ? 'No room is due for its cleaning today.' : 'The housekeeping app has not said yet which rooms are due.'}</p>`}
     ${otherStays.length ? `<details ${ci.staysOpen ? 'open' : ''} id="ciStays"><summary class="muted">Other guests staying · ${otherStays.length}</summary><ul class="cilist">${otherStays.map(stayRow).join('')}</ul></details>` : ''}` : '';
+  const ex = ci.ex;
+  const exPanel = ex ? `<div class="ciex"><b>Extend · ${esc(ex.name)}</b> <span class="muted">· ${where(ex)} · leaving ${day(ex.departure)}</span>
+      ${ex.done ? `<div class="cidone">✓ ${ex.done.live ? `Booked in Beds24 (booking ${esc(ex.done.bookId)})` : 'TEST MODE: nothing booked in Beds24'} ·
+          ${esc(ex.done.room)}${ex.done.unit ? ' · ' + esc(ex.done.unit) : ''} · ${ex.done.nights} night${ex.done.nights > 1 ? 's' : ''} · until ${day(ex.done.departure)} · ${rp(ex.done.total)}
+          ${ex.done.chargeWarning ? '<br><b>Check the price line of this booking in Beds24.</b>' : ''}</div>
+        <button type="button" class="ghost small" data-exclose="1">Close</button>`
+      : `<div>Nights: ${[1, 2, 3, 4, 5, 6, 7].map(n => `<button type="button" class="${ex.nights === n ? 'primary' : 'ghost'} small" data-exn="${n}">${n}</button>`).join(' ')}
+          <button type="button" class="tool" data-exclose="1">Cancel</button></div>
+        ${ex.busy && !ex.options ? '<p class="muted">Looking in Beds24…</p>' : ''}
+        ${ex.options ? (ex.options.choices.length ? `<div>${ex.options.choices[0].kind === 'other_room' ? '<p>The bed is taken for these nights. Free rooms:</p>' : ''}
+            ${ex.options.choices.map(c => `<label class="exchoice"><input type="radio" name="exch" value="${esc(c.id)}" ${ex.choice === c.id ? 'checked' : ''}>
+              <span><b>${c.kind === 'same' ? 'Same bed / room' + (c.unit ? ' (' + esc(c.unit) + ')' : '') : c.kind === 'same_room_other_bed' ? 'Same room, another bed (Beds24 chooses)' : esc(c.room)}</b>
+              · ${rp(c.total)} <span class="muted">(${rp(c.perNight)} / night, direct price)</span></span></label>`).join('')}
+            <div class="muted">${day(ex.options.firstNight)} → ${day(ex.options.departure)} · a new booking in Beds24, Unpaid at the reception on its day</div>
+            <button type="button" class="primary small" data-exgo="1" ${ex.choice && !ex.busy ? '' : 'disabled'}>${ex.busy ? 'Booking…' : 'Book the extension'}</button></div>`
+          : `<p>${ex.options.why === 'group' ? 'Several people on a dorm booking: extend in Beds24 (one booking per bed).' : ex.options.why === 'already' ? 'These nights are already booked for this guest in Beds24.' : 'No free bed for these nights: see Beds24.'}</p>`) : ''}`}
+      ${ex.error ? `<p class="cinote">${esc(ex.error)}</p>` : ''}</div>` : '';
+  const exList = ci.exRecent && ci.exRecent.extensions.length ? `<h3>Extensions · last 24 h ${ci.exRecent.live ? '' : '<span class="badge noshow">Test mode</span>'}</h3>
+    <ul class="cilist">${ci.exRecent.extensions.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}${x.unit ? ' · ' + esc(x.unit) : ''} · +${x.nights} night${x.nights > 1 ? 's' : ''} → until ${day(x.departure)} · ${rp(x.total)}
+      · ${x.source === 'guest QR' ? 'by the guest (phone)' : 'by ' + esc(x.by)} ${hm(x.at)}${x.bookId ? ' · booking ' + esc(x.bookId) : ''}</span></div></li>`).join('')}</ul>` : '';
   const leaving = hk.departures.length ? `<h3>Leaving today <span class="muted">· tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}</span></h3>
     <ul class="cilist">${hk.departures.map(x => `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${where(x)} · ${x.guests} guest${x.guests > 1 ? 's' : ''}</span></div>
-      <span>${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<p class="muted">Nobody leaves today in Beds24.</p>' : '');
+      <span>${exBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<p class="muted">Nobody leaves today in Beds24.</p>' : '');
   const list = ci.arrivals || [];
   const groups = [['Arriving today', list.filter(b => b.arrival === ci.today)], ['Arrived yesterday', list.filter(b => b.arrival < ci.today)],
     ['Arriving tomorrow', list.filter(b => b.arrival > ci.today)]].filter(g => g[1].length);
@@ -79,6 +108,8 @@ export async function renderCheckin(root, d) {
     ${ci.loading ? '<p class="muted">Loading the arrivals from Beds24…</p>' : ''}
     ${ci.error ? `<p class="cinote">${esc(ci.error)} <button type="button" class="ghost small" id="ciRetry">Try again</button></p>` : ''}
     ${ci.hkError && ci.hkError !== 'off' ? `<p class="cinote">In / Out: ${esc(ci.hkError)}</p>` : ''}
+    ${exPanel}
+    ${exList}
     ${leaving}
     ${staying}
     ${groups.map(([title, g]) => `<h3>${title}</h3><ul class="cilist">${g.map(b => `<li>
@@ -92,7 +123,34 @@ export async function renderCheckin(root, d) {
     <form id="ciWalk" class="ciwalk"><input type="text" id="ciName" placeholder="Guest name" maxlength="60" value="${esc(ci.walkin)}">
       <button type="submit" class="ghost">Start check-in</button></form>
   </section>`;
-  root.querySelector('#ciReload').onclick = () => { ci.arrivals = null; ci.error = ''; ci.hk = null; ci.hkError = ''; rerender(); };
+  root.querySelector('#ciReload').onclick = () => { ci.arrivals = null; ci.error = ''; ci.hk = null; ci.hkError = ''; ci.exRecent = null; rerender(); };
+  // Extend (34.Extend.gs)
+  const exOpts = async n => {
+    const e = ci.ex; e.nights = n; e.options = null; e.choice = ''; e.error = ''; e.busy = true; rerender();
+    try {
+      const r = await call('ex_options', { bookId: e.bookId, nights: n });
+      if (ci.ex !== e || e.nights !== n) return;
+      e.options = r.options; e.choice = r.options.choices.length === 1 ? r.options.choices[0].id : '';
+    } catch (err) { e.error = err.message; }
+    e.busy = false; rerender();
+  };
+  root.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => {
+    const x = stays.concat(hk.departures).find(s => s.bookId === b.dataset.ex);
+    ci.ex = { bookId: x.bookId, name: x.name, room: x.room, unit: x.unit, departure: x.departure, nights: 0, options: null, choice: '', busy: false, error: '', rid: '' };
+    rerender(); root.querySelector('.ciex')?.scrollIntoView({ block: 'nearest' });
+  });
+  root.querySelectorAll('[data-exn]').forEach(b => b.onclick = () => { if (!ci.ex.busy || !ci.ex.options) exOpts(Number(b.dataset.exn)); });
+  root.querySelectorAll('[data-exclose]').forEach(b => b.onclick = () => { ci.ex = null; rerender(); });
+  root.querySelectorAll('input[name=exch]').forEach(r => r.onchange = () => { ci.ex.choice = r.value; rerender(); });
+  const exGo = root.querySelector('[data-exgo]');
+  if (exGo) exGo.onclick = async () => {
+    const e = ci.ex, c = e.options.choices.find(x => x.id === e.choice);
+    if (!c || !confirm(`Book ${e.nights} more night${e.nights > 1 ? 's' : ''} for ${e.name}: ${c.kind === 'other_room' ? c.room : e.room}, ${rp(c.total)}?`)) return;
+    e.busy = true; e.error = ''; e.rid = e.rid || (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)); rerender();
+    try { const r = await call('ex_book', { bookId: e.bookId, nights: e.nights, choice: c.id, rid: e.rid }); e.done = r.booked; e.rid = ''; ci.exRecent = null; ci.hk = null; }
+    catch (err) { e.error = err.message; if (!err.network) e.rid = ''; }
+    e.busy = false; rerender();
+  };
   const sd = root.querySelector('#ciStays'); if (sd) sd.ontoggle = () => { ci.staysOpen = sd.open; };
   const hkCall = async (action, body) => { try { ci.hk = await call(action, body); ci.hkError = ''; } catch (e) { ci.hkError = e.message; } rerender(); };
   root.querySelectorAll('[data-wa]').forEach(b => b.onclick = async () => {

@@ -2839,6 +2839,10 @@ var UIAPI = (function () {
       if (!fn && /^hk_/.test(String(body.action)) && typeof HK !== 'undefined') {
         fn = function (b) { return HK.handle(b, { user: function (t) { return publicUser_(auth_(session_(t))); } }); };
       }
+      // Extend a stay (34.Extend.gs, owner 01/12): from the desk (session token) or the guest's phone (check-in key).
+      if (!fn && /^ex_/.test(String(body.action)) && typeof EXTEND !== 'undefined') {
+        fn = function (b) { return EXTEND.handle(b, { user: function (t) { return publicUser_(auth_(session_(t))); } }); };
+      }
       if (!fn) throw apiError_('unknown_action', 'Unknown action');
       var out = fn(body);
       out.ok = true;

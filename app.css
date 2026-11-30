@@ -762,3 +762,12 @@ textarea.ganote { font: inherit; }
 .ci .tool:hover { color: var(--accent); background: var(--accent-bg); }
 .ci .ciscan { background: var(--accent-bg); color: var(--accent-deep); border-radius: var(--radius-sm); padding: 12px 14px; font-weight: 700; }
 .ci .cinote { background: var(--warn-bg); color: var(--warn); border-radius: var(--radius-sm); padding: 10px 14px; font-weight: 700; }
+
+/* Extend a stay (owner 01/12) */
+.ci .ciex { background: var(--accent-bg, #F3EDFC); color: var(--ink); border: 2px solid var(--line, #E7DEF4); border-radius: var(--radius-sm); padding: 12px 14px; margin: 10px 0; }
+.ci .ciex > div { margin-top: 8px; }
+.ci .ciex .primary { min-width: 0; padding: 6px 14px; font-size: .95rem; }
+.ci .ciex [data-exn] { min-width: 40px; }
+.ci .ciex .exchoice { display: flex; gap: 10px; align-items: center; justify-content: flex-start; margin: 6px 0; padding: 8px 10px; background: #fff; border-radius: 10px; cursor: pointer; font-weight: 400; width: auto; text-align: left; }
+.ci .ciex .exchoice input { width: auto; margin: 0; flex: none; }
+.ci .ciex .exchoice b { white-space: nowrap; }

@@ -1,0 +1,250 @@
+/**
+ * 34.Extend.gs — Extend a stay (owner 01/12/2026), from the desk (Check-in tab) or from the guest's phone
+ * (room QR → staff app page → "Stay longer" → extend.html on sebienbon.github.io).
+ *
+ * An extension is a NEW Beds24 booking (rule of the hostel: a prolongation is a separate booking), starting the
+ * night the current stay ends, same guest, at the booking-page price = the "Direct" daily price (−10 % of the OTA
+ * price, yield included). The sync (31.Beds24_sync.gs) already links it to the guest and makes it Unpaid on its day.
+ *
+ * Where the guest sleeps (owner 01/12):
+ *   - the same bed / room when it is free for all the nights;
+ *   - in a dorm, another bed of the same room is fine (Beds24 picks the free bed);
+ *   - another room: the choices are shown with their price; nothing simple → "please see the reception".
+ * Only a phone checked in at the desk (its key, 32.Checkin.gs) may extend: the same proof as for the POS menu.
+ *
+ * Guest (device key):  ex_hello {key}  ·  ex_options {key, nights}  ·  ex_book {key, nights, choice, rid}
+ * Desk (session token): ex_options {token, bookId, nights}  ·  ex_book {token, bookId, nights, choice, rid}  ·  ex_recent {token}
+ *
+ * Script Properties: EX_LIVE = yes to really create bookings (otherwise ex_book answers what it WOULD create).
+ * Before EX_goLive: run EX_probe('<a booking id staying now>') from the editor and read the log (prices, rooms).
+ */
+var EXTEND = (function () {
+  var MAX_NIGHTS = 7;                 // owner 01/12: 1 to 7 nights, more at the desk in Beds24
+  var GUEST_PER_DAY = 3;              // bookings one phone may create in a day
+  var LOG = 'EX_Log';
+  var HEAD = ['At', 'Source', 'By', 'Booking extended', 'New booking', 'Guest', 'Room', 'Bed / room', 'First night', 'Departure',
+    'Nights', 'Total (direct price)', 'Mode'];
+  var TZ = 'Asia/Singapore';
+  // Beds24 room types (roomId) — see dev/notes/systeme-reception-beds24.md §2.3 and §6.1
+  var DORMS = ['353054', '460594', '460592', '460593', '353328', '460595']; // sold by the bed: another bed = same room
+  var FEMALE = ['353054', '353328'];                                         // Familly Rabbit Cave, Gd Ma Female Dorm
+
+  function err_(code, message) { var e = new Error(message || code); e.apiCode = code; return e; }
+  function props_() { return PropertiesService.getScriptProperties(); }
+  function live_() { return props_().getProperty('EX_LIVE') === 'yes'; }
+  function ymd_(d) { return Utilities.formatDate(d, TZ, 'yyyy-MM-dd'); }
+  function parse_(s) { return Utilities.parseDate(s, TZ, 'yyyy-MM-dd'); }
+  function plus_(s, n) { return ymd_(new Date(parse_(s).getTime() + n * 86400000 + 3600000)); } // +1 h: no DST surprise
+  function lock_(fn) {
+    var l = LockService.getScriptLock();
+    if (!l.tryLock(15000)) throw err_('busy', 'The server is busy, try again');
+    try { return fn(); } finally { l.releaseLock(); }
+  }
+  function beds24_() { if (typeof B24 === 'undefined' || !B24.offer) throw err_('no_beds24', 'Beds24 is not connected'); return B24; }
+  function nights_(v) {
+    var n = Number(v);
+    if (!(n >= 1 && n <= MAX_NIGHTS && Math.floor(n) === n)) throw err_('bad_nights', 'Choose 1 to ' + MAX_NIGHTS + ' nights');
+    return n;
+  }
+  function sheet_() {
+    var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName(LOG);
+    if (!s) { s = ss.insertSheet(LOG); s.getRange(1, 1, 1, HEAD.length).setValues([HEAD]); s.setFrozenRows(1); }
+    return s;
+  }
+  function logRows_() {
+    var s = sheet_(), n = s.getLastRow();
+    return n < 2 ? [] : s.getRange(2, 1, n - 1, HEAD.length).getValues();
+  }
+  var units_ = null; // [{roomId, room, unitId, unit}] — kept 6 h: Beds24 allows 60 calls per 5 minutes for the account
+  function unitList_() {
+    if (units_) return units_;
+    var cache = CacheService.getScriptCache(), raw = cache.get('EX_UNITS');
+    if (raw) { try { units_ = JSON.parse(raw); return units_; } catch (e) { /* read again */ } }
+    try { units_ = beds24_().units() || []; } catch (e) { units_ = []; }
+    if (units_.length) cache.put('EX_UNITS', JSON.stringify(units_), 21600);
+    return units_;
+  }
+  function roomName_(roomId) {
+    var u = unitList_().filter(function (x) { return x.roomId === String(roomId); })[0];
+    return u ? u.room : ('Room ' + roomId);
+  }
+  function unitName_(roomId, unitId) {
+    var u = unitList_().filter(function (x) { return x.roomId === String(roomId) && x.unitId === String(unitId); })[0];
+    return u ? u.unit : String(unitId || '');
+  }
+
+  /**
+   * The stay to extend: the LAST booking of the chain (an extension made here is extended again from its end).
+   * Returns the raw Beds24 booking of that last part + the first booking id (the one the phone was checked in for).
+   */
+  function current_(bookId) {
+    var root = String(bookId), last = root;
+    logRows_().forEach(function (r) { if (String(r[3]) === last && r[4] && String(r[12]) === 'live') last = String(r[4]); });
+    var b = beds24_().booking(last);
+    if (!b) throw err_('no_booking', 'This booking is not in Beds24 any more. Please see the reception');
+    if (String(b.status) === '0' || String(b.status) === '4') throw err_('no_booking', 'This booking is cancelled. Please see the reception');
+    return { root: root, b: b };
+  }
+
+  /** Everything the guest / the desk can choose for `nights` nights after the current stay. */
+  function options_(bookId, nights) {
+    var cur = current_(bookId), b = cur.b, api = beds24_();
+    var roomId = String(b.roomId), unitId = String(b.unitId || ''), first = plus_(String(b.lastNight), 1), last = plus_(first, nights - 1);
+    var today = ymd_(new Date());
+    if (first < today) throw err_('stay_over', 'This stay is over. Please see the reception');
+    var adults = Number(b.numAdult) || 1, children = Number(b.numChild) || 0;
+    var base = { bookId: String(b.bookId), root: cur.root, guest: (String(b.guestFirstName || '') + ' ' + String(b.guestName || '')).trim(),
+      room: roomName_(roomId), roomId: roomId, unitId: unitId, unit: unitName_(roomId, unitId), firstNight: first, departure: plus_(last, 1), nights: nights, _b: b };
+    // several people on one dorm booking: two bookings or a price per person are needed (§6.1) → the desk
+    if (DORMS.indexOf(roomId) >= 0 && adults + children > 1) return withChoices_(base, [], 'group');
+    var mine = api.roomNights(roomId, first, last);
+    // already booked again (in Beds24 by hand, same e-mail or same name) → do not sell the nights twice
+    var email = String(b.guestEmail || '').toLowerCase();
+    var again = mine.filter(function (x) { return x.bookId !== String(b.bookId) && x.firstNight === first && ((email && x.email === email) || x.name === base.guest); })[0];
+    if (again) return withChoices_(base, [], 'already');
+    var offer = api.offer(b.propId || '', first, last, adults, children).rooms;
+    var own = offer[roomId], choices = [];
+    var bedFree = unitId && !mine.some(function (x) { return x.unitId === unitId && x.bookId !== String(b.bookId); });
+    if (own && own.avail > 0 && own.price > 0) {
+      if (bedFree) choices.push({ id: 'same', kind: 'same', roomId: roomId, unitId: unitId, room: base.room, unit: base.unit, total: own.price });
+      else if (DORMS.indexOf(roomId) >= 0) choices.push({ id: 'samebed', kind: 'same_room_other_bed', roomId: roomId, unitId: '', room: base.room, unit: '', total: own.price });
+    }
+    if (!choices.length) { // another room: every type the booking page sells for all these nights
+      Object.keys(offer).forEach(function (rid) {
+        var o = offer[rid];
+        if (!(o.avail > 0 && o.price > 0)) return;
+        if (FEMALE.indexOf(rid) >= 0 && FEMALE.indexOf(roomId) < 0) return; // a female dorm is offered only to a guest already in one
+        if (DORMS.indexOf(rid) >= 0 && adults + children > 1) return;
+        choices.push({ id: 'room' + rid, kind: 'other_room', roomId: rid, unitId: '', room: roomName_(rid), unit: '', total: o.price });
+      });
+      choices.sort(function (a, c) { return a.total - c.total; });
+    }
+    return withChoices_(base, choices, choices.length ? '' : 'full');
+  }
+  function withChoices_(base, choices, why) {
+    choices.forEach(function (c) { c.perNight = Math.round(c.total / base.nights); });
+    base.choices = choices; base.why = why; // why: '' | full | group | already
+    return base;
+  }
+  function public_(o) { var x = {}; Object.keys(o).forEach(function (k) { if (k.charAt(0) !== '_') x[k] = o[k]; }); return x;
+  }
+
+  /** Creates the extension (or, before EX_goLive, says what it would create). Inside the lock, checked again. */
+  function book_(bookId, nights, choiceId, source, by, rid, guestLimitKey) {
+    rid = String(rid || '').slice(0, 40);
+    var cache = CacheService.getScriptCache();
+    if (rid) { var done = cache.get('EX_R_' + rid); if (done) return JSON.parse(done); } // the same tap sent twice
+    return lock_(function () {
+      if (rid) { var again = cache.get('EX_R_' + rid); if (again) return JSON.parse(again); }
+      if (guestLimitKey && Number(cache.get(guestLimitKey) || 0) >= GUEST_PER_DAY) throw err_('too_many', 'Please see the reception');
+      var o = options_(bookId, nights);
+      var c = o.choices.filter(function (x) { return x.id === String(choiceId); })[0];
+      if (!c) throw err_('gone', o.choices.length ? 'This choice is not available any more. Please choose again' : 'No free bed for these nights. Please see the reception');
+      var b = o._b;
+      var fields = { roomId: c.roomId, firstNight: o.firstNight, lastNight: plus_(o.departure, -1), status: '1',
+        numAdult: String(Number(b.numAdult) || 1), numChild: String(Number(b.numChild) || 0),
+        guestFirstName: String(b.guestFirstName || ''), guestName: String(b.guestName || ''), guestEmail: String(b.guestEmail || ''),
+        guestPhone: String(b.guestPhone || ''), guestMobile: String(b.guestMobile || ''), guestCountry: String(b.guestCountry || ''),
+        price: String(c.total), checkAvailability: true, notifyGuest: false, notifyHost: false,
+        refererEditable: 'Extension', flagText: 'Extension',
+        notes: 'Extension of booking ' + o.bookId + ' (' + source + (by ? ', ' + by : '') + '), direct price' };
+      if (c.unitId) fields.unitId = c.unitId;
+      var out = { bookId: '', extended: o.bookId, guest: o.guest, room: c.room, unit: c.unit || (c.kind === 'same_room_other_bed' ? 'another bed' : ''),
+        kind: c.kind, firstNight: o.firstNight, departure: o.departure, nights: o.nights, total: c.total, live: live_() };
+      if (out.live) {
+        out.bookId = beds24_().create(fields);
+        // the sync reads the room charge lines: Beds24 may not write one for a booking made by the API
+        try {
+          if (!(beds24_().charges(out.bookId) > 0)) {
+            var day = Utilities.formatDate(parse_(o.firstNight), TZ, 'EEEE, d MMMM yyyy');
+            beds24_().addCharge(out.bookId, c.room + ' ' + day + ' · extension ' + o.nights + ' night' + (o.nights > 1 ? 's' : ''), c.total);
+          }
+        } catch (e) { console.error(e); out.chargeWarning = true; }
+        if (typeof CHECKIN !== 'undefined' && CHECKIN.moveDeparture) CHECKIN.moveDeparture(o.root, o.departure);
+      } else {
+        out.wouldCreate = fields;
+      }
+      sheet_().appendRow([new Date(), source, by || '', o.bookId, out.bookId, o.guest, c.room, out.unit, o.firstNight, o.departure,
+        o.nights, c.total, out.live ? 'live' : 'test']);
+      if (guestLimitKey) cache.put(guestLimitKey, String(Number(cache.get(guestLimitKey) || 0) + 1), 86400);
+      if (rid) cache.put('EX_R_' + rid, JSON.stringify(out), 21600);
+      return out;
+    });
+  }
+
+  // ---------- guest (device key from the check-in) ----------
+  function guestStay_(body) {
+    if (typeof CHECKIN === 'undefined' || !CHECKIN.stayOf) throw err_('unknown_device', 'Please see the reception');
+    return CHECKIN.stayOf(body.key);
+  }
+  function hello(body) {
+    var s = guestStay_(body);
+    return { guest: s.guest, room: s.room, departure: s.departure, maxNights: MAX_NIGHTS };
+  }
+  function guestOptions(body) {
+    var s = guestStay_(body);
+    return { options: public_(options_(s.bookId, nights_(body.nights))) };
+  }
+  function guestBook(body) {
+    var s = guestStay_(body);
+    return { booked: book_(s.bookId, nights_(body.nights), body.choice, 'guest QR', s.guest, body.rid, 'EX_G_' + s.device + '_' + ymd_(new Date())) };
+  }
+
+  // ---------- desk (reception session) ----------
+  function deskUser_(body, ui) {
+    var u = ui.user(body.token);
+    if (u.role === 'gear') throw err_('forbidden', 'The gear account does not extend stays');
+    return u;
+  }
+  function bookId_(v) { var s = String(v || '').replace(/[^0-9]/g, ''); if (!s) throw err_('no_booking', 'No booking'); return s; }
+  function deskOptions(body, ui) { deskUser_(body, ui); return { options: public_(options_(bookId_(body.bookId), nights_(body.nights))) }; }
+  function deskBook(body, ui) {
+    var u = deskUser_(body, ui);
+    return { booked: book_(bookId_(body.bookId), nights_(body.nights), body.choice, 'reception', u.name || u.username || '', body.rid, '') };
+  }
+  /** The extensions of the last 24 hours, newest first (the desk sees what guests did from their phone). */
+  function recent(body, ui) {
+    deskUser_(body, ui);
+    var since = Date.now() - 86400000;
+    return { live: live_(), extensions: logRows_().filter(function (r) { return r[0] instanceof Date && r[0].getTime() >= since; }).reverse().map(function (r) {
+      return { at: r[0].toISOString(), source: String(r[1]), by: String(r[2]), extended: String(r[3]), bookId: String(r[4]), guest: String(r[5]),
+        room: String(r[6]), unit: String(r[7]), firstNight: r[8] instanceof Date ? ymd_(r[8]) : String(r[8]),
+        departure: r[9] instanceof Date ? ymd_(r[9]) : String(r[9]), nights: Number(r[10]), total: Number(r[11]), mode: String(r[12]) };
+    }) };
+  }
+
+  function handle(body, ui) {
+    var a = String(body.action);
+    if (body.key && !body.token) {
+      if (a === 'ex_hello') return hello(body);
+      if (a === 'ex_options') return guestOptions(body);
+      if (a === 'ex_book') return guestBook(body);
+    } else {
+      if (a === 'ex_options') return deskOptions(body, ui);
+      if (a === 'ex_book') return deskBook(body, ui);
+      if (a === 'ex_recent') return recent(body, ui);
+    }
+    throw err_('unknown_action', 'Unknown action');
+  }
+
+  /** Editor only: what Beds24 answers for a booking staying now (read the log). Writes nothing. */
+  function probe(bookId) {
+    var b = beds24_().booking(bookId);
+    Logger.log('Booking: ' + JSON.stringify({ bookId: b && b.bookId, propId: b && b.propId, roomId: b && b.roomId, unitId: b && b.unitId,
+      firstNight: b && b.firstNight, lastNight: b && b.lastNight, numAdult: b && b.numAdult }));
+    var first = plus_(String(b.lastNight), 1);
+    var o = beds24_().offer(b.propId || '', first, first, Number(b.numAdult) || 1, Number(b.numChild) || 0);
+    Logger.log('getAvailabilities (1 night from ' + first + '), raw: ' + JSON.stringify(o.raw).slice(0, 3000));
+    Logger.log('Read as: ' + JSON.stringify(o.rooms));
+    Logger.log('Options for 1 night: ' + JSON.stringify(public_(options_(bookId, 1))));
+    return 'see the log';
+  }
+  return { handle: handle, probe: probe, MAX_NIGHTS: MAX_NIGHTS };
+})();
+
+/** Editor: EX_probe('12345678') with a booking staying now — shows Beds24's prices and the choices. Writes nothing. */
+function EX_probe(bookId) { return EXTEND.probe(bookId); }
+/** Editor: extensions really create bookings in Beds24 from now on. */
+function EX_goLive() { PropertiesService.getScriptProperties().setProperty('EX_LIVE', 'yes'); return 'live'; }
+/** Editor: back to test mode (ex_book only says what it would create). */
+function EX_pause() { PropertiesService.getScriptProperties().setProperty('EX_LIVE', 'no'); return 'test mode'; }

@@ -1,0 +1,144 @@
+// Extend a stay (34.Extend.gs, owner 01/12): from the guest's phone (check-in key) or the desk; same bed, another
+// bed of the same dorm, or another room with its price; a new Beds24 booking at the direct price; test mode first.
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+const { makeEnv } = require('./gas-shim');
+
+const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
+const DAY = 86400000;
+const TODAY = ymd(Date.now()), TOMORROW = ymd(Date.now() + DAY), AGO2 = ymd(Date.now() - 2 * DAY);
+const plus = (s, n) => ymd(Date.parse(s + 'T12:00:00+08:00') + n * DAY);
+const KEY = 'a'.repeat(64);
+const hash = k => crypto.createHash('sha256').update('ci:' + k, 'utf8').digest('hex');
+
+function env0({ booking = {}, others = [], rooms = null, live = false } = {}) {
+  const env = makeEnv({ sheets: { 'Entries': [['Date']], 'Entries Manual': [['Date']], 'New guest': [['']] } });
+  env.ctx.UI_setup();
+  env.book['UI_Users'].appendRow(['ayu', 'Ayu', 'staff', 'r1@x', 'pw', '', '', '']);
+  env.book['UI_Users'].appendRow(['gear1', 'Gear', 'gear', 'g@x', 'pw', '', '', '']);
+  env.ctx.CI_setup();
+  if (live) env.props.EX_LIVE = 'yes';
+  const db = { '100': Object.assign({ bookId: '100', propId: '160163', roomId: '460592', unitId: '2', firstNight: AGO2, lastNight: TODAY,
+    numAdult: 1, numChild: 0, guestFirstName: 'Ana', guestName: 'Lopez', guestEmail: 'ana@x.com', status: '1' }, booking) };
+  env.db = db; env.created = []; env.charges = []; env.offers = [];
+  env.rooms = rooms || { '460592': { avail: 1, price: 144000 } };
+  env.ctx.B24 = {
+    booking: id => (db[id] ? JSON.parse(JSON.stringify(db[id])) : null),
+    units: () => [
+      { roomId: '460592', room: 'Bola Bola', unitId: '1', unit: '1' }, { roomId: '460592', room: 'Bola Bola', unitId: '2', unit: '2' },
+      { roomId: '353330', room: 'Double inside building', unitId: '1', unit: 'Passion' }, { roomId: '353330', room: 'Double inside building', unitId: '2', unit: 'Bamboo 1' },
+      { roomId: '353328', room: 'Gd Ma Female Dorm', unitId: '1', unit: 'Gd mother 1' }, { roomId: '460595', room: 'Tree House', unitId: '1', unit: '1' }],
+    roomNights: (roomId, f, l) => others.filter(x => x.roomId === roomId && x.firstNight <= l && x.lastNight >= f),
+    offer: (propId, f, l, a, c) => { env.offers.push({ propId, f, l, a, c }); return { rooms: JSON.parse(JSON.stringify(env.rooms)), raw: {} }; },
+    create: fields => { env.created.push(fields); const id = String(900 + env.created.length);
+      db[id] = Object.assign({ bookId: id, propId: '160163', status: '1', unitId: fields.unitId || '1' }, fields); return id; },
+    charges: () => 0,
+    addCharge: (id, d, a) => env.charges.push({ id, d, a }),
+  };
+  // a phone checked in for booking 100, leaving tomorrow
+  env.book['CI_Guests'].appendRow([new Date(), 'CI1', '100', 'Ana Lopez', 'Ana Lopez', 'Bola Bola', AGO2, TOMORROW, hash(KEY), 'X1', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P1', '']);
+  return env;
+}
+const login = (env, u) => env.call({ action: 'login', username: u, password: 'pw', deviceId: 'dev-' + u }).token;
+
+test('an unknown phone is sent to the reception; a known one sees its stay', () => {
+  const env = env0();
+  assert.strictEqual(env.call({ action: 'ex_hello', key: 'b'.repeat(64) }).error, 'unknown_device');
+  assert.strictEqual(env.call({ action: 'ex_hello', key: 'not-a-key' }).error, 'bad_key');
+  const r = env.call({ action: 'ex_hello', key: KEY });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual([r.guest, r.room, r.departure, r.maxNights], ['Ana Lopez', 'Bola Bola', TOMORROW, 7]);
+});
+
+test('same bed free: one choice at the booking-page price, from the night the stay ends', () => {
+  const env = env0();
+  const r = env.call({ action: 'ex_options', key: KEY, nights: 3 });
+  assert.ok(r.ok, JSON.stringify(r));
+  const o = r.options;
+  assert.deepStrictEqual([o.firstNight, o.departure, o.why, o.unit], [TOMORROW, plus(TOMORROW, 3), '', '2']);
+  assert.deepStrictEqual(o.choices.map(c => [c.id, c.kind, c.total, c.perNight]), [['same', 'same', 144000, 48000]]);
+  assert.deepStrictEqual(env.offers[0], { propId: '160163', f: TOMORROW, l: plus(TOMORROW, 2), a: 1, c: 0 });
+  assert.ok(!('_b' in o), 'the raw booking does not leave the server');
+  assert.strictEqual(env.call({ action: 'ex_options', key: KEY, nights: 8 }).error, 'bad_nights');
+  assert.strictEqual(env.call({ action: 'ex_options', key: KEY, nights: 0 }).error, 'bad_nights');
+});
+
+test('test mode: nothing is created in Beds24, the log says what would be', () => {
+  const env = env0();
+  const r = env.call({ action: 'ex_book', key: KEY, nights: 2, choice: 'same', rid: 'r1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.strictEqual(r.booked.live, false);
+  assert.strictEqual(env.created.length, 0);
+  const w = r.booked.wouldCreate;
+  assert.deepStrictEqual([w.roomId, w.unitId, w.firstNight, w.lastNight, w.price, w.checkAvailability, w.status, w.guestEmail],
+    ['460592', '2', TOMORROW, plus(TOMORROW, 1), '144000', true, '1', 'ana@x.com']);
+  assert.strictEqual(env.book['EX_Log'].data.length, 2);
+  assert.strictEqual(env.book['EX_Log'].data[1][12], 'test');
+});
+
+test('live: the booking is created, a room charge added when Beds24 wrote none, the phone stays valid, the next extension follows', () => {
+  const env = env0({ live: true });
+  const r = env.call({ action: 'ex_book', key: KEY, nights: 2, choice: 'same', rid: 'r1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual([r.booked.bookId, r.booked.departure, r.booked.total], ['901', plus(TOMORROW, 2), 144000]);
+  assert.strictEqual(env.created.length, 1);
+  assert.match(env.created[0].notes, /Extension of booking 100 \(guest QR, Ana Lopez\)/);
+  assert.strictEqual(env.charges.length, 1);
+  assert.match(env.charges[0].d, /^Bola Bola /, 'the charge starts with the room name, as the sync reads it');
+  const ci = env.book['CI_Guests'].data[1];
+  assert.strictEqual(String(ci[7]), plus(TOMORROW, 2), 'the check-in row follows the new departure');
+  // same tap twice: one booking only
+  env.call({ action: 'ex_book', key: KEY, nights: 2, choice: 'same', rid: 'r1' });
+  assert.strictEqual(env.created.length, 1);
+  // extend again: from the end of the extension (booking 901), not from booking 100
+  const o = env.call({ action: 'ex_options', key: KEY, nights: 1 }).options;
+  assert.deepStrictEqual([o.bookId, o.firstNight], ['901', plus(TOMORROW, 2)]);
+});
+
+test('dorm bed taken by someone else: another bed of the same room, Beds24 chooses it', () => {
+  const env = env0({ others: [{ roomId: '460592', bookId: '555', unitId: '2', firstNight: TOMORROW, lastNight: TOMORROW, email: 'z@z', name: 'Zed' }] });
+  const o = env.call({ action: 'ex_options', key: KEY, nights: 1 }).options;
+  assert.deepStrictEqual(o.choices.map(c => [c.id, c.kind, c.unitId]), [['samebed', 'same_room_other_bed', '']]);
+  const r = env.call({ action: 'ex_book', key: KEY, nights: 1, choice: 'samebed' });
+  assert.ok(!('unitId' in r.booked.wouldCreate), 'no unit: Beds24 assigns a free bed');
+});
+
+test('private room taken: the other rooms with their price, cheapest first; a female dorm only for a guest already in one', () => {
+  const env = env0({ booking: { roomId: '353330', unitId: '1' },
+    others: [{ roomId: '353330', bookId: '556', unitId: '1', firstNight: TOMORROW, lastNight: TOMORROW, email: '', name: 'Other' }],
+    rooms: { '353330': { avail: 1, price: 297000 }, '460595': { avail: 2, price: 117000 }, '353328': { avail: 1, price: 153000 }, '460592': { avail: 0, price: 144000 } } });
+  const o = env.call({ action: 'ex_options', key: KEY, nights: 1 }).options;
+  assert.deepStrictEqual(o.choices.map(c => [c.kind, c.room, c.total]),
+    [['other_room', 'Tree House', 117000], ['other_room', 'Double inside building', 297000]]);
+});
+
+test('nothing free → full; two people on a dorm booking or nights already booked again → the desk', () => {
+  let env = env0({ rooms: { '460592': { avail: 0, price: 144000 } } });
+  let o = env.call({ action: 'ex_options', key: KEY, nights: 1 }).options;
+  assert.deepStrictEqual([o.choices.length, o.why], [0, 'full']);
+  assert.strictEqual(env.call({ action: 'ex_book', key: KEY, nights: 1, choice: 'same' }).error, 'gone');
+  env = env0({ booking: { numAdult: 2 } });
+  assert.strictEqual(env.call({ action: 'ex_options', key: KEY, nights: 1 }).options.why, 'group');
+  env = env0({ others: [{ roomId: '460592', bookId: '777', unitId: '2', firstNight: TOMORROW, lastNight: plus(TOMORROW, 3), email: 'ana@x.com', name: 'Ana Lopez' }] });
+  assert.strictEqual(env.call({ action: 'ex_options', key: KEY, nights: 1 }).options.why, 'already');
+});
+
+test('a phone creates at most 3 extensions a day', () => {
+  const env = env0();
+  for (let i = 0; i < 3; i++) assert.ok(env.call({ action: 'ex_book', key: KEY, nights: 1, choice: 'same', rid: 'x' + i }).ok);
+  assert.strictEqual(env.call({ action: 'ex_book', key: KEY, nights: 1, choice: 'same', rid: 'x9' }).error, 'too_many');
+});
+
+test('desk: any booking by its id, the gear account refused, the last 24 h listed', () => {
+  const env = env0({ live: true }), token = login(env, 'ayu');
+  const o = env.call({ action: 'ex_options', token, bookId: '100', nights: 2 });
+  assert.ok(o.ok, JSON.stringify(o));
+  assert.strictEqual(o.options.choices[0].id, 'same');
+  const r = env.call({ action: 'ex_book', token, bookId: '100', nights: 2, choice: 'same', rid: 'd1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.match(env.created[0].notes, /\(reception, Ayu\)/);
+  assert.strictEqual(env.call({ action: 'ex_options', token: login(env, 'gear1'), bookId: '100', nights: 1 }).error, 'forbidden');
+  const rec = env.call({ action: 'ex_recent', token });
+  assert.deepStrictEqual(rec.extensions.map(x => [x.extended, x.bookId, x.nights, x.mode]), [['100', '901', 2, 'live']]);
+});

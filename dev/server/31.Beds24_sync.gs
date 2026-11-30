@@ -523,7 +523,53 @@ var B24 = (function () {
     } catch (e) { /* no unit names: the Units tab is filled by hand */ }
     return out;
   }
-  return { run: run, setup: setup, arrivals: arrivals, house: house, units: units };
+  // ---------- extension of a stay (34.Extend.gs, owner 01/12): small, raw calls, the logic is in EXTEND ----------
+  /** One booking as Beds24 gives it (with its invoice), or null. */
+  function booking(bookId) { return readBooking_(bookId); }
+  /**
+   * What the booking page would sell for these nights (getAvailabilities, no key needed): {roomId: {avail, price}}.
+   * The price is the booking-page price, i.e. the "Direct" daily price (−10 %) with the yield multiplier.
+   * `raw` keeps Beds24's answer for EX_probe (its format is not documented).
+   */
+  function offer(propId, firstNight, lastNight, numAdult, numChild) {
+    var co = ymd_(addDays_(Utilities.parseDate(lastNight, TS_TZ, 'yyyy-MM-dd'), 1));
+    var r = call_('getAvailabilities', { checkIn: compact_(firstNight), checkOut: compact_(co), propId: String(propId),
+      numAdult: String(numAdult || 1), numChild: String(numChild || 0) });
+    var out = {};
+    Object.keys(r || {}).forEach(function (k) {
+      var x = r[k];
+      if (!x || typeof x !== 'object' || !/^\d+$/.test(k)) return;
+      out[k] = { avail: Number(x.roomsavail) || 0, price: num_(x.price) };
+    });
+    return { rooms: out, raw: r };
+  }
+  /** Bookings of one room type that sleep at least one night between firstNight and lastNight (cancelled left out). */
+  function roomNights(roomId, firstNight, lastNight) {
+    var d0 = Utilities.parseDate(firstNight, TS_TZ, 'yyyy-MM-dd');
+    var list = call_('getBookings', { roomId: String(roomId), arrivalFrom: compact_(ymd_(addDays_(d0, -90))), arrivalTo: compact_(lastNight) });
+    return (Array.isArray(list) ? list : []).filter(function (b) {
+      return !cancelled_(b) && String(b.firstNight) <= lastNight && String(b.lastNight) >= firstNight;
+    }).map(function (b) {
+      return { bookId: String(b.bookId), unitId: String(b.unitId || ''), firstNight: String(b.firstNight), lastNight: String(b.lastNight),
+        email: String(b.guestEmail || '').toLowerCase(), name: guestName0_(b) };
+    });
+  }
+  /** A new booking (setBooking without bookId). Returns the new booking id, or throws with Beds24's answer. */
+  function create(fields) {
+    var r = call_('setBooking', fields);
+    var id = r && (r.bookId || (r.booking && r.booking.bookId));
+    if (!id) throw new Error('Beds24 did not create the booking: ' + JSON.stringify(r).slice(0, 300));
+    return String(id);
+  }
+  /** Total of the room charges of a booking (0 when Beds24 put no invoice line). */
+  function charges(bookId) { var b = readBooking_(bookId); return b ? charges_(b) : 0; }
+  /** Adds one room charge line to a booking (the description starts with the room name, as Beds24 writes it). */
+  function addCharge(bookId, description, amount) {
+    var r = call_('setBooking', { bookId: String(bookId), invoice: [{ description: description, qty: '1', price: String(amount), vatRate: '0' }] });
+    if (!r || !r.success) throw new Error('Beds24 refused the charge for booking ' + bookId + ': ' + JSON.stringify(r).slice(0, 200));
+  }
+  return { run: run, setup: setup, arrivals: arrivals, house: house, units: units,
+    booking: booking, offer: offer, roomNights: roomNights, create: create, charges: charges, addCharge: addCharge };
 })();
 
 function B24_run() { return B24.run(); }
