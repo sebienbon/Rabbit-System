@@ -484,6 +484,9 @@ async function openGuide(anchor) {
     actions: [
       { label: 'Start the guide (English)', run: () => startDeskTour(key, 'en', () => afterSync()) },
       { label: 'Mulai panduan (Bahasa Indonesia)', run: () => startDeskTour(key, 'id', () => afterSync()) },
+      ...(key === 'open' ? [] : [
+        { label: 'The whole app (English)', run: () => startDeskTour('app', 'en', () => afterSync()) },
+        { label: 'Seluruh aplikasi (Bahasa Indonesia)', run: () => startDeskTour('app', 'id', () => afterSync()) }]),
     ],
   });
 }

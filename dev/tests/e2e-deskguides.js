@@ -14,10 +14,10 @@ const shots = __dirname + '/shots/desk'; fs.mkdirSync(shots, { recursive: true }
   p.on('pageerror', e => errors.push(e.message));
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   const centred = {};
-  const guide = async (name, lang) => {
+  const guide = async (name, lang, m = lang === 'en' ? 0 : 1) => {
     await p.click('#who [data-help]');
     await p.waitForSelector('.tour-menu');
-    await p.click(`.tour-menu [data-m="${lang === 'en' ? 0 : 1}"]`);
+    await p.click(`.tour-menu [data-m="${m}"]`);
     let n = 0;
     for (;;) {
       await p.waitForSelector('.tour-card:not(.busy) .tour-n'); await p.waitForTimeout(120);
@@ -53,6 +53,7 @@ const shots = __dirname + '/shots/desk'; fs.mkdirSync(shots, { recursive: true }
     await both('open');
     await p.fill('#cash', '1387750'); await p.click('#openForm button.primary');
     await p.waitForSelector('[data-tab="sell"]');
+    { const a = await guide('app', 'en', 2), b = await guide('app', 'id', 3); assert.strictEqual(a, b); console.log(`  ✓ app (whole app): ${a} steps`); }
     await tab('checkin'); await p.waitForSelector('text=Leaving today'); await p.waitForSelector('[data-book]');
     await both('checkin');
     await p.click('[data-book]'); await p.waitForSelector('#ciValidate');
