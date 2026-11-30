@@ -49,7 +49,10 @@ export async function renderCheckin(root, d) {
   const hk = ci.hk || { arrivals: [], departures: [] };
   const inOf = id => hk.arrivals.find(a => a.bookId === id);
   const where = x => `${esc(x.room)}${x.unit ? ' · ' + esc(x.unit) : ''}`;
-  const exBtn = x => ci.exOff ? '' : `<button type="button" class="ghost small" data-ex="${esc(x.bookId)}">Extend</button>`;
+  // volunteers and other people with no Beds24 booking (owner 01/12): no Extend; Out any day; the last day changes here
+  const tag = x => x.house ? ` <span class="badge">${esc(x.house)}</span>` : '';
+  const untilBtn = x => x.house ? `<button type="button" class="ghost small" data-until="${esc(x.bookId)}" data-dep="${esc(x.departure)}">Change last day</button>` : '';
+  const exBtn = x => ci.exOff || x.house ? '' : `<button type="button" class="ghost small" data-ex="${esc(x.bookId)}">Extend</button>`;
   const markBtn = (x, type) => x.at
     ? `<span class="cidone">✓ ${type === 'in' ? 'In' : 'Out'} ${hm(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</span> <button type="button" class="tool" data-hk="${type}" data-id="${esc(x.bookId)}" data-undo="1">Undo</button>`
     : `<button type="button" class="${type === 'out' ? 'primary' : 'ghost'} small" data-hk="${type}" data-id="${esc(x.bookId)}">${type === 'in' ? 'In' : 'Out'}</button>`;
@@ -60,7 +63,9 @@ export async function renderCheckin(root, d) {
   const stayState = x => x.answer === 'yes' ? `<span class="cidone">✓ Yes, clean${x.answerBy === 'guest' ? ' · the guest answered' : x.answerBy ? ' · ' + esc(x.answerBy) : ''}</span>`
     : x.answer === 'no' ? `<span class="badge noshow">No cleaning${x.answerBy === 'guest' ? ' · the guest answered' : ''}</span>`
     : x.askedAt ? `<span class="muted">Asked ${hm(x.askedAt)} · no answer yet</span>` : '';
-  const stayRow = x => `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${where(x)} · until ${day(x.departure)}</span>
+  const houseRow = x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}</span></div>
+    <span>${untilBtn(x)} <button type="button" class="ghost small" data-hk="out" data-id="${esc(x.bookId)}" data-early="1">Check out</button></span></li>`;
+  const stayRow = x => x.house ? houseRow(x) : `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${where(x)} · until ${day(x.departure)}</span>
       ${x.due ? ' <span class="badge">Cleaning day</span>' : ''} ${stayState(x)}
       ${ci.waSent === x.bookId ? `<div class="cinote">Did the message leave? <button type="button" class="primary small" data-wasent="${esc(x.bookId)}">Yes, sent</button>
         <button type="button" class="ghost small" data-wafail="1">No</button></div>` : ''}
@@ -70,10 +75,14 @@ export async function renderCheckin(root, d) {
       ${exBtn(x)}
       ${x.answer ? `<button type="button" class="tool" data-clean="none" data-id="${esc(x.bookId)}">Undo</button>`
         : `<button type="button" class="ghost small" data-clean="yes" data-id="${esc(x.bookId)}">Yes</button> <button type="button" class="ghost small" data-clean="no" data-id="${esc(x.bookId)}">No</button>`}</span></li>`;
-  const dueStays = stays.filter(x => x.due || x.askedAt || x.answer), otherStays = stays.filter(x => !(x.due || x.askedAt || x.answer));
-  const staying = stays.length ? `<h3>Staying · room cleaning <span class="muted">· ask the guest before the cleaning of every 3 days</span></h3>
+  const dueStays = stays.filter(x => !x.house && (x.due || x.askedAt || x.answer)), otherStays = stays.filter(x => !x.house && !(x.due || x.askedAt || x.answer));
+  const guestStays = stays.filter(x => !x.house), houseArr = hk.arrivals.filter(x => x.house), houseStays = stays.filter(x => x.house);
+  const staying = (guestStays.length ? `<h3>Staying · room cleaning <span class="muted">· ask the guest before the cleaning of every 3 days</span></h3>
     ${dueStays.length ? `<ul class="cilist">${dueStays.map(stayRow).join('')}</ul>` : `<p class="muted">${hk.dueKnown ? 'No room is due for its cleaning today.' : 'The housekeeping app has not said yet which rooms are due.'}</p>`}
-    ${otherStays.length ? `<details ${ci.staysOpen ? 'open' : ''} id="ciStays"><summary class="muted">Other guests staying · ${otherStays.length}</summary><ul class="cilist">${otherStays.map(stayRow).join('')}</ul></details>` : ''}` : '';
+    ${otherStays.length ? `<details ${ci.staysOpen ? 'open' : ''} id="ciStays"><summary class="muted">Other guests staying · ${otherStays.length}</summary><ul class="cilist">${otherStays.map(stayRow).join('')}</ul></details>` : ''}` : '')
+    + (houseArr.length || houseStays.length ? `<h3>Volunteers and guests without a booking <span class="muted">· tap Check out when one leaves, any day: the housekeeping is told</span></h3>
+      <ul class="cilist">${houseArr.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · arrived today · until ${day(x.departure)}</span></div>
+        <span>${untilBtn(x)} ${markBtn(x, 'in')}</span></li>`).join('')}${houseStays.map(houseRow).join('')}</ul>` : '');
   const ex = ci.ex;
   const exPanel = ex ? `<div class="ciex"><b>Extend · ${esc(ex.name)}</b> <span class="muted">· ${where(ex)} · leaving ${day(ex.departure)}</span>
       ${ex.done ? `<div class="cidone">✓ ${ex.done.live ? `Booked in Beds24 (booking ${esc(ex.done.bookId)})` : 'TEST MODE: nothing booked in Beds24'} ·
@@ -95,8 +104,8 @@ export async function renderCheckin(root, d) {
     <ul class="cilist">${ci.exRecent.extensions.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}${x.unit ? ' · ' + esc(x.unit) : ''} · +${x.nights} night${x.nights > 1 ? 's' : ''} → until ${day(x.departure)} · ${rp(x.total)}
       · ${x.source === 'guest QR' ? 'by the guest (phone)' : 'by ' + esc(x.by)} ${hm(x.at)}${x.bookId ? ' · booking ' + esc(x.bookId) : ''}</span></div></li>`).join('')}</ul>` : '';
   const leaving = hk.departures.length ? `<h3>Leaving today <span class="muted">· tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}</span></h3>
-    <ul class="cilist">${hk.departures.map(x => `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${where(x)} · ${x.guests} guest${x.guests > 1 ? 's' : ''}</span></div>
-      <span>${exBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<p class="muted">Nobody leaves today in Beds24.</p>' : '');
+    <ul class="cilist">${hk.departures.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · ${x.guests} guest${x.guests > 1 ? 's' : ''}</span></div>
+      <span>${exBtn(x)} ${x.at ? '' : untilBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<p class="muted">Nobody leaves today.</p>' : '');
   const list = ci.arrivals || [];
   const groups = [['Arriving today', list.filter(b => b.arrival === ci.today)], ['Arrived yesterday', list.filter(b => b.arrival < ci.today)],
     ['Arriving tomorrow', list.filter(b => b.arrival > ci.today)]].filter(g => g[1].length);
@@ -119,9 +128,17 @@ export async function renderCheckin(root, d) {
       <span>${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
     </li>`).join('')}</ul>`).join('')}
     ${ci.arrivals && !list.length ? '<p class="muted">No arrivals in Beds24 from yesterday to tomorrow.</p>' : ''}
-    <h3>Guest without a booking in the list</h3>
-    <form id="ciWalk" class="ciwalk"><input type="text" id="ciName" placeholder="Guest name" maxlength="60" value="${esc(ci.walkin)}">
+    <h3>Guest without a booking in the list · volunteer</h3>
+    <form id="ciWalk" class="ciwalk">
+      <select id="ciKind" aria-label="Who">
+        <option value="" ${!ci.wkKind ? 'selected' : ''}>Walk-in guest (booking made in Beds24)</option>
+        <option value="volunteer" ${ci.wkKind === 'volunteer' ? 'selected' : ''}>Volunteer (sleeps in the volunteer centre)</option>
+        <option value="other" ${ci.wkKind === 'other' ? 'selected' : ''}>Other guest with no Beds24 booking</option></select>
+      <input type="text" id="ciName" placeholder="Name" maxlength="60" value="${esc(ci.walkin)}">
+      ${ci.wkKind ? `<input type="text" id="ciPlace" placeholder="${ci.wkKind === 'volunteer' ? 'Volunteer centre' : 'Where (room, tent…)'}" maxlength="60" value="${esc(ci.wkPlace || '')}">
+        <label class="muted">Last day <input type="date" id="ciUntil" min="${esc(ci.today || '')}" value="${esc(ci.wkUntil || '')}" required></label>` : ''}
       <button type="submit" class="ghost">Start check-in</button></form>
+    ${ci.wkKind ? '<p class="muted">Not in Beds24: the check-in, the guest list (own bill) and the housekeeping (In / Out) know this person until the last day. Tap Check out when the person leaves, even earlier.</p>' : ''}
   </section>`;
   root.querySelector('#ciReload').onclick = () => { ci.arrivals = null; ci.error = ''; ci.hk = null; ci.hkError = ''; ci.exRecent = null; rerender(); };
   // Extend (34.Extend.gs)
@@ -177,9 +194,17 @@ export async function renderCheckin(root, d) {
     rerender();
   });
   root.querySelectorAll('[data-clean]').forEach(b => b.onclick = () => { b.disabled = true; hkCall('hk_clean', { bookId: b.dataset.id, answer: b.dataset.clean }); });
+  root.querySelectorAll('[data-until]').forEach(b => b.onclick = async () => {
+    const v = prompt('New last day (the day the person leaves), as year-month-day, for example 2026-12-24:', b.dataset.dep || '');
+    if (!v) return;
+    b.disabled = true;
+    try { await call('ci_house_until', { bookId: b.dataset.until, until: v.trim() }); ci.hk = await call('hk_day'); ci.hkError = ''; } catch (e) { ci.hkError = e.message; }
+    rerender();
+  });
   root.querySelectorAll('[data-hk]').forEach(b => b.onclick = async () => {
     const type = b.dataset.hk, undo = !!b.dataset.undo;
     if (undo && !confirm(`Undo this ${type === 'in' ? 'In' : 'Out'}?`)) return;
+    if (b.dataset.early && !confirm('Check out now? The last day becomes today and the housekeeping is told to clean.')) return;
     b.disabled = true;
     try { ci.hk = await call('hk_mark', { bookId: b.dataset.id, type, undo }); ci.hkError = ''; } catch (e) { ci.hkError = e.message; }
     rerender();
@@ -193,7 +218,7 @@ export async function renderCheckin(root, d) {
         if (e.code !== 'desk_busy' || !confirm(e.message + '.\n\nClose it and start this one?')) throw e;
         r = await call('ci_open', { ...body, replace: true });
       }
-      ci.sid = r.session.sid; ci.session = r.session; ci.people = []; ci.photos = {}; ci.walkin = '';
+      ci.sid = r.session.sid; ci.session = r.session; ci.people = []; ci.photos = {}; ci.walkin = ''; ci.wkKind = ''; ci.wkPlace = ''; ci.wkUntil = ''; ci.hk = null;
       rerender();
     } catch (e) { ci.error = e.message; rerender(); }
   };
@@ -203,10 +228,16 @@ export async function renderCheckin(root, d) {
   });
   const nm = root.querySelector('#ciName');
   nm.oninput = () => { ci.walkin = nm.value; };
+  const kd = root.querySelector('#ciKind'), pl = root.querySelector('#ciPlace'), un = root.querySelector('#ciUntil');
+  kd.onchange = () => { ci.wkKind = kd.value; rerender(); };
+  if (pl) pl.oninput = () => { ci.wkPlace = pl.value; };
+  if (un) un.oninput = () => { ci.wkUntil = un.value; };
   root.querySelector('#ciWalk').onsubmit = e => {
     e.preventDefault();
     const name = nm.value.trim();
-    if (name) start({ name }, e.submitter);
+    if (!name) return;
+    if (!ci.wkKind) return start({ name }, e.submitter);
+    start({ name, kind: ci.wkKind, place: (ci.wkPlace || '').trim(), until: ci.wkUntil }, e.submitter);
   };
 }
 

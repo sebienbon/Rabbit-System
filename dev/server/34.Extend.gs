@@ -175,7 +175,9 @@ var EXTEND = (function () {
   // ---------- guest (device key from the check-in) ----------
   function guestStay_(body) {
     if (typeof CHECKIN === 'undefined' || !CHECKIN.stayOf) throw err_('unknown_device', 'Please see the reception');
-    return CHECKIN.stayOf(body.key);
+    var st = CHECKIN.stayOf(body.key);
+    if (/^H/.test(st.bookId)) throw err_('no_booking', 'Please see the reception'); // a volunteer… : no Beds24 booking to extend
+    return st;
   }
   function hello(body) {
     var s = guestStay_(body);
@@ -196,7 +198,10 @@ var EXTEND = (function () {
     if (u.role === 'gear') throw err_('forbidden', 'The gear account does not extend stays');
     return u;
   }
-  function bookId_(v) { var s = String(v || '').replace(/[^0-9]/g, ''); if (!s) throw err_('no_booking', 'No booking'); return s; }
+  function bookId_(v) {
+    if (/^H/.test(String(v || ''))) throw err_('no_booking', 'No Beds24 booking (volunteer…): change the last day in the Check-in tab');
+    var s = String(v || '').replace(/[^0-9]/g, ''); if (!s) throw err_('no_booking', 'No booking'); return s;
+  }
   function deskOptions(body, ui) { deskUser_(body, ui); return { options: public_(options_(bookId_(body.bookId), nights_(body.nights))) }; }
   function deskBook(body, ui) {
     var u = deskUser_(body, ui);

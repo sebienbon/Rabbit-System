@@ -747,8 +747,10 @@ textarea.ganote { font: inherit; }
 .ci .cilist li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ci .cilist li .primary.small, .ci .cilist li .ghost.small { min-width: 0; padding: 8px 14px; font-size: .95rem; white-space: nowrap; }
 .ci .cidone { color: var(--ok); font-weight: 700; font-size: .92rem; }
-.ci .ciwalk { display: flex; gap: 8px; }
-.ci .ciwalk input { flex: 1; }
+.ci .ciwalk { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ci .ciwalk input[type=text] { flex: 1 1 180px; }
+.ci .ciwalk select { flex: 1 1 100%; }
+.ci .ciwalk label { display: flex; gap: 6px; align-items: center; }
 .ci .ciscan { margin: 10px 0 14px; }
 .ci .cipeople li { display: grid; grid-template-columns: 180px 1fr; gap: 14px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .ci .ciphoto img { width: 180px; border-radius: 10px; border: 1px solid var(--line); display: block; }

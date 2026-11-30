@@ -68,11 +68,17 @@ var HK = (function () {
     var cache = typeof CacheService !== 'undefined' ? CacheService.getScriptCache() : null, key = 'HK_HOUSE_' + day;
     if (cache && !fresh) {
       var hit = cache.get(key);
-      if (hit) { try { return JSON.parse(hit); } catch (e) { /* read again */ } }
+      if (hit) { try { return withHouse_(JSON.parse(hit), day); } catch (e) { /* read again */ } }
     }
     var list = extensions_(B24.house(day));
     if (cache) { try { cache.put(key, JSON.stringify(list), CACHE_S); } catch (e) { /* too big: no cache */ } }
-    return list;
+    return withHouse_(list, day);
+  }
+  /** + the people with no Beds24 booking (volunteers…, owner 01/12), read from CI_Guests each time (never cached). */
+  function withHouse_(list, day) {
+    var extra = [];
+    try { if (typeof CHECKIN !== 'undefined' && CHECKIN.house) extra = CHECKIN.house(day); } catch (e) { extra = []; }
+    return extra.length ? list.concat(extra) : list;
   }
   function nameKey_(n) { return String(n || '').toLowerCase().replace(/[^a-zÀ-ɏ]+/g, ' ').trim().split(' ').sort().join(' '); }
   /** Leaves and arrives the same day, same name, same Beds24 room type: an extension = a stay. */
@@ -191,7 +197,7 @@ var HK = (function () {
     function line(b, type) {
       var p = place_(b, map), k = marks[b.bookId + '|' + type];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, guests: b.guests, arrival: b.arrival, departure: b.departure,
-        at: k ? iso_(k.at) : null, by: k ? k.by : '' };
+        at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '' };
     }
     var byName = function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; };
     var due = due_(today), guests = values_(GUESTS, 18);
@@ -199,7 +205,7 @@ var HK = (function () {
       var p = place_(b, map), a = marks[b.bookId + '|ask'], c = marks[b.bookId + '|clean'];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure,
         due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, answer: c ? c.answer : null,
-        answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests) };
+        answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '' };
     }).sort(function (a, b) { return (b.due === true) - (a.due === true) || byName(a, b); });
     return { today: today, checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due,
       arrivals: list.filter(function (b) { return b.kind === 'arrival'; }).map(function (b) { return line(b, 'in'); }).sort(byName),
@@ -210,8 +216,10 @@ var HK = (function () {
     var type = String(body.type), id = text_(body.bookId, 20);
     if ((type !== 'in' && type !== 'out') || !id) throw err_('bad_payload', 'Pick a guest');
     var now = new Date(), today = ymd_(now);
-    var b = house_(today, false).filter(function (x) { return x.bookId === id && x.kind === (type === 'in' ? 'arrival' : 'departure'); })[0];
-    if (!b) b = house_(today, true).filter(function (x) { return x.bookId === id && x.kind === (type === 'in' ? 'arrival' : 'departure'); })[0];
+    // a volunteer (no Beds24 booking) may check out any day: Out on a stay = leaves today
+    var fits = function (x) { return x.bookId === id && (x.kind === (type === 'in' ? 'arrival' : 'departure') || (type === 'out' && x.house && x.kind === 'stay' && !body.undo)); };
+    var b = house_(today, false).filter(fits)[0];
+    if (!b) b = house_(today, true).filter(fits)[0];
     if (!b) throw err_('not_found', 'This booking is not ' + (type === 'in' ? 'arriving' : 'leaving') + ' today any more: refresh');
     var l = LockService.getScriptLock();
     if (!l.tryLock(15000)) throw err_('busy', 'The server is busy, try again');
@@ -220,6 +228,7 @@ var HK = (function () {
       if (!!body.undo === has) { // not already in the asked state
         var p = place_(b, unitMap_());
         sheet_(MOVES, MOVES_HEAD).appendRow([now, (body.undo ? 'undo_' : '') + type, id, safe_(b.name), safe_(p.room), safe_(String(p.unit)), safe_(u.name || u.username), today]);
+        if (b.house && type === 'out' && !body.undo && b.kind === 'stay' && CHECKIN.setDeparture) CHECKIN.setDeparture(id, today); // leaves before the last day planned
         SpreadsheetApp.flush();
       }
     } finally { l.releaseLock(); }
@@ -351,7 +360,9 @@ var HK = (function () {
     return 'Arrivals ' + f.arrivals.length + ': ' + rooms(f.arrivals) + '\nDepartures ' + f.departures.length + ': ' + rooms(f.departures) + '\nStays ' + f.stays.length + ': ' + rooms(f.stays) +
       '\nUnits from Beds24 ' + (f.units || []).length + ': ' + (Object.keys(beds).map(function (k) { return k + ' ' + beds[k]; }).join(' · ') || 'none');
   }
-  return { handle: handle, setup: setup, check: check };
+  /** Something changed outside an In / Out (a volunteer's last day): the Staff App is told at once. */
+  function changed() { push_(ymd_(new Date())); }
+  return { handle: handle, setup: setup, check: check, changed: changed };
 })();
 
 /** Run once from the editor: tabs CI_Moves and Units, and the key the Staff App reads with (HK_FEED_KEY). */

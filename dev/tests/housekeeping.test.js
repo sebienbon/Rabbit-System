@@ -209,3 +209,77 @@ test('the feed lists every unit Beds24 sells (owner 24/11: extra beds are added 
   assert.deepStrictEqual(f.units.map(u => u.room + '/' + u.unit), ['Double inside building/Passion', 'Double inside building/Bamboo 1', 'Bola Bola/1']);
   assert.ok(/Units from Beds24 3/.test(env.ctx.HK_check()), 'HK_check counts them');
 });
+
+// ---------- people with no Beds24 booking (owner 01/12): volunteers in the volunteer centre ----------
+const JPEG = 'data:image/jpeg;base64,' + Buffer.from('fake jpeg').toString('base64');
+const IN5 = ymd(Date.now() + 5 * 86400000);
+function checkInVolunteer(env, token, extra = {}) {
+  const o = env.call({ action: 'ci_open', token, name: 'Vera Volunteer', kind: 'volunteer', until: IN5, ...extra });
+  assert.ok(o.ok, JSON.stringify(o));
+  const sid = o.session.sid, key = 'c'.repeat(64);
+  assert.match(o.session.bookId, /^H/);
+  assert.deepStrictEqual([o.session.room, o.session.arrival, o.session.departure, o.session.kind], [extra.place || 'Volunteer centre', TODAY, IN5, 'volunteer']);
+  env.call({ action: 'ci_hello', key });
+  env.call({ action: 'ci_set', key, sid, passport: 'VV1' });
+  env.call({ action: 'ci_photo', key, sid, data: JPEG });
+  const v = env.call({ action: 'ci_validate', token, sid });
+  assert.ok(v.ok, JSON.stringify(v));
+  return { bookId: o.session.bookId, key };
+}
+
+test('volunteer: a last day is required; checked in, own bill, In today, then a stay', () => {
+  const env = env0(HOUSE), token = login(env, 'ayu');
+  assert.strictEqual(env.call({ action: 'ci_open', token, name: 'Vera', kind: 'volunteer' }).error, 'bad_until');
+  assert.strictEqual(env.call({ action: 'ci_open', token, name: 'Vera', kind: 'volunteer', until: TODAY }).error, 'bad_until');
+  const { bookId, key } = checkInVolunteer(env, token);
+  assert.ok(env.book['New guest'].data.some(r => r[5] === 'Vera Volunteer'), 'her own bill: she is in the guest list');
+  const row = env.book['CI_Guests'].data.find(r => r[2] === bookId);
+  assert.strictEqual(row[18], 'Volunteer');
+  let d = env.call({ action: 'hk_day', token });
+  const a = d.arrivals.find(x => x.bookId === bookId);
+  assert.ok(a && a.at, 'In by the check-in itself');
+  assert.deepStrictEqual([a.room, a.house], ['Volunteer centre', 'Volunteer']);
+  // her phone works for the menu until her last day
+  assert.strictEqual(env.call({ action: 'ci_whoami', key }).departure, IN5);
+  // the Staff App sees her arrival
+  const f = env.call({ action: 'hk_moves', key: env.props.HK_FEED_KEY });
+  assert.ok(f.arrivals.some(x => x.bookId === bookId && x.room === 'Volunteer centre' && x.status === 'checked_in'));
+  // Extend refuses her (no Beds24 booking)
+  assert.strictEqual(env.call({ action: 'ex_options', token, bookId, nights: 1 }).error, 'no_booking');
+});
+
+test('volunteer: last day changed at the desk, then Out any day = leaves today; the Staff App gets the check-out', () => {
+  const env = env0(HOUSE), token = login(env, 'ayu');
+  const { bookId, key } = checkInVolunteer(env, token);
+  // the next days she is a stay (simulate: arrival moved to 2 days ago)
+  const row = env.book['CI_Guests'].data.find(r => r[2] === bookId); row[6] = ymd(Date.now() - 2 * 86400000);
+  let d = env.call({ action: 'hk_day', token });
+  assert.ok(d.stays.some(x => x.bookId === bookId && x.house === 'Volunteer'));
+  // a later last day
+  const IN9 = ymd(Date.now() + 9 * 86400000);
+  let u = env.call({ action: 'ci_house_until', token, bookId, until: IN9 });
+  assert.ok(u.ok, JSON.stringify(u));
+  assert.strictEqual(env.call({ action: 'ci_whoami', key }).departure, IN9);
+  assert.strictEqual(env.call({ action: 'ci_house_until', token, bookId: '1', until: IN9 }).error, 'bad_payload', 'a Beds24 booking: in Beds24');
+  assert.strictEqual(env.call({ action: 'ci_house_until', token, bookId, until: YEST }).error, 'bad_until');
+  // she leaves early: Out on her stay line
+  d = env.call({ action: 'hk_mark', token, bookId, type: 'out' });
+  assert.ok(d.ok, JSON.stringify(d));
+  const o = d.departures.find(x => x.bookId === bookId);
+  assert.ok(o && o.at, 'now in Leaving today, Out done');
+  assert.ok(!d.stays.some(x => x.bookId === bookId));
+  const f = env.call({ action: 'hk_moves', key: env.props.HK_FEED_KEY });
+  assert.ok(f.departures.some(x => x.bookId === bookId && x.status === 'checked_out' && x.room === 'Volunteer centre'));
+  assert.strictEqual(row[7], TODAY, 'her last day is today');
+  // tomorrow she is gone: her phone no longer opens the menu
+  row[7] = YEST;
+  assert.strictEqual(env.call({ action: 'ci_whoami', key }).error, 'unknown_device');
+});
+
+test('a guest with no booking in a real room (other) and a place typed', () => {
+  const env = env0(HOUSE), token = login(env, 'ayu');
+  const o = env.call({ action: 'ci_open', token, name: 'Friend Of Seb', kind: 'other', place: 'Bola Bola', until: TOMORROW });
+  assert.deepStrictEqual([o.session.room, o.session.kind], ['Bola Bola', 'other']);
+  const plain = env.call({ action: 'ci_open', token, name: 'Walk In', replace: true });
+  assert.ok(!/^H/.test(plain.session.bookId) && plain.session.kind === '', 'without a kind: as before');
+});

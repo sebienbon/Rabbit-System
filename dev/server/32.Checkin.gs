@@ -16,6 +16,13 @@
  *   {action:"ci_menu_pass", key, table}         → one-time pass + POS address (table QR → menu.html → POS)
  * Desk (a reception session token):
  *   ci_arrivals, ci_open, ci_status, ci_photo_get, ci_edit, ci_remove, ci_validate, ci_cancel
+ *   ci_house_until {token, bookId, until}       → a person with no Beds24 booking: new last day (or check-out = today)
+ *
+ * People with no Beds24 booking (owner 01/12): volunteers (they sleep in the volunteer centre, which is not in
+ * Beds24) or any other guest without a booking. ci_open {name, kind:"volunteer"|"other", place, until}: same check-in
+ * on the phone; the "booking id" is a made-up one starting with H (never a Beds24 number), the room is the place
+ * typed, the departure is "until". They get their own bill (New guest) and come in the In / Out lists and the
+ * Staff App feed like a booking (33.Housekeeping.gs reads CHECKIN.house). Check-out: Out in the Check-in tab.
  * Bar POS (its session, account bar-pos): ci_menu_verify {token, pass} → {guest, room, departure, table, device}
  *
  * Kept: the passport photo 60 days after departure (Drive folder of the owner), the passport
@@ -26,9 +33,11 @@ var CHECKIN = (function () {
   var SHEET = 'CI_Guests';
   var HEAD = ['Created at', 'Session', 'Booking id', 'Booking name', 'Guest name', 'Room', 'Arrival', 'Departure',
     'Device key (SHA-256)', 'Passport number', 'Passport photo (Drive id)', 'Photo deleted after', 'Status',
-    'Checked in by', 'Checked in at', 'Language', 'Person id', 'WhatsApp'];
+    'Checked in by', 'Checked in at', 'Language', 'Person id', 'WhatsApp', 'Kind'];
   var C = { created: 0, sid: 1, book: 2, bookName: 3, name: 4, room: 5, arr: 6, dep: 7, key: 8, pass: 9, photo: 10,
-    photoDel: 11, status: 12, by: 13, at: 14, lang: 15, pid: 16, wa: 17 };
+    photoDel: 11, status: 12, by: 13, at: 14, lang: 15, pid: 16, wa: 17, kind: 18 };
+  var KINDS = { volunteer: 'Volunteer', other: 'No booking' };
+  var isHouse_ = function (id) { return /^H/.test(String(id || '').replace(/^'/, '')); };
   var ST = { filling: 'filling', ready: 'ready', done: 'checked in', removed: 'removed', cancelled: 'cancelled', expired: 'expired' };
   var SESSION_MIN = 30;            // a session nobody looks at closes itself
   var PHOTO_DAYS = 60, NUMBER_DAYS = 365;
@@ -106,7 +115,7 @@ var CHECKIN = (function () {
     return liveSession_(s) ? s : null;
   }
   function publicSession_(s) {
-    return { sid: s.id, bookId: s.bookId, name: s.name, room: s.room, arrival: s.arrival, departure: s.departure, guests: s.guests };
+    return { sid: s.id, bookId: s.bookId, name: s.name, room: s.room, arrival: s.arrival, departure: s.departure, guests: s.guests, kind: s.house || '' };
   }
   function person_(r) {
     return { pid: String(r[C.pid]), who: String(r[C.name]) === String(r[C.bookName]) ? 'booking' : 'other', name: String(r[C.name]),
@@ -216,6 +225,47 @@ var CHECKIN = (function () {
     return { bookId: String(r[C.book]).replace(/^'/, ''), guest: String(r[C.name]), bookName: String(r[C.bookName]), room: String(r[C.room]),
       departure: cellYmd_(r[C.dep]), device: hash.slice(0, 16) };
   }
+  /**
+   * The people with no Beds24 booking (volunteers…) on a day, shaped like B24.house: one line per made-up booking,
+   * kind arrival (came today) | stay | departure (leaves today). Read by 33.Housekeeping.gs.
+   */
+  function house(day) {
+    var by = {};
+    rows_().forEach(function (r) {
+      var id = String(r[C.book]).replace(/^'/, '');
+      if (!isHouse_(id) || String(r[C.status]) !== ST.done) return;
+      var arr = cellYmd_(r[C.arr]), dep = cellYmd_(r[C.dep]);
+      if (!arr || !dep || day < arr || day > dep || arr === dep) return;
+      var b = by[id] = by[id] || { bookId: id, name: String(r[C.bookName]), room: String(r[C.room]), roomId: '', unitId: '', arrival: arr,
+        departure: dep, guests: 0, phone: '', house: String(r[C.kind]) || 'No booking' };
+      b.guests++;
+      if (dep > b.departure) b.departure = dep;
+    });
+    return Object.keys(by).map(function (k) {
+      var b = by[k]; b.kind = b.arrival === day ? 'arrival' : b.departure === day ? 'departure' : 'stay'; return b;
+    });
+  }
+  /** A person with no Beds24 booking: last day changed, or check-out today (dep = today). Photo kept 60 days after. */
+  function setDeparture(bookId, day) {
+    bookId = String(bookId || ''); day = date_(day);
+    if (!isHouse_(bookId) || !day) return 0;
+    var n = 0;
+    rows_().forEach(function (r) {
+      if (String(r[C.book]).replace(/^'/, '') !== bookId || String(r[C.status]) !== ST.done) return;
+      var ch = {}; ch[C.dep] = day; ch[C.photoDel] = addDays_(day, PHOTO_DAYS); setCells_(r.rowNo, ch); n++;
+    });
+    return n;
+  }
+  function houseUntil(body, ui) {
+    deskUser_(body, ui);
+    var id = text_(body.bookId, 20), until = date_(body.until), today = ymd_(new Date());
+    if (!isHouse_(id)) throw err_('bad_payload', 'Only for a guest with no Beds24 booking: change the dates in Beds24');
+    if (!until || until < today) throw err_('bad_until', 'The last day cannot be before today');
+    var n = lock_(function () { return setDeparture(id, until); });
+    if (!n) throw err_('not_found', 'Nobody checked in with this name: refresh');
+    if (typeof HK !== 'undefined' && HK.changed) HK.changed();
+    return { bookId: id, until: until, people: n };
+  }
   /** After an extension: the people of this booking keep their phone (menu, extend) until the new departure. */
   function moveDeparture(bookId, departure) {
     bookId = String(bookId); departure = date_(departure);
@@ -284,6 +334,13 @@ var CHECKIN = (function () {
         name: name, room: text_(body.room, 60), arrival: date_(body.arrival), departure: date_(body.departure),
         guests: Math.max(1, Math.min(20, Number(body.guests) || 1)), by: u.username, byName: u.name || u.username,
         opened: Date.now(), seen: Date.now() };
+      if (!s.bookId && KINDS[body.kind]) { // no Beds24 booking: a volunteer or another guest (owner 01/12)
+        var today = ymd_(new Date()), until = date_(body.until);
+        if (!until || until <= today) throw err_('bad_until', 'Choose the last day (when the ' + (body.kind === 'volunteer' ? 'volunteer' : 'guest') + ' leaves), after today');
+        s.house = String(body.kind); s.bookId = 'H' + s.id.slice(2).toUpperCase();
+        s.room = text_(body.place, 60) || (s.house === 'volunteer' ? 'Volunteer centre' : 'No room');
+        s.arrival = today; s.departure = until;
+      }
       putSession_(s);
       props_().setProperty('CI_ACTIVE', s.id);
       return { session: publicSession_(s) };
@@ -374,7 +431,9 @@ var CHECKIN = (function () {
         names.push(String(r[C.name]));
       });
       // A companion gets his own bill: his name joins the guest list (same place as "+ New guest").
-      names.forEach(function (n) { if (n !== s.name) addGuest_(n); });
+      // With no Beds24 booking (volunteer…), the main name is in no list yet: everybody joins it.
+      names.forEach(function (n) { if (n !== s.name || s.house) addGuest_(n); });
+      if (s.house) ok.forEach(function (r) { var c = {}; c[C.kind] = KINDS[s.house]; setCells_(r.rowNo, c); });
       closeSession_(s, ST.done);
       return { checkedIn: names };
     });
@@ -425,7 +484,7 @@ var CHECKIN = (function () {
 
   var GUEST = { ci_hello: hello, ci_set: set, ci_photo: photo, ci_whoami: whoami, ci_menu_pass: menuPass };
   var DESK = { ci_arrivals: arrivals, ci_open: open, ci_status: status, ci_photo_get: photoGet, ci_remove: remove,
-    ci_validate: validate, ci_cancel: cancel, ci_edit: edit, ci_menu_verify: menuVerify };
+    ci_validate: validate, ci_cancel: cancel, ci_edit: edit, ci_menu_verify: menuVerify, ci_house_until: houseUntil };
   /** ui = {user(token) → the logged-in reception user} given by UIAPI. */
   function handle(body, ui) {
     var a = String(body.action);
@@ -434,6 +493,7 @@ var CHECKIN = (function () {
     throw err_('unknown_action', 'Unknown action');
   }
   return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
+    house: house, setDeparture: setDeparture, isHouse: isHouse_,
     actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 
