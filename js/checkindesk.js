@@ -218,6 +218,10 @@ export async function renderCheckin(root, d) {
         if (e.code !== 'desk_busy' || !confirm(e.message + '.\n\nClose it and start this one?')) throw e;
         r = await call('ci_open', { ...body, replace: true });
       }
+      if (body.kind && r.session.kind !== body.kind) { // the server is not updated yet (owner 01/12): never a volunteer without a last day
+        try { await call('ci_cancel', { sid: r.session.sid }); } catch { /* closed anyway */ }
+        throw new Error('Volunteers are not ready yet on the server (it must be updated). Please ask Seb.');
+      }
       ci.sid = r.session.sid; ci.session = r.session; ci.people = []; ci.photos = {}; ci.walkin = ''; ci.wkKind = ''; ci.wkPlace = ''; ci.wkUntil = ''; ci.hk = null;
       rerender();
     } catch (e) { ci.error = e.message; rerender(); }
