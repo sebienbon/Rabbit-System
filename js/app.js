@@ -472,6 +472,7 @@ async function guideKey() {
   if (t === 'sell') return ui.sellView === 'comm' ? 'sellcomm' : ui.sellView === 'acts' ? 'sellacts' : 'sell';
   if (t === 'bills') return ui.billGuest ? 'bill' : 'bills';
   if (t === 'close') return ui.closing ? 'closing' : 'close';
+  if (t === 'checkin') return ui.ci && ui.ci.sid ? 'checkinsession' : 'checkin';
   return t;
 }
 async function openGuide(anchor) {

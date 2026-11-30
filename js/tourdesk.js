@@ -7,6 +7,12 @@ const $ = s => document.querySelector(s);
 // The card whose heading starts with this text (sections have no ids of their own).
 const sec = h => () => [...document.querySelectorAll('#main section.card')].find(c => (c.querySelector('h2')?.textContent || '').trim().startsWith(h)) || null;
 const parentOf = s => () => $(s)?.parentElement || null;
+// A heading of the Check-in card (its parts have no ids), and the first button of a kind there.
+const h3 = t => () => [...document.querySelectorAll('.ci h3')].find(h => h.textContent.trim().startsWith(t)) || null;
+const rowOf = s => () => $(s)?.closest('li') || null;
+// Steps marked ALWAYS are shown even when their part is not on the screen today (then in the middle of the screen):
+// the Check-in guide explains everything, also what only happens on some days (owner 01/12).
+const ALWAYS = { always: true };
 
 // [element, title EN, text EN, title ID, text ID]
 const HEAD = [
@@ -206,6 +212,75 @@ const SCREENS = {
         'Cek malam', 'Setiap malam sekitar jam 20:00 staf gear menghitung semuanya di aplikasi mereka (*Cek malam*). Belum dilakukan = pengingat di sini.'],
     ],
   },
+  checkin: {
+    en: 'Check-in', id: 'Check-in',
+    steps: [
+      [null, 'Check-in', 'Everything about guests arriving, staying and leaving: the check-in with the passport, In / Out for the housekeeping, the room cleaning question, Extend, and volunteers.\nThe guide only explains: nothing is recorded while it runs.',
+        'Check-in', 'Semua tentang tamu yang datang, menginap dan pergi: check-in dengan paspor, In / Out untuk housekeeping, pertanyaan pembersihan kamar, Extend, dan relawan.\nPanduan ini hanya menjelaskan: tidak ada yang tersimpan selama panduan berjalan.'],
+      ...HEAD,
+      [null, 'How a check-in works', '1. You pick the booking here and tap *Start check-in*.\n2. Each guest scans the QR code on the desk *with the phone camera* and fills in their own phone: name, passport photo, passport number, WhatsApp.\n3. You see each person arrive live, check the photo against the person in front of you, then tap *Check in*.\nOne check-in at a time at the desk.',
+        'Cara check-in', '1. Anda pilih pemesanan di sini dan tekan *Start check-in*.\n2. Setiap tamu memindai kode QR di meja *dengan kamera ponsel* dan mengisi di ponselnya sendiri: nama, foto paspor, nomor paspor, WhatsApp.\n3. Anda melihat setiap orang masuk secara langsung, cocokkan foto dengan orang di depan Anda, lalu tekan *Check in*.\nHanya satu check-in sekaligus di meja.'],
+      ['a[href="checkin-qr.html"]', 'The desk QR code', 'Opens the QR code to print and put on the desk. It never changes: print it once. Lost or damaged? Print it again here.',
+        'Kode QR meja', 'Membuka kode QR untuk dicetak dan ditaruh di meja. Tidak pernah berubah: cetak sekali saja. Hilang atau rusak? Cetak lagi di sini.'],
+      ['#ciReload', 'Refresh', 'Reads Beds24 and the sheet again: a booking just made or changed in Beds24, a guest who answered for the cleaning… The list also updates itself every minute.',
+        'Refresh', 'Membaca ulang Beds24 dan sheet: pemesanan yang baru dibuat atau diubah di Beds24, tamu yang menjawab soal pembersihan… Daftar juga diperbarui sendiri setiap menit.'],
+      [h3('Leaving today'), 'Leaving today', 'Guests whose last night was last night. When the guest has left *with the bags*, tap *Out*: the housekeeping sees at once that the room can be cleaned.',
+        'Pergi hari ini', 'Tamu yang malam terakhirnya tadi malam. Saat tamu sudah pergi *dengan tasnya*, tekan *Out*: housekeeping langsung tahu kamar bisa dibersihkan.'],
+      [rowOf('[data-hk="out"]'), 'Out', '*Out* = the guest has left. The time and your name are written.\nTapped by mistake? *Undo* next to it.',
+        'Out', '*Out* = tamu sudah pergi. Jam dan nama Anda dicatat.\nSalah tekan? *Undo* di sebelahnya.'],
+      [null, 'Forgot to tap Out?', 'From *14:00* (check-out time) a guest nobody tapped is counted as gone for the housekeeping. Still tap *Out* when you can: it is more precise, and the cleaning can start earlier.',
+        'Lupa tekan Out?', 'Mulai *14:00* (jam check-out) tamu yang tidak ditekan dianggap sudah pergi oleh housekeeping. Tetap tekan *Out* kalau bisa: lebih tepat, dan pembersihan bisa mulai lebih awal.', ALWAYS],
+      [h3('Staying'), 'Staying · room cleaning', 'Guests who stay. Every 3 days their room is due for cleaning: ask the guest first. Rooms due today are at the top; the others are under *Other guests staying*.',
+        'Menginap · pembersihan kamar', 'Tamu yang menginap. Setiap 3 hari kamarnya dijadwalkan dibersihkan: tanya tamunya dulu. Kamar yang dijadwalkan hari ini ada di atas; yang lain di bawah *Other guests staying*.'],
+      ['[data-wa]', 'WhatsApp', 'Opens WhatsApp Web with a ready message and a link: the guest answers *yes* or *no* on their phone, and the answer shows here by itself.\nThen say if the message left: *Yes, sent* or *No*.\nWhatsApp Web must be connected on this computer to the hostel phone (Linked devices).',
+        'WhatsApp', 'Membuka WhatsApp Web dengan pesan siap kirim dan tautan: tamu menjawab *ya* atau *tidak* di ponselnya, dan jawabannya muncul di sini sendiri.\nLalu katakan apakah pesan terkirim: *Yes, sent* atau *No*.\nWhatsApp Web harus terhubung di komputer ini ke ponsel hostel (Perangkat tertaut).'],
+      ['[data-wanum]', 'No number', 'No WhatsApp number known for this guest: tap *+ Number* and type it with the country code.',
+        'Tidak ada nomor', 'Nomor WhatsApp tamu ini tidak diketahui: tekan *+ Number* dan ketik dengan kode negara.'],
+      ['[data-clean]', 'Yes / No', 'The guest answered you face to face or in WhatsApp? Tap *Yes* (clean) or *No* (no cleaning). The housekeeping app gets it. *Undo* to change.',
+        'Yes / No', 'Tamu menjawab langsung atau lewat WhatsApp? Tekan *Yes* (bersihkan) atau *No* (tidak dibersihkan). Aplikasi housekeeping menerimanya. *Undo* untuk mengubah.'],
+      ['[data-ex]', 'Extend', 'The guest wants more nights: tap *Extend*, choose the number of nights. The app looks in Beds24: same bed, another bed in the same room, or another free room, with the direct price.\nThen *Book the extension*: a new booking is made in Beds24, *Unpaid* at the reception on its day.',
+        'Extend (perpanjang)', 'Tamu ingin tambah malam: tekan *Extend*, pilih jumlah malam. Aplikasi mencari di Beds24: kasur yang sama, kasur lain di kamar yang sama, atau kamar lain yang kosong, dengan harga langsung.\nLalu *Book the extension*: pemesanan baru dibuat di Beds24, *Unpaid* di resepsionis pada harinya.', ALWAYS],
+      [h3('Extensions'), 'Extensions · last 24 h', 'The extensions made here or by the guest from the QR code in the room. *Test mode* = nothing was really booked in Beds24.',
+        'Perpanjangan · 24 jam terakhir', 'Perpanjangan yang dibuat di sini atau oleh tamu dari kode QR di kamar. *Test mode* = tidak ada yang benar-benar dipesan di Beds24.'],
+      [h3('Volunteers'), 'Volunteers and guests without a booking', 'People who are not in Beds24 (volunteer centre…), until their last day.\n*Change last day*: they stay longer or leave earlier.\n*Check out*: the person leaves now, any day. The last day becomes today and the housekeeping is told to clean.',
+        'Relawan dan tamu tanpa pemesanan', 'Orang yang tidak ada di Beds24 (pusat relawan…), sampai hari terakhirnya.\n*Change last day*: menginap lebih lama atau pergi lebih awal.\n*Check out*: orang itu pergi sekarang, hari apa pun. Hari terakhir menjadi hari ini dan housekeeping diberi tahu untuk membersihkan.'],
+      [h3('Arriving today'), 'Arriving today', 'The bookings arriving today in Beds24. Below: *Arrived yesterday* (late arrivals) and *Arriving tomorrow* (early ones).\n*No-show* = marked as not arrived in Beds24.',
+        'Datang hari ini', 'Pemesanan yang datang hari ini di Beds24. Di bawah: *Arrived yesterday* (datang terlambat) dan *Arriving tomorrow* (datang lebih awal).\n*No-show* = ditandai tidak datang di Beds24.'],
+      ['[data-book]', 'Start check-in', 'Opens the check-in of this booking. Then ask the guest to scan the desk QR code.\nSomeone checked in already? The button says *Add a person*: for a friend who arrives later.\nAnother check-in still open? The app asks if you want to close it.',
+        'Start check-in', 'Membuka check-in pemesanan ini. Lalu minta tamu memindai kode QR meja.\nSudah ada yang check-in? Tombolnya *Add a person*: untuk teman yang datang belakangan.\nMasih ada check-in lain yang terbuka? Aplikasi bertanya apakah mau ditutup.'],
+      ['[data-hk="in"]', 'In', '*In* = the guest is here. Done by itself when you check the guest in; tap it yourself for a guest who arrived without the check-in.',
+        'In', '*In* = tamu sudah di sini. Otomatis saat Anda melakukan check-in; tekan sendiri untuk tamu yang datang tanpa check-in.'],
+      ['#ciWalk', 'Guest not in the list', 'Choose who it is:\n*Walk-in guest*: make the booking in Beds24 as usual, then the check-in here with the name.\n*Volunteer*: sleeps in the volunteer centre, not in Beds24.\n*Other guest with no Beds24 booking*: a friend, a guest in a tent…',
+        'Tamu tidak ada di daftar', 'Pilih siapa:\n*Walk-in guest*: buat pemesanan di Beds24 seperti biasa, lalu check-in di sini dengan namanya.\n*Volunteer*: tidur di pusat relawan, tidak di Beds24.\n*Other guest with no Beds24 booking*: teman, tamu di tenda…'],
+      ['#ciKind', 'Volunteer: what to fill', 'For a volunteer or a guest with no booking: the *name*, *where* the person sleeps (empty = Volunteer centre) and the *last day* (the day the person leaves). Then *Start check-in*, same as a guest: passport on the phone.\nThe person gets their own bill (Guest bills) and appears in In / Out for the housekeeping until the last day.',
+        'Relawan: yang diisi', 'Untuk relawan atau tamu tanpa pemesanan: *nama*, *di mana* orang itu tidur (kosong = Volunteer centre) dan *hari terakhir* (hari orang itu pergi). Lalu *Start check-in*, sama seperti tamu: paspor lewat ponsel.\nOrang itu punya tagihan sendiri (Guest bills) dan muncul di In / Out untuk housekeeping sampai hari terakhir.'],
+      [null, 'After the check-in', 'The guest’s phone is registered for the stay: scanning the QR codes on the tables shows the menu, and the room QR code lets the guest ask for more nights.\nThe passport photo is deleted by itself 60 days after departure, the passport number after 12 months.',
+        'Setelah check-in', 'Ponsel tamu terdaftar selama menginap: memindai kode QR di meja menampilkan menu, dan kode QR kamar memungkinkan tamu meminta tambahan malam.\nFoto paspor terhapus sendiri 60 hari setelah pergi, nomor paspor setelah 12 bulan.', ALWAYS],
+    ],
+  },
+  checkinsession: {
+    en: 'Check-in in progress', id: 'Check-in berjalan',
+    steps: [
+      ['.ci .cihead h2', 'A check-in is open', 'The booking being checked in: name, room, dates, number of guests. It stays open until you tap *Check in* or *Cancel*, even if you change tab.',
+        'Check-in terbuka', 'Pemesanan yang sedang check-in: nama, kamar, tanggal, jumlah tamu. Tetap terbuka sampai Anda tekan *Check in* atau *Cancel*, walau pindah tab.'],
+      ['.ciscan', 'Each guest scans', 'Each person scans the QR code on the desk *with the phone camera app*, not from WhatsApp or Instagram (there the page may not work: the phone then says to open it in Safari or Chrome).',
+        'Setiap tamu memindai', 'Setiap orang memindai kode QR di meja *dengan aplikasi kamera ponsel*, bukan dari WhatsApp atau Instagram (di sana halaman bisa tidak berfungsi: ponsel lalu meminta membukanya di Safari atau Chrome).'],
+      [null, 'On the guest’s phone', '1. *Who are you?* The booking name, or *Another person in this booking* (then the person types their full name).\n2. *Passport*: take a photo with the camera, or choose one already in the photos. The number is read from the photo; the guest checks it.\n3. *WhatsApp number* with the country code (optional, used for the room cleaning).\nThe page is in 5 languages (top right).',
+        'Di ponsel tamu', '1. *Who are you?* Nama pemesanan, atau *Another person in this booking* (lalu orang itu mengetik nama lengkapnya).\n2. *Passport*: foto dengan kamera, atau pilih dari galeri. Nomor dibaca dari foto; tamu memeriksanya.\n3. *Nomor WhatsApp* dengan kode negara (tidak wajib, dipakai untuk pembersihan kamar).\nHalaman tersedia dalam 5 bahasa (kanan atas).', ALWAYS],
+      ['.cipeople', 'The people, live', 'One line per phone, as the guest types: name, WhatsApp, passport number and photo. *Filling in…* = not finished; *Ready* = everything is there.\nTap the photo to see it big.',
+        'Orang-orang, langsung', 'Satu baris per ponsel, saat tamu mengetik: nama, WhatsApp, nomor paspor dan foto. *Filling in…* = belum selesai; *Ready* = semua lengkap.\nTekan foto untuk melihatnya besar.'],
+      ['.ciphoto', 'Check the photo', 'Look at the photo: is it the person in front of you? Is the page sharp?',
+        'Cek fotonya', 'Lihat fotonya: apakah orang di depan Anda? Apakah halamannya jelas?'],
+      ['[data-fix]', 'Correct', 'The number read from the photo is wrong (an L read as 1, an O read as 0…)? *Correct* and type it as printed in the passport.',
+        'Correct (perbaiki)', 'Nomor yang terbaca dari foto salah (L terbaca 1, O terbaca 0…)? *Correct* dan ketik seperti tercetak di paspor.'],
+      ['[data-remove]', 'Remove', 'A phone that should not be in this check-in (someone else scanned, a duplicate): *Remove*. That phone cannot join again.',
+        'Remove (hapus)', 'Ponsel yang seharusnya tidak ada di check-in ini (orang lain memindai, ganda): *Remove*. Ponsel itu tidak bisa bergabung lagi.'],
+      ['#ciValidate', 'Check in', 'When everyone is *Ready*: *Check in*. Each person gets their own bill (Guest bills), the In is noted for the housekeeping and the guest’s phone shows “You are checked in!”.\nSomeone not finished? The app asks if you check in only the others; that person can be added later with *Add a person*.',
+        'Check in', 'Kalau semua *Ready*: *Check in*. Setiap orang mendapat tagihan sendiri (Guest bills), In dicatat untuk housekeeping dan ponsel tamu menampilkan “You are checked in!”.\nAda yang belum selesai? Aplikasi bertanya apakah hanya yang lain yang di-check-in; orang itu bisa ditambahkan nanti dengan *Add a person*.'],
+      ['#ciCancel', 'Cancel', 'Stops this check-in: nothing is recorded and the photos already sent are deleted.',
+        'Cancel (batal)', 'Menghentikan check-in ini: tidak ada yang dicatat dan foto yang sudah terkirim dihapus.'],
+    ],
+  },
   shift: {
     en: 'This shift', id: 'Shift ini',
     steps: [
@@ -249,8 +324,8 @@ export function startDeskTour(key, lang, onEnd) {
   const s = SCREENS[key] || SCREENS.sell;
   const id = lang === 'id';
   // Nothing to point at (no damage today, no commission line…): that step is left out.
-  const steps = [...s.steps, END].filter(([el]) => !el || onScreen(el))
-    .map(([el, te, xe, ti, xi]) => ({ el: el || undefined, title: id ? ti : te, text: id ? xi : xe }));
+  const steps = [...s.steps, END].filter(([el, , , , , o]) => !el || onScreen(el) || (o && o.always))
+    .map(([el, te, xe, ti, xi]) => ({ el: el && onScreen(el) ? el : undefined, title: id ? ti : te, text: id ? xi : xe }));
   startTour(steps, {
     labels: id ? { next: 'Lanjut ›', back: '‹ Kembali', done: 'Selesai', close: 'Tutup', of: 'dari' } : { next: 'Next ›', back: '‹ Back', done: 'Finish', close: 'Close', of: 'of' },
     onEnd,

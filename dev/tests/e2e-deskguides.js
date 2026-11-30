@@ -35,6 +35,17 @@ const shots = __dirname + '/shots/desk'; fs.mkdirSync(shots, { recursive: true }
   };
   const both = async name => { const a = await guide(name, 'en'), b = await guide(name, 'id'); assert.strictEqual(a, b); console.log(`  ✓ ${name}: ${a} steps`); };
   const tab = async k => { await p.click(`[data-tab="${k}"]`); await p.waitForSelector(`[data-tab="${k}"][aria-selected="true"]`); await p.waitForTimeout(400); };
+  // Check-in tab (owner 01/12): one guest leaving, one staying with a cleaning due, one arriving, a volunteer
+  const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
+  const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() + 86400000), A3 = ymd(Date.now() - 3 * 86400000);
+  srv.env.ctx.CI_setup();
+  const arr = [{ bookId: '96026082', name: 'Giulia Varcasia', room: 'Twin Room', arrival: T, departure: TM, guests: 2, channel: 'Booking.com' }];
+  srv.env.ctx.B24 = { arrivals: () => arr, units: () => [], house: () => [
+    { bookId: '96026082', name: 'Giulia Varcasia', room: 'Twin Room', roomId: '460594', unitId: '1', kind: 'arrival', arrival: T, departure: TM, guests: 2 },
+    { bookId: '95817014', name: 'Sophie James', room: 'Tree House', roomId: '460595', unitId: '2', kind: 'departure', arrival: Y, departure: T, guests: 1 },
+    { bookId: '95811650', name: 'Calum Hull', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'stay', arrival: A3, departure: TM, guests: 2, phone: '+447700900123' },
+  ] };
+  srv.env.ctx.HK_setup();
   try {
     await p.goto(base);
     await p.fill('#u', 'boss'); await p.fill('#p', 'boss123'); await p.check('#reg'); await p.click('button.primary'); await p.click('button.primary');
@@ -42,6 +53,14 @@ const shots = __dirname + '/shots/desk'; fs.mkdirSync(shots, { recursive: true }
     await both('open');
     await p.fill('#cash', '1387750'); await p.click('#openForm button.primary');
     await p.waitForSelector('[data-tab="sell"]');
+    await tab('checkin'); await p.waitForSelector('text=Leaving today'); await p.waitForSelector('[data-book]');
+    await both('checkin');
+    await p.click('[data-book]'); await p.waitForSelector('#ciValidate');
+    srv.env.call({ action: 'ci_hello', key: 'e'.repeat(64) });
+    await p.waitForSelector('.cipeople [data-fix]', { timeout: 15000 });
+    await both('checkinsession');
+    p.once('dialog', d => d.accept()); await p.click('#ciCancel'); await p.waitForSelector('[data-book]');
+    await tab('sell');
     // A sale and an expense so "This shift" has lines.
     await p.click('#guestIn'); await p.keyboard.type('ali'); await p.click('[data-sug="Alice Example"]');
     await p.click('button.prod:has-text("Towel")'); await p.click('[data-pay="Cash"]'); await p.click('#recordSale');
