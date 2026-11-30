@@ -16,7 +16,7 @@ const T = {
     longer: 'Want to stay longer? Ask the reception.',
     title: 'Check-in', booking: 'Booking', room: 'Room', dates: 'Dates',
     who: 'Who are you?', isMe: 'I am {name}', other: 'Another person in this booking', yourName: 'Your full name',
-    passport: 'Passport', shoot: 'Take a photo of your passport', reshoot: 'Take the photo again',
+    passport: 'Passport', shoot: 'Take a photo of your passport', reshoot: 'Take the photo again', gallery: 'Choose from my photos',
     shootHelp: 'The page with your photo, flat and sharp, with the two lines at the bottom readable.',
     reading: 'Reading the passport number…', readOk: 'Number read from the photo. Please check it.',
     readFail: 'We could not read the number. Please type it, or take the photo again.',
@@ -37,7 +37,7 @@ const T = {
     longer: 'Ingin menginap lebih lama? Tanyakan ke resepsionis.',
     title: 'Check-in', booking: 'Pemesanan', room: 'Kamar', dates: 'Tanggal',
     who: 'Siapa Anda?', isMe: 'Saya {name}', other: 'Orang lain dalam pemesanan ini', yourName: 'Nama lengkap Anda',
-    passport: 'Paspor', shoot: 'Foto paspor Anda', reshoot: 'Foto ulang',
+    passport: 'Paspor', shoot: 'Foto paspor Anda', reshoot: 'Foto ulang', gallery: 'Pilih dari galeri',
     shootHelp: 'Halaman dengan foto Anda, rata dan jelas, dua baris di bagian bawah harus terbaca.',
     reading: 'Membaca nomor paspor…', readOk: 'Nomor terbaca dari foto. Mohon periksa.',
     readFail: 'Nomor tidak terbaca. Silakan ketik, atau foto ulang.',
@@ -58,7 +58,7 @@ const T = {
     longer: 'Envie de rester plus longtemps ? Demandez à la réception.',
     title: 'Check-in', booking: 'Réservation', room: 'Chambre', dates: 'Dates',
     who: 'Qui êtes-vous ?', isMe: 'Je suis {name}', other: 'Une autre personne de cette réservation', yourName: 'Votre nom complet',
-    passport: 'Passeport', shoot: 'Prendre en photo votre passeport', reshoot: 'Reprendre la photo',
+    passport: 'Passeport', shoot: 'Prendre en photo votre passeport', reshoot: 'Reprendre la photo', gallery: 'Choisir dans mes photos',
     shootHelp: 'La page avec votre photo, à plat et nette, avec les deux lignes du bas lisibles.',
     reading: 'Lecture du numéro de passeport…', readOk: 'Numéro lu sur la photo. Vérifiez-le.',
     readFail: 'Impossible de lire le numéro. Tapez-le, ou reprenez la photo.',
@@ -79,7 +79,7 @@ const T = {
     longer: '¿Quieres quedarte más tiempo? Pregunta en recepción.',
     title: 'Check-in', booking: 'Reserva', room: 'Habitación', dates: 'Fechas',
     who: '¿Quién eres?', isMe: 'Soy {name}', other: 'Otra persona de esta reserva', yourName: 'Tu nombre completo',
-    passport: 'Pasaporte', shoot: 'Haz una foto de tu pasaporte', reshoot: 'Repetir la foto',
+    passport: 'Pasaporte', shoot: 'Haz una foto de tu pasaporte', reshoot: 'Repetir la foto', gallery: 'Elegir de mis fotos',
     shootHelp: 'La página con tu foto, plana y nítida, con las dos líneas de abajo legibles.',
     reading: 'Leyendo el número de pasaporte…', readOk: 'Número leído en la foto. Compruébalo.',
     readFail: 'No pudimos leer el número. Escríbelo o repite la foto.',
@@ -100,7 +100,7 @@ const T = {
     longer: '想多住几晚？请联系前台。',
     title: '办理入住', booking: '预订', room: '房间', dates: '日期',
     who: '您是哪位？', isMe: '我是 {name}', other: '此预订中的另一位客人', yourName: '您的全名',
-    passport: '护照', shoot: '拍摄护照照片', reshoot: '重新拍摄',
+    passport: '护照', shoot: '拍摄护照照片', reshoot: '重新拍摄', gallery: '从相册选择',
     shootHelp: '请拍摄带有您照片的那一页，平整清晰，底部两行文字要能看清。',
     reading: '正在读取护照号码…', readOk: '已从照片读取号码，请核对。',
     readFail: '无法读取号码。请手动输入，或重新拍摄。',
@@ -237,8 +237,10 @@ function render() {
       </div>
       <div class="card"><h2>${esc(t('passport'))}</h2>
         <p class="muted" style="font-size:.95rem">${esc(t('shootHelp'))}</p>
-        <input type="file" id="file" accept="image/*" hidden>
+        <input type="file" id="file" accept="image/*" capture="environment" hidden>
+        <input type="file" id="pick" accept="image/*" hidden>
         <button type="button" class="btn ${st.photoUrl || (st.me && st.me.photo) ? 'soft' : 'go'}" id="shoot">📷 ${esc(st.photoUrl || (st.me && st.me.photo) ? t('reshoot') : t('shoot'))}</button>
+        <button type="button" class="btn soft" id="pickBtn" style="margin-top:8px">🖼️ ${esc(t('gallery'))}</button>
         <div class="shot" ${st.photoUrl ? '' : 'hidden'}><img id="preview" alt="" src="${st.photoUrl || ''}"></div>
         <div id="ocr"></div>
         <label class="field">${esc(t('number'))}<input type="text" id="passport" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="20" value="${esc(st.passport)}"></label>
@@ -300,7 +302,9 @@ function bindForm() {
   const wa = $('#whatsapp');
   wa.oninput = () => { st.whatsapp = wa.value; save({ whatsapp: st.whatsapp }); };
   $('#shoot').onclick = () => $('#file').click();
-  $('#file').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) takePhoto(f); };
+  // Two ways (owner 30/11): the camera straight away (capture), or a photo already taken.
+  $('#pickBtn').onclick = () => $('#pick').click();
+  for (const id of ['#file', '#pick']) $(id).onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) takePhoto(f); };
   $('#done').onclick = finish;
 }
 async function finish() {

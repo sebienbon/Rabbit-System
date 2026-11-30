@@ -87,7 +87,7 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     await p2.click('#done');
     await p2.waitForSelector('text=还缺少');
     step('phone 2 (Chinese) is told what is missing');
-    await p2.setInputFiles('#file', PHOTO);
+    await p2.setInputFiles('#pick', PHOTO);
     await p2.waitForFunction(() => /已从照片读取号码|无法读取号码/.test(document.querySelector('#ocr')?.textContent || ''), null, { timeout: 120000 });
     await p2.fill('#passport', 'yb1234567');
     await p2.waitForTimeout(1200);
