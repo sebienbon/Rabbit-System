@@ -765,9 +765,9 @@ function renderExpenses(root, d) {
     if (!ex.payment) { err.textContent = 'Choose how it was paid.'; return; }
     const date = ex.date || todayLocal();
     if (date > todayLocal() || date < minDate) { err.textContent = 'Choose a date within the last month.'; return; }
-    const key = `${date}|${ex.amount}`;
+    const key = `${date}|${ex.amount}|${ex.item}`;
     if (!ex.dup || ex.dupFor !== key) {
-      const found = sameExpenses(d.lines, date, ex.amount);
+      const found = sameExpenses(d.lines, date, ex.amount, ex.item);
       if (found.length) { ex.dup = duplicateText(found, 'expense'); ex.dupFor = key; d.render(); return; }
       ex.dup = null;
     }
