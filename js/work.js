@@ -7,6 +7,7 @@ import { gearView, backBefore, fmtWhen, sameName } from './gearcore.js';
 import { renderGear } from './gear.js';
 import { renderCommissions, renderActivities, catalogWithPending, hasFeature } from './sellextra.js';
 import { renderCheckin } from './checkindesk.js';
+import { renderKasbon, kasbonBusy } from './kasbon.js';
 
 // The work area while a shift is open: Sell, Guest bills, This shift.
 // Everything is written locally first (instant, works offline), then sent.
@@ -782,7 +783,7 @@ async function renderCash(root, d) {
   const nameOf = a => (users.find(u => u.author === a || u.username === a) || {}).name || a;
   const allowed = d.user.role !== 'staff' || (d.shift && d.shift.user === d.user.username);
   const ph = ui.phantom = ui.phantom || { kind: null, amount: null, comment: '' };
-  const sup = ui.supply = ui.supply || { amount: null };
+  const sup = ui.supply = ui.supply || { amount: null, main: false };
   const open = box.filter(e => e.type === 'Phantom').sort((a, b) => (a.ts < b.ts ? -1 : 1));
   if (ui.solving && !open.some(e => e.key === ui.solving)) ui.solving = null; // solved elsewhere meanwhile
   const inShift = shiftCash(box, d.shift);
@@ -811,17 +812,19 @@ async function renderCash(root, d) {
       </section>
       <section class="card">
         <h2>Cash supply</h2>
-        <p class="muted">Cash brought to the desk from outside, for change.</p>
+        <p class="muted">Cash taken from the reception safe and put in the box, for change.</p>
         ${allowed ? `<form id="supForm" novalidate>
           <label class="field money"><span>Amount put in the box</span>
             <span class="moneybox"><span class="cur">Rp</span><input id="supAmount" inputmode="numeric" autocomplete="off" value="${sup.amount ? money(sup.amount) : ''}"></span></label>
-          ${ui.supplyConfirm ? `<div class="inline warn"><span>Add Rp ${money(sup.amount)} to the box?</span>
+          <label class="check small"><input type="checkbox" id="supMain" ${sup.main ? 'checked' : ''}> Taken from the main safe (Seb's), not the reception safe</label>
+          ${ui.supplyConfirm ? `<div class="inline warn"><span>Add Rp ${money(sup.amount)} to the box${sup.main ? ', from the MAIN safe' : ''}?</span>
             <button class="primary small" type="submit">Add</button><button class="ghost small" type="button" data-supcancel>Cancel</button></div>`
           : '<button class="ghost wide" type="submit">Add cash supply</button>'}
           <p class="error" role="alert"></p>
         </form>` : ''}
-        ${supplies.length ? `<ul class="plain">${supplies.map(l => `<li><span>${lineTime(l.ts)}</span><span class="num">+${money(l.total)}</span>${l.pending ? '<span class="badge wait">Waiting</span>' : ''}</li>`).join('')}</ul>` : ''}
+        ${supplies.length ? `<ul class="plain">${supplies.map(l => `<li><span>${lineTime(l.ts)}</span><span class="num">+${money(l.total)}</span>${l.comment === 'Main safe' ? '<span class="badge">Main safe</span>' : ''}${l.pending ? '<span class="badge wait">Waiting</span>' : ''}</li>`).join('')}</ul>` : ''}
       </section>
+      <section class="card kasbon" id="kbCard"></section>
     </div>
     <div class="col">
       <section class="card">
@@ -846,6 +849,7 @@ async function renderCash(root, d) {
     </div>
   </div>`;
 
+  const kbEl = root.querySelector('#kbCard'); if (kbEl) renderKasbon(kbEl, d);
   root.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -892,20 +896,21 @@ async function renderCash(root, d) {
     sf.addEventListener('input', e => {
       if (e.target.id === 'supAmount') { const v = parseMoney(e.target.value); e.target.value = v === null ? '' : money(v); sup.amount = v; ui.supplyConfirm = false; }
     });
+    sf.addEventListener('change', e => { if (e.target.id === 'supMain') { sup.main = e.target.checked; if (ui.supplyConfirm) { ui.supplyConfirm = false; d.render(); } } });
     sf.addEventListener('submit', async e => {
       e.preventDefault();
       if (!sup.amount || sup.amount > 1e9) { err.textContent = 'Enter the amount.'; root.querySelector('#supAmount').focus(); return; }
       if (!ui.supplyConfirm) { ui.supplyConfirm = true; d.render(); return; }
       sf.querySelectorAll('button').forEach(x => { x.disabled = true; });
-      await enqueue('cash_supply', { ts: await nextTs(), ts2: await nextTs(), amount: sup.amount });
-      ui.notice = `Cash supply recorded: Rp ${money(sup.amount)} in the box.`;
+      await enqueue('cash_supply', { ts: await nextTs(), ts2: await nextTs(), amount: sup.amount, ...(sup.main ? { mainSafe: true } : {}) });
+      ui.notice = `Cash supply recorded: Rp ${money(sup.amount)} in the box${sup.main ? ' (from the main safe: Seb gets an email)' : ''}.`;
       ui.supply = null; ui.supplyConfirm = false;
       d.render();
     });
   }
 }
 
-export const cashBusy = ui => !!((ui.phantom && (ui.phantom.amount || ui.phantom.comment)) || (ui.supply && ui.supply.amount) || ui.solving);
+export const cashBusy = ui => !!((ui.phantom && (ui.phantom.amount || ui.phantom.comment)) || (ui.supply && ui.supply.amount) || ui.solving || kasbonBusy(ui));
 
 // ---------------------------------------------------------------- partners
 // The old partner dialogs: pick a partner, tick its sales not billed yet, check the costs,

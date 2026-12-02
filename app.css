@@ -377,7 +377,19 @@ ul.plain li .num { margin-left: auto; }
   #printArea .sub td { font-weight: bold; }
   #printArea .tot td { font-weight: bold; font-size: 1.1em; }
   #printArea .inv td { font-weight: bold; font-size: 1.4em; border-top: 2px solid #000; }
+  #printArea .kbslip { text-align: left; page-break-inside: avoid; padding: 4mm 0; }
+  #printArea .kbslip h1 { font-size: 18px; margin: 0; text-align: center; }
+  #printArea .kbslip .kbwho { text-align: center; margin: 2px 0 8px; font-size: 12px; }
+  #printArea .kbslip th { background: none; text-align: left; width: 45%; font-weight: normal; }
+  #printArea .kbslip .kbtext { font-size: 12px; margin: 8px 0; }
+  #printArea .kbsign { display: flex; justify-content: space-between; text-align: center; font-size: 12px; margin-top: 6px; }
+  #printArea .kbcut { border: 0; border-top: 1px dashed #000; margin: 6mm 0; }
 }
+.kasbon select, .kballow select { width: 100%; font: inherit; padding: 10px; border: 2px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
+.kasbon .kblist li { display: grid; grid-template-columns: 50px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.kasbon .kballow { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.kasbon input[type=date] { font: inherit; padding: 10px; border: 2px solid var(--line); border-radius: var(--radius-sm); }
+label.check { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: var(--ink-soft); }
 @media (max-width: 900px) { .partners { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .plines li { grid-template-columns: 24px minmax(0, 1fr) 100px; } .plines .when { display: none; } .plines .pcost { grid-column: 2 / -1; } }
 .phwarn { background: var(--warn-bg); color: var(--warn); border-radius: var(--radius-sm); padding: 10px 14px; font-weight: 700; margin: 0 0 14px; }

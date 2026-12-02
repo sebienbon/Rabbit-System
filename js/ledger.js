@@ -75,7 +75,7 @@ export function applyOps(lines, ops, partnerLabels) {
     } else if (op.type === 'cash_supply') {
       // Cash brought to the desk: an Income line paid Cash and an Expense line paid "Extern Cash".
       const base = { category: 'Other', object: 'Cash Supply', qty: null, unit: 0, unitCost: 0, author: op.author || '',
-        guest: 'Cash Supply', comment: '', soldBy: op.by };
+        guest: 'Cash Supply', comment: p.mainSafe ? 'Main safe' : '', soldBy: op.by };
       if (!byTs.has(p.ts)) byTs.set(p.ts, mark({ ...base, ts: p.ts, type: 'Income', total: p.amount, cost: 0, payment: 'Cash' }));
       if (!byTs.has(p.ts2)) byTs.set(p.ts2, mark({ ...base, ts: p.ts2, type: 'Expense', total: 0, cost: p.amount, payment: 'Extern Cash' }));
     } else if (op.type === 'partner_bill') {

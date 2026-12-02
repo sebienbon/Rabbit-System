@@ -1037,6 +1037,7 @@ var UIAPI = (function () {
     return { to: to, from: from, all: all };
   }
   function partnerLabelsOut_() { var l = partnerLabels_(); return { to: l.to, from: l.from }; }
+  var MAIN_SAFE = 'Main safe'; // comment of a cash supply taken from the owner's safe (owner 02/12)
   var MAIL = { bills: 'therabbittreegilimeno@gmail.com', alerts: 'rabbittree.system.alerts.com@gmail.com' };
   function partnerItems_() {
     var s = ss_().getSheetByName(SHEETS.catalog);
@@ -1135,7 +1136,7 @@ var UIAPI = (function () {
    * Sends one email once per operation (a retry after a later failure does not send it again).
    * A mail failure (quota, bad address) never blocks the operation: it comes back as a warning.
    */
-  var MAIL_KINDS = ['cost', 'bill', 'settle', 'close', 'seller', 'mistake'];
+  var MAIL_KINDS = ['cost', 'bill', 'settle', 'close', 'seller', 'mistake', 'mainsafe'];
   var ALERT_TO = ['therabbittreemanager@gmail.com', 'sebien.legoff@gmail.com']; // manager, owner
   function mailOnce_(op, kind, msg) {
     var props = PropertiesService.getScriptProperties(), key = 'UI_MAIL_' + op.id + '_' + kind;
@@ -1700,6 +1701,7 @@ var UIAPI = (function () {
         throw apiError_('bad_payload', 'This sale is on a partner bill (' + String(row[E.status]).trim() + '): its quantity and price cannot change');
       }
       if (String(row[E.obj]) === 'Cash Supply') throw apiError_('bad_payload', 'A cash supply cannot be edited; a manager can delete it and enter it again');
+      if (isExp && /^kasbon\b/i.test(String(row[E.comment]))) throw apiError_('bad_payload', 'A kasbon cannot be edited; a manager can delete it and give it again');
       if (isExp && (p.qty !== undefined || p.unit !== undefined || p.guest !== undefined)) {
         throw apiError_('bad_payload', 'An expense only has an amount, a payment type and a comment');
       }
@@ -2111,9 +2113,11 @@ var UIAPI = (function () {
       if (amount <= 0) throw apiError_('bad_amount', 'Invalid amount');
       assertCashRight_(me);
       var author = me.author || me.username, day = dateOnly_(at);
+      // owner 02/12: the cash comes from the reception safe; "Main safe" ticked = from the owner's safe (comment, alert)
+      var main = p.mainSafe === true, note = main ? MAIN_SAFE : '';
       var rows = [
-        [day, 'Income', 'Other', 'Cash Supply', '', '', '', amount, author, '', '', '', 'Cash Supply', 'Cash', ts, '', ''],
-        [day, 'Expense', 'Other', 'Cash Supply', '', '', '', '', author, '', '', amount, 'Cash Supply', 'Extern Cash', ts2, '', '']
+        [day, 'Income', 'Other', 'Cash Supply', '', '', '', amount, author, '', '', '', 'Cash Supply', 'Cash', ts, '', note],
+        [day, 'Expense', 'Other', 'Cash Supply', '', '', '', '', author, '', '', amount, 'Cash Supply', 'Extern Cash', ts2, '', note]
       ];
       var ent = entries_(), man = manual_();
       rows.forEach(function (r) {
@@ -2124,6 +2128,8 @@ var UIAPI = (function () {
         }
       });
       var already = !!(ent.byTs[ts] && ent.byTs[ts2]);
+      if (main && !already) mailOnce_(op, 'mainsafe', { to: ALERT_TO.concat([MAIL.alerts]), subject: 'Cash supply from the MAIN safe: Rp ' + amount + ' — ' + (me.name || author),
+        body: 'The cash supply of ' + fmt_(at, 'dd/MM/yyyy HH:mm') + ' says it was taken from the main safe (not the reception safe). If that is a mistake, a manager deletes it and it is entered again.' });
       appendEntries_(ent, rows.filter(function (r) { return !ent.byTs[r[E.ts]]; }));
       appendManual_(man, rows.filter(function (r) { return !man.byTs[r[E.ts]]; }));
       var ng = ss_().getSheetByName(SHEETS.newGuest);
@@ -2823,6 +2829,51 @@ var UIAPI = (function () {
     });
   }
 
+  /**
+   * What 35.Safe.gs may use (owner 02/12): the user of a session, the cash right, the staff list, the Entries Manual
+   * rows read as objects, one Expense line written to Entries + Entries Manual, an alert email, the script lock.
+   */
+  function safeCtx_() {
+    return {
+      user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return u; },
+      cashRight: function (u) { assertCashRight_(u); },
+      staff: function () {
+        var da = ss_().getSheetByName(SHEETS.catalog), out = [];
+        if (da) da.getRange(2, 11, 29, 1).getValues().forEach(function (r, i) {
+          var n = String(r[0]).trim(); if (n && i !== 1 && i !== 2 && out.indexOf(n) < 0) out.push(n);
+        });
+        return out;
+      },
+      manualRows: function () {
+        var s = sheet_(SHEETS.manual), last = lastRowIn_(s, 1, 3);
+        if (last < 2) return [];
+        return s.getRange(2, 1, last - 1, 17).getValues().map(function (r, i) {
+          var type = String(r[M.type]).trim();
+          var amount = type === 'Expense' || type === 'Cash-out' ? num_(r[M.realCost]) : num_(r[M.real]);
+          if (type === 'BAR Cash-out' && !amount) amount = num_(r[M.realCost]);
+          return { row: i + 2, day: r[M.date] instanceof Date ? fmt_(r[M.date], 'yyyy-MM-dd') : String(r[M.date]), type: type,
+            sub: String(r[M.sub]), obj: String(r[M.obj]), amount: amount, guest: String(r[M.guest]), pay: String(r[M.pay]),
+            author: String(r[M.author]), comment: String(r[M.comment]), ts: String(r[M.ts]) };
+        });
+      },
+      addExpense: function (x) {
+        var ent = entries_(), man = manual_();
+        var t = x.at.getTime(), ts = tsOf_(new Date(t));
+        while (ent.byTs[ts] || man.byTs[ts]) { t += 1; ts = tsOf_(new Date(t)); }
+        var row = [dateOnly_(x.at), 'Expense', x.sub, x.obj, '', '', '', '', x.author, '', '', x.amount, 'Expense' + x.obj, x.pay, ts, '', x.comment];
+        appendEntries_(ent, [row]);
+        appendManual_(man, [row]);
+        SpreadsheetApp.flush();
+        return { ts: ts };
+      },
+      mail: function (subject, body) {
+        try { MailApp.sendEmail({ to: ALERT_TO.concat([MAIL.alerts]).join(', '), subject: 'Rabbit Tree: ' + subject, body: body }); }
+        catch (e) { console.error(e); }
+      },
+      lock: withLock_
+    };
+  }
+
   /** Is the sheet reachable right now (closing a shift needs the Internet)? No lock, no session. */
   function ping() { return { serverTime: new Date().toISOString() }; }
 
@@ -2842,6 +2893,10 @@ var UIAPI = (function () {
       // Extend a stay (34.Extend.gs, owner 01/12): from the desk (session token) or the guest's phone (check-in key).
       if (!fn && /^ex_/.test(String(body.action)) && typeof EXTEND !== 'undefined') {
         fn = function (b) { return EXTEND.handle(b, { user: function (t) { return publicUser_(auth_(session_(t))); } }); };
+      }
+      // The reception safe (35.Safe.gs, owner 02/12): kasbon, and the count of the safe.
+      if (!fn && /^sf_/.test(String(body.action)) && typeof SAFE !== 'undefined') {
+        fn = function (b) { return SAFE.handle(b, safeCtx_()); };
       }
       if (!fn) throw apiError_('unknown_action', 'Unknown action');
       var out = fn(body);
