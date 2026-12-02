@@ -8,6 +8,7 @@ import { renderGear } from './gear.js';
 import { renderCommissions, renderActivities, catalogWithPending, hasFeature } from './sellextra.js';
 import { renderCheckin } from './checkindesk.js';
 import { renderKasbon, kasbonBusy } from './kasbon.js';
+import { sameExpenses, duplicateText } from './duplicate.js';
 import { renderSafe, safeBusy } from './safe.js';
 
 // The work area while a shift is open: Sell, Guest bills, This shift.
@@ -727,7 +728,9 @@ function renderExpenses(root, d) {
           <label class="field"><span>Date</span><input id="expDate" type="date" min="${minDate}" max="${todayLocal()}" value="${esc(ex.date || todayLocal())}"></label>
           <label class="field grow"><span>Comment <em>optional</em></span><input id="expComment" maxlength="300" value="${esc(ex.comment)}" placeholder="What exactly, for whom"></label>
         </div>
-        <button class="primary wide" type="submit">Record expense</button>
+        ${ex.dup ? `<div class="inline warn dupwarn"><span>${esc(ex.dup)}</span>
+          <button class="primary small" type="submit">Record anyway</button><button class="ghost small" type="button" data-dupcancel>Cancel</button></div>`
+          : '<button class="primary wide" type="submit">Record expense</button>'}
         <p class="error" role="alert"></p>
       </form>
     </section>
@@ -746,6 +749,7 @@ function renderExpenses(root, d) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.item) { ex.item = b.dataset.item; f.querySelectorAll('[data-item]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); root.querySelector('#expAmount').focus(); }
+    if (b.dataset.dupcancel !== undefined) { ex.dup = null; d.render(); return; }
     if (b.dataset.epay) { ex.payment = b.dataset.epay; f.querySelectorAll('[data-epay]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }
   });
   f.addEventListener('input', e => {
@@ -761,6 +765,12 @@ function renderExpenses(root, d) {
     if (!ex.payment) { err.textContent = 'Choose how it was paid.'; return; }
     const date = ex.date || todayLocal();
     if (date > todayLocal() || date < minDate) { err.textContent = 'Choose a date within the last month.'; return; }
+    const key = `${date}|${ex.amount}`;
+    if (!ex.dup || ex.dupFor !== key) {
+      const found = sameExpenses(d.lines, date, ex.amount);
+      if (found.length) { ex.dup = duplicateText(found, 'expense'); ex.dupFor = key; d.render(); return; }
+      ex.dup = null;
+    }
     f.querySelector('button[type=submit]').disabled = true;
     await enqueue('expense', { ts: await nextTs(), object: ex.item, amount: ex.amount, payment: ex.payment, date, comment: ex.comment.trim() });
     ui.notice = `Expense recorded: ${expenseLabel(ex.item)}, Rp ${money(ex.amount)}, ${payLabel(ex.payment)}.`;

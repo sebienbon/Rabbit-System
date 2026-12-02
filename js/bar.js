@@ -6,6 +6,7 @@ import { db } from './db.js';
 import { enqueue } from './sync.js';
 import { newerOps, nextTs } from './ledger.js';
 import { money, parseMoney } from './shift.js';
+import { sameBarCashouts, duplicateText } from './duplicate.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = ts => `${ts.slice(6, 8)}/${ts.slice(4, 6)} ${ts.slice(8, 10)}:${ts.slice(10, 12)}`;
@@ -24,7 +25,7 @@ export async function renderBar(root, d) {
   const { ui } = d;
   const list = await barView();
   const allowed = d.user.role !== 'staff' || (d.shift && d.shift.user === d.user.username);
-  const bc = ui.bar = ui.bar || { amount: null, comment: '', confirm: false };
+  const bc = ui.bar = ui.bar || { amount: null, comment: '', confirm: false, dup: null };
   root.innerHTML = `<div class="cashbox">
     <div class="col"><section class="card">
       <h2>Bar cash-out</h2>
@@ -33,7 +34,9 @@ export async function renderBar(root, d) {
         <label class="field money"><span>Amount taken out of the bar</span>
           <span class="moneybox"><span class="cur">Rp</span><input id="barAmount" inputmode="numeric" autocomplete="off" value="${bc.amount ? money(bc.amount) : ''}"></span></label>
         <label class="field"><span>Comment <em>optional</em></span><input id="barComment" maxlength="300" value="${esc(bc.comment)}"></label>
-        ${bc.confirm ? `<div class="inline warn"><span>Record a bar cash-out of Rp ${money(bc.amount)}?</span>
+        ${bc.dup ? `<div class="inline warn dupwarn"><span>${esc(bc.dup)}</span>
+          <button class="primary small" type="submit" data-anyway>Record anyway</button><button class="ghost small" type="button" data-barcancel>Cancel</button></div>`
+        : bc.confirm ? `<div class="inline warn"><span>Record a bar cash-out of Rp ${money(bc.amount)}?</span>
           <button class="primary small" type="submit">Record</button><button class="ghost small" type="button" data-barcancel>Cancel</button></div>`
           : '<button class="primary wide" type="submit">Record bar cash-out</button>'}
         <p class="error" role="alert"></p>
@@ -48,13 +51,21 @@ export async function renderBar(root, d) {
   if (!f) return;
   const err = f.querySelector('.error');
   f.addEventListener('input', e => {
-    if (e.target.id === 'barAmount') { const v = parseMoney(e.target.value); e.target.value = v === null ? '' : money(v); bc.amount = v; bc.confirm = false; }
+    if (e.target.id === 'barAmount') { const v = parseMoney(e.target.value); e.target.value = v === null ? '' : money(v); bc.amount = v; bc.confirm = false; bc.dup = null; bc.dupOk = false; }
     if (e.target.id === 'barComment') bc.comment = e.target.value;
   });
-  f.addEventListener('click', e => { if (e.target.closest('[data-barcancel]')) { bc.confirm = false; d.render(); } });
+  f.addEventListener('click', e => { if (e.target.closest('[data-barcancel]')) { bc.confirm = false; bc.dup = null; bc.dupOk = false; d.render(); } });
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!bc.amount || bc.amount > 1e9) { err.textContent = 'Enter the amount.'; f.querySelector('#barAmount').focus(); return; }
+    if (!bc.dupOk) {
+      const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+      const found = sameBarCashouts(list, today, bc.amount);
+      if (found.length) {
+        if (!bc.dup) { bc.dup = duplicateText(found, 'bar cash-out'); d.render(); return; }
+        bc.dupOk = true; bc.confirm = true; // "Record anyway" = the confirmation
+      }
+    }
     if (!bc.confirm) { bc.confirm = true; d.render(); return; }
     f.querySelectorAll('button').forEach(b => { b.disabled = true; });
     try {

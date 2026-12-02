@@ -52,6 +52,50 @@ const step = m => console.log('  ✓ ' + m);
     assert.deepStrictEqual([row[7], row[13], row[14]], [600000, 'Extern cash', 'r1@x']);
     assert.strictEqual(await figure(3), 'Rp 1.000.000');
     step('bar cash-out written in Entries Manual like the old sheet; reception box unchanged');
+
+    // owner 02/12: the same amount again today = "Already recorded?" first
+    await page.fill('#barAmount', '600000');
+    await page.click('#barForm button[type=submit]');
+    await page.waitForSelector('#barForm .dupwarn');
+    assert.match(await page.innerText('#barForm .dupwarn'), /Already recorded\? A bar cash-out of the same amount is already noted today: Rp 600\.000 at \d\d:\d\d/);
+    await page.screenshot({ path: `${shots}/b02-bar-duplicate.png`, fullPage: true });
+    await page.click('#barForm [data-barcancel]');
+    await page.waitForSelector('#barForm .dupwarn', { state: 'detached' });
+    assert.strictEqual(book['Entries Manual'].data.filter(r => r[1] === 'BAR Cash-out').length, 1, 'Cancel: nothing written');
+    await page.click('#barForm button[type=submit]');
+    await page.waitForSelector('#barForm .dupwarn');
+    await page.click('#barForm [data-anyway]');
+    for (let i = 0; i < 60 && book['Entries Manual'].data.filter(r => r[1] === 'BAR Cash-out').length < 2; i++) await page.waitForTimeout(500);
+    assert.strictEqual(book['Entries Manual'].data.filter(r => r[1] === 'BAR Cash-out').length, 2, 'Record anyway: written');
+    // another amount: no warning, the usual confirmation
+    await page.fill('#barAmount', '250000');
+    await page.click('#barForm button[type=submit]');
+    await page.waitForSelector('#barForm .inline.warn');
+    assert.strictEqual(await page.locator('#barForm .dupwarn').count(), 0);
+    await page.click('#barForm [data-barcancel]');
+    step('same amount the same day: "Already recorded?", Cancel writes nothing, "Record anyway" writes it');
+
+    // expenses: the same
+    await tab('expenses');
+    const expense = async () => {
+      await page.click('[data-item]');
+      await page.fill('#expAmount', '75000');
+      await page.click('[data-epay="Cash"]');
+      await page.click('#expForm button[type=submit]');
+    };
+    await expense();
+    for (let i = 0; i < 60 && expenses().filter(r => r[11] === 75000).length < 1; i++) await page.waitForTimeout(500);
+    await expense();
+    await page.waitForSelector('#expForm .dupwarn');
+    assert.match(await page.innerText('#expForm .dupwarn'), /Already recorded\? An expense of the same amount is already noted today: .*Rp 75\.000 at \d\d:\d\d by /);
+    await page.click('#expForm [data-dupcancel]');
+    assert.strictEqual(expenses().filter(r => r[11] === 75000).length, 1);
+    await page.click('#expForm button[type=submit]');
+    await page.waitForSelector('#expForm .dupwarn');
+    await page.click('#expForm button[type=submit]');
+    for (let i = 0; i < 60 && expenses().filter(r => r[11] === 75000).length < 2; i++) await page.waitForTimeout(500);
+    assert.strictEqual(expenses().filter(r => r[11] === 75000).length, 2);
+    step('expense: same warning, Cancel / Record anyway');
     assert.deepStrictEqual(errors, []);
     console.log('\nE2E BAR OK');
   } catch (e) {
