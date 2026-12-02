@@ -8,10 +8,11 @@ import { renderWork, workTabs, cartBusy as saleBusy, expenseBusy, cashBusy, part
 import { barBusy } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearBusy, gearAlerts } from './gear.js';
 import { checkinBusy } from './checkindesk.js';
+import { safeBusy } from './safe.js';
 import { gearView, checkDue, notifyOnce } from './gearcore.js';
 import { helpMenu, tourRunning } from './tour.js';
 import { startDeskTour, deskScreenName } from './tourdesk.js';
-const cartBusy = ui => tourRunning() || saleBusy(ui) || expenseBusy(ui) || cashBusy(ui) || partnerBusy(ui) || cardBusy(ui) || barBusy(ui) || gearBusy(ui) || checkinBusy(ui);
+const cartBusy = ui => tourRunning() || saleBusy(ui) || expenseBusy(ui) || cashBusy(ui) || partnerBusy(ui) || cardBusy(ui) || barBusy(ui) || gearBusy(ui) || checkinBusy(ui) || safeBusy(ui);
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -223,7 +224,7 @@ async function renderShift() {
   const wt = await workTabs({ ui, user: ui.user, shift });
   const gear = await gearView();
   const ga = gearAlerts(gear);
-  const tabs = [['checkin', 'Check-in'], ['sell', 'Sell'], ['bills', 'Guest bills', wt.counts.bills], ['expenses', 'Expenses', wt.counts.expenses], ['cash', 'Cash box', wt.counts.cash], ['partners', 'Partners', wt.counts.partners], ['card', 'Card'], ['bar', 'Bar cash-out'], /* TEMPORARY (bar cash-out) */ ['gear', 'Gear', ga.diffs + ga.late], ['shift', 'This shift', wt.counts.shift], ['close', 'Close shift']];
+  const tabs = [['checkin', 'Check-in'], ['sell', 'Sell'], ['bills', 'Guest bills', wt.counts.bills], ['expenses', 'Expenses', wt.counts.expenses], ['cash', 'Cash box', wt.counts.cash], ['safe', 'Safe count'], ['partners', 'Partners', wt.counts.partners], ['card', 'Card'], ['bar', 'Bar cash-out'], /* TEMPORARY (bar cash-out) */ ['gear', 'Gear', ga.diffs + ga.late], ['shift', 'This shift', wt.counts.shift], ['close', 'Close shift']];
   html += `<section class="card shift">
     <div class="shifthead">
       <h2>${mine ? 'Your shift' : `${esc(shift.userName && shift.userName !== shift.user ? shift.userName : nameOf(shift.user))}'s shift`}</h2>
@@ -459,7 +460,7 @@ async function renderNow() {
       ui.notice = `${n} operation${n === 1 ? '' : 's'} still waiting to be sent — connect to the internet first, then log out.`;
       $('#logout').disabled = false; render(); return;
     }
-    await logout(ui.user); ui.user = null; ui.closing = null; ui.cart = null; ui.expense = ui.phantom = ui.supply = ui.solving = ui.partner = ui.billOpen = ui.billPay = ui.billDel = ui.card = ui.bar = ui.sellView = ui.commMove = ui.actEdit = ui.commWho = null; ui.supplyConfirm = false; ui.kb = null; ui.tab = 'sell'; ui.billGuest = null; noticeShown = null; render(); };
+    await logout(ui.user); ui.user = null; ui.closing = null; ui.cart = null; ui.expense = ui.phantom = ui.supply = ui.solving = ui.partner = ui.billOpen = ui.billPay = ui.billDel = ui.card = ui.bar = ui.sellView = ui.commMove = ui.actEdit = ui.commWho = null; ui.supplyConfirm = false; ui.kb = null; ui.sc = null; ui.tab = 'sell'; ui.billGuest = null; noticeShown = null; render(); };
   const shiftOpen = !!(await currentShift());
   main().classList.toggle('wide', shiftOpen);
   await renderShift();

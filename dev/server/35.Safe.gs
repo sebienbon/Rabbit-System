@@ -146,7 +146,298 @@ var SAFE = (function () {
     });
   }
 
-  var DESK = { sf_kasbon_state: kasbonState, sf_kasbon: kasbon, sf_kasbon_allow: kasbonAllow };
+  // ======================================================================================================
+  // Count of the reception safe (owner 02/12): end of the month, sometimes end of the week.
+  //   1. The staff count BLIND: every ticket found in the safe (day, kind, amount) and the cash counted.
+  //      They never see what the system expects before they send it. The first count is kept for ever.
+  //   2. Then the cross-check: every ticket against the lines of the sheet for the same period
+  //      (in: shift closings "Cash-out", bar "BAR Cash-out"; out: cash supply not from the main safe, kasbon),
+  //      with the time, the person and where it came from (bar POS or reception).
+  //   3. The staff look for their own mistakes (an envelope left at the back, a ticket written twice…):
+  //      they change the tickets / the cash counted (each change is logged) and justify what is left, or not.
+  //   4. Finish: what goes to Seb and what is left in the safe (= the start of the next count); the sheet prints,
+  //      signed by hand. Seb (or a manager) marks it checked.
+  // Tab Safe_Count, one row per count (JSON in some cells).
+  // ======================================================================================================
+  var COUNT = 'Safe_Count';
+  var COUNT_HEAD = ['Id', 'Status', 'From (line id)', 'To (line id)', 'Opening', 'Started by', 'Started at', 'Second person',
+    'First count: cash', 'First count: tickets', 'Sent at', 'Cash now', 'Tickets now', 'Notes', 'Changes', 'Given to Seb',
+    'Left in the safe', 'Finished at', 'Checked by Seb'];
+  var K = { id: 0, status: 1, from: 2, to: 3, opening: 4, by: 5, at: 6, second: 7, firstCash: 8, firstTickets: 9, sentAt: 10,
+    cash: 11, tickets: 12, notes: 13, changes: 14, given: 15, left: 16, doneAt: 17, review: 18 };
+  var KINDS = { bar: { label: 'Bar money in', sign: 1 }, desk: { label: 'Reception money in (shift closing)', sign: 1 },
+    supply: { label: 'Cash supply out', sign: -1 }, kasbon: { label: 'Kasbon out', sign: -1 } };
+
+  function countSheet_() {
+    var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName(COUNT);
+    if (!s) { s = ss.insertSheet(COUNT); s.getRange(1, 1, 1, COUNT_HEAD.length).setValues([COUNT_HEAD]); s.setFrozenRows(1); }
+    return s;
+  }
+  function json_(v, d) { try { return v ? JSON.parse(String(v)) : d; } catch (e) { return d; } }
+  function counts_() {
+    var s = countSheet_(), n = s.getLastRow();
+    if (n < 2) return [];
+    return s.getRange(2, 1, n - 1, COUNT_HEAD.length).getValues().map(function (r, i) {
+      return { row: i + 2, id: String(r[K.id]), status: String(r[K.status]), from: String(r[K.from]), to: String(r[K.to]), opening: num_(r[K.opening]),
+        by: String(r[K.by]), at: String(r[K.at]), second: String(r[K.second]), firstCash: r[K.firstCash] === '' ? null : num_(r[K.firstCash]),
+        firstTickets: json_(r[K.firstTickets], []), sentAt: String(r[K.sentAt]), cash: r[K.cash] === '' ? null : num_(r[K.cash]),
+        tickets: json_(r[K.tickets], []), notes: json_(r[K.notes], {}), changes: json_(r[K.changes], []),
+        given: r[K.given] === '' ? null : num_(r[K.given]), left: r[K.left] === '' ? null : num_(r[K.left]), doneAt: String(r[K.doneAt]),
+        review: String(r[K.review]) };
+    }).filter(function (c) { return c.id; });
+  }
+  function save_(c) {
+    var row = [];
+    row[K.id] = c.id; row[K.status] = c.status; row[K.from] = c.from; row[K.to] = c.to; row[K.opening] = c.opening; row[K.by] = c.by;
+    row[K.at] = c.at; row[K.second] = c.second || ''; row[K.firstCash] = c.firstCash == null ? '' : c.firstCash;
+    row[K.firstTickets] = c.firstCash == null ? '' : JSON.stringify(c.firstTickets); row[K.sentAt] = c.sentAt || '';
+    row[K.cash] = c.cash == null ? '' : c.cash; row[K.tickets] = c.cash == null ? '' : JSON.stringify(c.tickets);
+    row[K.notes] = JSON.stringify(c.notes || {}); row[K.changes] = JSON.stringify(c.changes || []);
+    row[K.given] = c.given == null ? '' : c.given; row[K.left] = c.left == null ? '' : c.left; row[K.doneAt] = c.doneAt || ''; row[K.review] = c.review || '';
+    var s = countSheet_(), r = c.row || s.getLastRow() + 1;
+    s.getRange(r, 1, 1, COUNT_HEAD.length).setNumberFormat('@');
+    s.getRange(r, 1, 1, COUNT_HEAD.length).setValues([row.map(function (v) { return typeof v === 'number' ? String(v) : v; })]);
+    c.row = r;
+  }
+  var tsDay_ = function (ts) { return ts.slice(0, 4) + '-' + ts.slice(4, 6) + '-' + ts.slice(6, 8); };
+  var tsTime_ = function (ts) { return ts.slice(8, 10) + ':' + ts.slice(10, 12); };
+  function dayDiff_(a, b) { return Math.round(Math.abs(Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000); }
+
+  /** The lines of the sheet that moved money in / out of the reception safe in (from, to]. */
+  function safeLines_(ctx, from, to) {
+    var people = ctx.people();
+    var nameOf = function (a) {
+      var x = people.filter(function (p) { return lc_(p.author) === lc_(a) || p.username === lc_(a); })[0];
+      return x ? x.name : String(a || '');
+    };
+    var out = [];
+    ctx.manualRows().forEach(function (r) {
+      var ts = r.ts;
+      if (!/^\d{17}$/.test(ts) || ts <= from || ts > to || !(r.amount > 0)) return;
+      var kind = '', who = nameOf(r.author), source = 'Reception', what = '';
+      if (r.type === 'BAR Cash-out') {
+        kind = 'bar';
+        var m = r.comment.match(/service #(\d+)/), by = r.comment.match(/taken out by ([^·]+)/);
+        if (m) { source = 'Bar POS'; what = 'service #' + m[1] + (by ? ', taken out' : ', closing'); if (by) who = by[1].trim(); else who = 'Bar POS'; }
+        else what = 'bar cash-out written at the reception';
+      } else if (r.type === 'Cash-out') { kind = 'desk'; what = 'shift closing'; }
+      else if (r.type === 'Expense' && /^kasbon\b/i.test(r.comment)) {
+        kind = 'kasbon'; what = 'kasbon to ' + r.obj; var g = r.comment.match(/given by ([^·\[]+)/); if (g) who = g[1].trim();
+      } else if (r.type === 'Expense' && r.obj === 'Cash Supply' && /extern cash/i.test(r.pay) && !/main safe/i.test(r.comment)) { kind = 'supply'; what = 'cash supply'; }
+      if (!kind) return;
+      out.push({ ts: ts, day: tsDay_(ts), time: tsTime_(ts), kind: kind, amount: r.amount, who: who, source: source, what: what });
+    });
+    return out.sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
+  }
+
+  /** Tickets against lines: matched, amounts that differ, lines with no ticket, tickets with nothing behind. */
+  function check_(c, lines) {
+    var tickets = (c.tickets || []).map(function (t) { return { id: String(t.id), day: String(t.day), kind: String(t.kind), amount: num_(t.amount) }; });
+    var usedT = {}, usedL = {}, gaps = [];
+    var pass = function (maxDays, sameAmount) {
+      lines.forEach(function (l) {
+        if (usedL[l.ts]) return;
+        var best = null;
+        tickets.forEach(function (t) {
+          if (usedT[t.id] || t.kind !== l.kind || dayDiff_(t.day, l.day) > maxDays) return;
+          if (sameAmount && t.amount !== l.amount) return;
+          var score = dayDiff_(t.day, l.day) * 1e12 + Math.abs(t.amount - l.amount);
+          if (!best || score < best.score) best = { t: t, score: score };
+        });
+        if (best) {
+          usedT[best.t.id] = usedL[l.ts] = true;
+          if (!sameAmount) gaps.push({ key: 'D:' + l.ts + ':' + best.t.id, type: 'differ', kind: l.kind, day: l.day, line: l, ticket: best.t, diff: best.t.amount - l.amount });
+        }
+      });
+    };
+    pass(0, true); pass(1, true); pass(0, false);
+    lines.forEach(function (l) { if (!usedL[l.ts]) gaps.push({ key: 'S:' + l.ts, type: 'no_ticket', kind: l.kind, day: l.day, line: l, diff: -KINDS[l.kind].sign * l.amount }); });
+    tickets.forEach(function (t) { if (!usedT[t.id]) gaps.push({ key: 'T:' + t.id, type: 'no_line', kind: t.kind, day: t.day, ticket: t, diff: KINDS[t.kind] ? KINDS[t.kind].sign * t.amount : 0 }); });
+    var sum = function (list, k) { return list.filter(function (x) { return x.kind === k; }).reduce(function (s, x) { return s + x.amount; }, 0); };
+    var expected = c.opening + sum(lines, 'bar') + sum(lines, 'desk') - sum(lines, 'supply') - sum(lines, 'kasbon');
+    var byTickets = c.opening + sum(tickets, 'bar') + sum(tickets, 'desk') - sum(tickets, 'supply') - sum(tickets, 'kasbon');
+    var cash = c.cash == null ? 0 : c.cash;
+    if (cash !== expected) gaps.push({ key: 'M', type: 'money', kind: '', day: '', diff: cash - expected, expected: expected, counted: cash });
+    gaps.sort(function (a, b) { return (a.day || '9') < (b.day || '9') ? -1 : (a.day || '9') > (b.day || '9') ? 1 : 0; });
+    gaps.forEach(function (g) { g.note = (c.notes || {})[g.key] || ''; });
+    return { gaps: gaps, expected: expected, byTickets: byTickets, counted: cash, lines: lines.length, tickets: tickets.length,
+      unjustified: gaps.filter(function (g) { return !g.note; }).length };
+  }
+
+  function view_(ctx, me, c, now) {
+    var v = { id: c.id, status: c.status, from: c.from, to: c.to, opening: c.opening, by: c.by, at: c.at, second: c.second, sentAt: c.sentAt,
+      doneAt: c.doneAt, given: c.given, left: c.left, review: c.review };
+    if (c.status === 'counting') return v;            // blind: nothing of the system before it is sent
+    var lines = safeLines_(ctx, c.from, c.to);
+    v.firstCash = c.firstCash; v.firstTickets = c.firstTickets; v.cash = c.cash; v.tickets = c.tickets; v.notes = c.notes; v.changes = c.changes;
+    v.check = check_(c, lines);
+    v.first = check_({ opening: c.opening, tickets: c.firstTickets, cash: c.firstCash, notes: {} }, lines);
+    v.lines = lines;
+    return v;
+  }
+
+  function tickets_(list) {
+    if (!Array.isArray(list) || list.length > 500) throw err_('bad_payload', 'Invalid tickets');
+    var ids = {};
+    return list.map(function (t) {
+      var id = String(t.id || ''), day = date_(t.day), kind = String(t.kind || ''), amount = Math.round(Number(t.amount));
+      if (!/^t[\w-]{1,30}$/.test(id) || ids[id]) throw err_('bad_payload', 'Invalid ticket id');
+      ids[id] = true;
+      if (!day) throw err_('bad_ticket', 'Each ticket needs its date');
+      if (!KINDS[kind]) throw err_('bad_ticket', 'Each ticket needs its kind');
+      if (!(amount > 0 && amount <= 100000000)) throw err_('bad_ticket', 'Each ticket needs its amount');
+      return { id: id, day: day, kind: kind, amount: amount };
+    });
+  }
+  function cash_(v) {
+    var n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d]/g, '')));
+    if (String(v == null ? '' : v).replace(/[^\d]/g, '') === '' || !(n >= 0 && n <= 1000000000)) throw err_('bad_amount', 'Enter the cash counted in the safe');
+    return n;
+  }
+  function open_() { return counts_().filter(function (c) { return c.status === 'counting' || c.status === 'checking'; })[0] || null; }
+  function find_(id) {
+    var c = counts_().filter(function (x) { return x.id === String(id || ''); })[0];
+    if (!c) throw err_('not_found', 'This count is not in the sheet');
+    return c;
+  }
+  function stamp_(me, now) { return me.name + ' · ' + Utilities.formatDate(now, TZ, 'dd/MM/yyyy HH:mm'); }
+
+  /** Start of the very first count: the day chosen (yyyy-mm-dd) at 00:00, else the 1st of this month (of last month until the 10th). */
+  function firstDay_(now) {
+    var t = ymd_(now), y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7));
+    if (Number(t.slice(8)) <= 10) { m -= 1; if (!m) { m = 12; y -= 1; } }
+    return y + '-' + (m < 10 ? '0' : '') + m + '-01';
+  }
+  function firstFrom_(ctx, now, day) {
+    var d = date_(day) || firstDay_(now);
+    return ctx.tsOf(new Date(Date.parse(d + 'T00:00:00+08:00') - 1));
+  }
+
+  function countState(body, ctx) {
+    var me = ctx.user(body.token), now = clock_(), all = counts_();
+    var cur = open_();
+    var last = all.filter(function (c) { return c.status === 'done' || c.status === 'checked'; }).slice(-1)[0] || null;
+    var out = {
+      today: ymd_(now), canReview: manager_(me), kinds: Object.keys(KINDS).map(function (k) { return { id: k, label: KINDS[k].label, sign: KINDS[k].sign }; }),
+      current: cur ? view_(ctx, me, cur, now) : null,
+      next: cur ? null : { from: last ? last.to : firstFrom_(ctx, now, ''), opening: last ? (last.left || 0) : 0, first: !last,
+        fromDay: last ? tsDay_(last.to) : firstDay_(now) },
+      history: all.filter(function (c) { return c.status === 'done' || c.status === 'checked'; }).slice(-12).reverse().map(function (c) {
+        var lines = manager_(me) ? safeLines_(ctx, c.from, c.to) : null;
+        var ch = lines ? check_(c, lines) : null;
+        return { id: c.id, from: c.from, to: c.to, by: c.by, second: c.second, doneAt: c.doneAt, counted: c.cash, given: c.given, left: c.left,
+          status: c.status, review: c.review, gaps: ch ? ch.gaps.length : null, unjustified: ch ? ch.unjustified : null,
+          firstOk: ch ? check_({ opening: c.opening, tickets: c.firstTickets, cash: c.firstCash, notes: {} }, lines).gaps.length === 0 : null };
+      })
+    };
+    return out;
+  }
+
+  function countStart(body, ctx) {
+    var me = ctx.user(body.token);
+    return ctx.lock(function () {
+      var now = clock_(), cur = open_();
+      if (cur) return { already: true, state: countState(body, ctx) };
+      var st = countState(body, ctx);
+      var opening = st.next.opening, from = st.next.from;
+      if (st.next.first) {
+        if (body.from) { if (!date_(body.from) || body.from > ymd_(now)) throw err_('bad_from', 'Choose the first day of the period'); from = firstFrom_(ctx, now, body.from); }
+        if (manager_(me) && body.opening != null && String(body.opening) !== '') opening = cash_(body.opening);
+      }
+      var c = { id: 'SC-' + now.getTime().toString(36), status: 'counting', from: from, to: ctx.tsOf(now), opening: opening, by: me.name,
+        at: now.toISOString(), second: text_(body.second, 60), firstCash: null, firstTickets: [], cash: null, tickets: [], notes: {}, changes: [] };
+      save_(c);
+      return { state: countState(body, ctx) };
+    });
+  }
+
+  function countSend(body, ctx) {
+    var me = ctx.user(body.token);
+    var tickets = tickets_(body.tickets), cash = cash_(body.cash);
+    return ctx.lock(function () {
+      var now = clock_(), c = find_(body.id);
+      if (c.status !== 'counting') return { already: true, state: countState(body, ctx) };
+      c.firstTickets = tickets; c.firstCash = cash; c.tickets = tickets; c.cash = cash; c.sentAt = now.toISOString();
+      c.second = text_(body.second, 60) || c.second; c.status = 'checking';
+      c.changes = [{ at: now.toISOString(), by: me.name, what: 'First count sent: ' + tickets.length + ' tickets, cash ' + cash }];
+      save_(c);
+      return { state: countState(body, ctx) };
+    });
+  }
+
+  /** The staff fix their count (tickets / cash) and justify what is left; every change is logged. */
+  function countFix(body, ctx) {
+    var me = ctx.user(body.token);
+    return ctx.lock(function () {
+      var now = clock_(), c = find_(body.id);
+      if (c.status !== 'checking') throw err_('closed', 'This count is finished');
+      var what = [];
+      if (body.tickets !== undefined) {
+        var t = tickets_(body.tickets), before = {};
+        c.tickets.forEach(function (x) { before[x.id] = x; });
+        t.forEach(function (x) {
+          var b = before[x.id];
+          if (!b) what.push('ticket added: ' + x.day + ' ' + x.kind + ' ' + x.amount);
+          else if (b.day !== x.day || b.kind !== x.kind || b.amount !== x.amount) what.push('ticket changed: ' + b.day + ' ' + b.kind + ' ' + b.amount + ' → ' + x.day + ' ' + x.kind + ' ' + x.amount);
+          delete before[x.id];
+        });
+        Object.keys(before).forEach(function (id) { var b = before[id]; what.push('ticket removed: ' + b.day + ' ' + b.kind + ' ' + b.amount); });
+        c.tickets = t;
+      }
+      if (body.cash !== undefined) { var cash = cash_(body.cash); if (cash !== c.cash) what.push('cash counted again: ' + c.cash + ' → ' + cash); c.cash = cash; }
+      if (body.notes) {
+        Object.keys(body.notes).slice(0, 300).forEach(function (k) {
+          var n = text_(body.notes[k], 300), old = c.notes[k] || '';
+          if (n === old) return;
+          if (n) c.notes[k] = n; else delete c.notes[k];
+          what.push((n ? 'justified ' : 'justification removed ') + k + (n ? ': ' + n : ''));
+        });
+      }
+      if (what.length) { c.changes.push({ at: now.toISOString(), by: me.name, what: what.join(' · ') }); save_(c); }
+      return { state: countState(body, ctx) };
+    });
+  }
+
+  function countFinish(body, ctx) {
+    var me = ctx.user(body.token);
+    return ctx.lock(function () {
+      var now = clock_(), c = find_(body.id);
+      if (c.status !== 'checking') return { already: true, state: countState(body, ctx), id: c.id };
+      var given = cash_(body.given);
+      if (given > c.cash) throw err_('bad_amount', 'Not more than the cash counted (' + c.cash + ')');
+      c.given = given; c.left = c.cash - given; c.doneAt = now.toISOString(); c.status = 'done';
+      c.changes.push({ at: now.toISOString(), by: me.name, what: 'Finished: ' + given + ' to Seb, ' + c.left + ' left in the safe' });
+      save_(c);
+      var ch = check_(c, safeLines_(ctx, c.from, c.to));
+      if (ch.unjustified || ch.gaps.some(function (g) { return g.type === 'money'; })) {
+        ctx.mail('Safe count with ' + ch.gaps.length + ' difference(s), ' + ch.unjustified + ' not justified',
+          'Counted by ' + c.by + (c.second ? ' and ' + c.second : '') + '. Cash counted ' + c.cash + ', expected ' + ch.expected + '. Open the Safe count in the reception app to see each one.');
+      }
+      return { state: countState(body, ctx), id: c.id };
+    });
+  }
+
+  function countGet(body, ctx) {
+    var me = ctx.user(body.token), c = find_(body.id);
+    if (c.status === 'counting') throw err_('blind', 'Not sent yet');
+    return { count: view_(ctx, me, c, clock_()) };
+  }
+
+  function countReview(body, ctx) {
+    var me = ctx.user(body.token);
+    if (!manager_(me)) throw err_('forbidden', 'Only Seb or a manager');
+    return ctx.lock(function () {
+      var now = clock_(), c = find_(body.id);
+      if (c.status !== 'done' && c.status !== 'checked') throw err_('closed', 'Finish the count first');
+      c.status = 'checked'; c.review = stamp_(me, now) + (text_(body.comment, 300) ? ' · ' + text_(body.comment, 300) : '');
+      save_(c);
+      return { state: countState(body, ctx) };
+    });
+  }
+
+  var DESK = { sf_kasbon_state: kasbonState, sf_kasbon: kasbon, sf_kasbon_allow: kasbonAllow,
+    sf_count_state: countState, sf_count_start: countStart, sf_count_send: countSend, sf_count_fix: countFix,
+    sf_count_finish: countFinish, sf_count_get: countGet, sf_count_review: countReview };
   function handle(body, ctx) {
     var fn = DESK[body.action];
     if (!fn) throw err_('unknown_action', 'Unknown action');

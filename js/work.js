@@ -8,6 +8,7 @@ import { renderGear } from './gear.js';
 import { renderCommissions, renderActivities, catalogWithPending, hasFeature } from './sellextra.js';
 import { renderCheckin } from './checkindesk.js';
 import { renderKasbon, kasbonBusy } from './kasbon.js';
+import { renderSafe, safeBusy } from './safe.js';
 
 // The work area while a shift is open: Sell, Guest bills, This shift.
 // Everything is written locally first (instant, works offline), then sent.
@@ -92,6 +93,7 @@ export async function renderWork(root, ctx) {
   else if (tab === 'shift') renderShiftLines(root, d);
   else if (tab === 'expenses') renderExpenses(root, d);
   else if (tab === 'cash') await renderCash(root, d);
+  else if (tab === 'safe') await renderSafe(root, d);
   else if (tab === 'partners') await renderPartners(root, d);
   else if (tab === 'card') await renderCard(root, d);
   else if (tab === 'bar') await renderBar(root, d); // TEMPORARY (bar cash-out)

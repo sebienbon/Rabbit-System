@@ -61,6 +61,7 @@ const shots = __dirname + '/shots/desk'; fs.mkdirSync(shots, { recursive: true }
     await p.waitForSelector('.cipeople [data-fix]', { timeout: 15000 });
     await both('checkinsession');
     p.once('dialog', d => d.accept()); await p.click('#ciCancel'); await p.waitForSelector('[data-book]');
+    await tab('safe'); await p.waitForSelector('[data-sc="start"]'); await both('safe');
     await tab('sell');
     // A sale and an expense so "This shift" has lines.
     await p.click('#guestIn'); await p.keyboard.type('ali'); await p.click('[data-sug="Alice Example"]');

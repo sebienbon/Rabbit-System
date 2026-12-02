@@ -132,3 +132,107 @@ test('cash supply: from the reception safe by default; "main safe" ticked = note
   assert.deepStrictEqual(rows.map(x => x[15] || ''), ['', '', 'Main safe', 'Main safe']);
   assert.strictEqual(env.mails.length, 1); assert.match(env.mails[0].subject, /MAIN safe: Rp 500000/);
 });
+
+// ---------- count of the safe (owner 02/12): blind, cross-check, the staff fix and justify, finish ----------
+function envCount() {
+  const env = env0(16);
+  env.ctx.SAFE._clock(() => new Date());
+  const t = h => tsAt(Date.now() - h * 3600000);
+  const day = h => new Date(Date.now() - h * 3600000);
+  const m = env.book['Entries Manual'];
+  const row = (h, type, obj, real, cost, pay, author, comment) => {
+    const r = ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''];
+    r[0] = day(h); r[1] = type; r[3] = obj; r[7] = real; r[11] = cost; r[13] = pay; r[14] = author; r[15] = comment; r[16] = t(h);
+    m.data.push(r);
+    return r[16];
+  };
+  env.L = {
+    desk: row(30, 'Cash-out', '', '', 1200000, '', 'r1@x', ''),
+    bar: row(28, 'BAR Cash-out', '', 850000, '', 'Extern cash', 'bar@x', 'Bar till service #41: counted 900000, expected 900000, difference 0'),
+    barOut: row(20, 'BAR Cash-out', '', 300000, '', 'Extern cash', 'bar@x', 'Bar till service #42: cash taken out by Ketut · change for the bar'),
+    supply: row(10, 'Expense', 'Cash Supply', '', 500000, 'Extern Cash', 'r2@x', ''),
+    main: row(9, 'Expense', 'Cash Supply', '', 200000, 'Extern Cash', 'r2@x', 'Main safe'),
+    kasbon: row(8, 'Expense', 'I Nyoman Yasa', '', 300000, 'Extern Cash', 'r1@x', 'Kasbon · given by Ayu [KB-abcdef12]'),
+    other: row(7, 'Expense', 'Maintenance', '', 90000, 'Extern Cash', 'boss@x', 'paint'),
+    zero: row(6, 'Cash-out', '', '', 0, '', 'r2@x', ''),
+  };
+  env.dayOf = h => t(h).slice(0, 4) + '-' + t(h).slice(4, 6) + '-' + t(h).slice(6, 8);
+  return env;
+}
+
+test('safe count: blind first, then every gap with the time, the person and where it came from', () => {
+  const env = envCount(), ayu = login(env, 'ayu'), d = env.dayOf;
+  let st = env.call({ action: 'sf_count_state', token: ayu });
+  assert.ok(st.next && st.next.first && st.next.opening === 0);
+  st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;
+  const id = st.current.id;
+  assert.strictEqual(st.current.status, 'counting');
+  assert.ok(!('check' in st.current) && !('lines' in st.current), 'blind: nothing of the system');
+  assert.strictEqual(env.call({ action: 'sf_count_get', token: ayu, id }).error, 'blind');
+  const tickets = [
+    { id: 't1', day: d(30), kind: 'desk', amount: 1250000 },    // written wrong
+    { id: 't2', day: d(20), kind: 'bar', amount: 300000 },
+    { id: 't3', day: d(10), kind: 'supply', amount: 500000 },
+    { id: 't4', day: d(10), kind: 'supply', amount: 500000 },   // the same ticket twice
+    { id: 't5', day: d(8), kind: 'kasbon', amount: 300000 },
+  ];                                                            // the bar closing envelope (850 000) left at the back
+  st = env.call({ action: 'sf_count_send', token: ayu, id, tickets, cash: 1500000 }).state;
+  const c = st.current;
+  assert.strictEqual(c.status, 'checking');
+  assert.strictEqual(c.lines.length, 5, 'closing, 2 bar, supply, kasbon — not the main safe, not other expenses, not a 0 closing');
+  assert.strictEqual(c.check.expected, 1200000 + 850000 + 300000 - 500000 - 300000);
+  const g = Object.fromEntries(c.check.gaps.map(x => [x.type + (x.kind ? ':' + x.kind : ''), x]));
+  assert.deepStrictEqual(Object.keys(g).sort(), ['differ:desk', 'money', 'no_line:supply', 'no_ticket:bar']);
+  assert.strictEqual(g['differ:desk'].diff, 50000);
+  assert.deepStrictEqual([g['differ:desk'].line.who, g['differ:desk'].line.what], ['Ayu', 'shift closing']);
+  assert.deepStrictEqual([g['no_ticket:bar'].line.source, g['no_ticket:bar'].line.what, g['no_ticket:bar'].line.amount], ['Bar POS', 'service #41, closing', 850000]);
+  assert.strictEqual(g['money'].diff, -50000);
+  const barOut = c.lines.find(l => l.ts === env.L.barOut);
+  assert.deepStrictEqual([barOut.who, barOut.source], ['Ketut', 'Bar POS']);
+  assert.strictEqual(c.lines.find(l => l.kind === 'kasbon').who, 'Ayu');
+  // the staff look for their mistakes: the envelope found, the double ticket removed, recount
+  const fixed = tickets.filter(x => x.id !== 't4').concat([{ id: 't6', day: d(28), kind: 'bar', amount: 850000 }]);
+  st = env.call({ action: 'sf_count_fix', token: ayu, id, tickets: fixed, cash: 1550000 }).state;
+  let ch = st.current.check;
+  assert.deepStrictEqual(ch.gaps.map(x => x.type), ['differ']);
+  assert.strictEqual(ch.unjustified, 1);
+  st = env.call({ action: 'sf_count_fix', token: ayu, id, notes: { [ch.gaps[0].key]: 'Ayu wrote 1 250 000 on the ticket, the envelope has 1 200 000' } }).state;
+  assert.strictEqual(st.current.check.unjustified, 0);
+  assert.strictEqual(st.current.first.gaps.length, 4, 'the first count stays as it was sent');
+  assert.strictEqual(st.current.changes.length, 3);
+  assert.match(st.current.changes[1].what, /ticket removed.*ticket added|ticket added.*ticket removed/);
+  assert.match(st.current.changes[1].what, /cash counted again: 1500000 → 1550000/);
+  // finish: what goes to Seb, what is left = the start of the next count
+  assert.strictEqual(env.call({ action: 'sf_count_finish', token: ayu, id, given: 9999999 }).error, 'bad_amount');
+  st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 1500000 }).state;
+  assert.strictEqual(st.current, null);
+  assert.strictEqual(st.next.opening, 50000);
+  assert.strictEqual(env.mails.length, 0, 'all justified, money right: no email');
+  assert.strictEqual(env.call({ action: 'sf_count_fix', token: ayu, id, cash: 1 }).error, 'closed');
+  const got = env.call({ action: 'sf_count_get', token: ayu, id }).count;
+  assert.deepStrictEqual([got.given, got.left, got.status], [1500000, 50000, 'done']);
+  // Seb checks it
+  const boss = login(env, 'boss');
+  assert.strictEqual(env.call({ action: 'sf_count_review', token: ayu, id }).error, 'forbidden');
+  st = env.call({ action: 'sf_count_review', token: boss, id, comment: 'ok' }).state;
+  assert.strictEqual(st.history[0].status, 'checked');
+  assert.match(st.history[0].review, /^Seb · .* · ok$/);
+  assert.strictEqual(st.history[0].firstOk, false);
+  assert.strictEqual(st.history[0].unjustified, 0);
+});
+
+test('safe count: unjustified gaps at the end = an email to Seb; the next count starts where this one ended', () => {
+  const env = envCount(), ayu = login(env, 'ayu');
+  let st = env.call({ action: 'sf_count_start', token: ayu }).state;
+  const id = st.current.id;
+  env.call({ action: 'sf_count_send', token: ayu, id, tickets: [], cash: 0 });
+  st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 0 }).state;
+  assert.strictEqual(env.mails.length, 1);
+  assert.match(env.mails[0].subject, /6 difference\(s\), 6 not justified/);
+  assert.strictEqual(st.next.first, false);
+  // a new line after the first count belongs to the next one
+  st = env.call({ action: 'sf_count_start', token: ayu }).state;
+  assert.strictEqual(st.current.opening, 0);
+  const s2 = env.call({ action: 'sf_count_send', token: ayu, id: st.current.id, tickets: [], cash: 0 }).state;
+  assert.strictEqual(s2.current.lines.length, 0, 'nothing new since the last count');
+});

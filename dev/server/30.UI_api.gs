@@ -2870,6 +2870,8 @@ var UIAPI = (function () {
         try { MailApp.sendEmail({ to: ALERT_TO.concat([MAIL.alerts]).join(', '), subject: 'Rabbit Tree: ' + subject, body: body }); }
         catch (e) { console.error(e); }
       },
+      people: function () { return readUsers_().map(function (u) { return { username: u.username, name: u.name, author: u.author }; }); },
+      tsOf: tsOf_,
       lock: withLock_
     };
   }
