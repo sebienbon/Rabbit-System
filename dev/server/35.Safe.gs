@@ -346,8 +346,7 @@ var SAFE = (function () {
         if (body.from) { if (!date_(body.from) || body.from > ymd_(now)) throw err_('bad_from', 'Choose the first day of the period'); from = firstFrom_(ctx, now, body.from); }
         if (manager_(me) && body.opening != null && String(body.opening) !== '') opening = cash_(body.opening);
       }
-      var second = text_(body.second, 60);
-      if (!second) throw err_('bad_second', 'Write the name of the receptionist who counts with you (the count is done by two, at the shift handover)');
+      var second = text_(body.second, 60);   // owner 02/12: two is the rule, but alone is allowed (opening, one receptionist)
       var c = { id: 'SC-' + now.getTime().toString(36), status: 'counting', from: from, to: ctx.tsOf(now), opening: opening, by: me.name,
         at: now.toISOString(), second: second, firstCash: null, firstTickets: [], cash: null, tickets: [], notes: {}, changes: [] };
       save_(c);

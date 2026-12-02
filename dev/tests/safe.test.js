@@ -223,8 +223,8 @@ test('safe count: blind first, then every gap with the time, the person and wher
 
 test('safe count: unjustified gaps at the end = an email to Seb; the next count starts where this one ended', () => {
   const env = envCount(), ayu = login(env, 'ayu');
-  assert.strictEqual(env.call({ action: 'sf_count_start', token: ayu }).error, 'bad_second', 'counted by two');
-  let st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;
+  let st = env.call({ action: 'sf_count_start', token: ayu }).state;
+  assert.strictEqual(st.current.second, '', 'alone is allowed');
   const id = st.current.id;
   env.call({ action: 'sf_count_send', token: ayu, id, tickets: [], cash: 0 });
   st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 0 }).state;

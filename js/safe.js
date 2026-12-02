@@ -56,8 +56,15 @@ export async function renderSafe(root, d) {
   let html = `<section class="card safe"><h2>Count of the reception safe</h2>`;
   if (sc.error) html += `<p class="error" role="alert">${esc(sc.error)} <button class="link" type="button" data-sc="retry">Try again</button></p>`;
   if (sc.msg) html += `<p class="note ok">${esc(sc.msg)}</p>`;
+  if (sc.finished) html += `<div class="sctip big"><b>Count finished — the corrected count is printing.</b><br>
+      Before you go back to work:<br>
+      <b>1. Sign both sheets</b> (the first count and the corrected count) — <b>every receptionist who counted</b>. A sheet without signatures is not valid.<br>
+      <b>2. Give Seb the money</b> with the two signed sheets.<br>
+      <div class="scbtns"><button class="ghost small" type="button" data-sc="print" data-which="first" data-id="${esc(sc.finished)}">Print the first count again</button>
+      <button class="ghost small" type="button" data-sc="print" data-which="final" data-id="${esc(sc.finished)}">Print the corrected count again</button>
+      <button class="primary small" type="button" data-sc="signed">Both sheets are signed</button></div></div>`;
   if (!st) html += sc.loading ? '<p class="muted">Loading…</p>' : '';
-  else if (!cur) html += startHtml(st, sc, d);
+  else if (!cur) html += sc.finished ? '' : startHtml(st, sc, d);
   else if (cur.status === 'counting') html += blindHtml(cur, sc, st);
   else html += checkHtml(cur, sc, st);
   html += '</section>';
@@ -72,8 +79,8 @@ export async function renderSafe(root, d) {
     if (a === 'retry') { sc.error = ''; sc.st = null; rerender(); }
     else if (a === 'start') {
       b.disabled = true;
-      if (!sc.start.second.trim()) { sc.error = 'Write the name of the receptionist who counts with you: the count is done by two, at the shift handover.'; rerender(); return; }
-      sc.error = '';
+      if (!sc.start.second.trim() && !sc.aloneOk) { sc.aloneAsk = true; rerender(); return; }
+      sc.error = ''; sc.aloneAsk = false;
       await act('sf_count_start', { second: sc.start.second.trim(), from: st.next.first ? sc.start.from || st.next.fromDay : '', opening: sc.start.opening });
     } else if (a === 'add') {
       const list = ticketsOf(sc, cur);
@@ -99,7 +106,10 @@ export async function renderSafe(root, d) {
         sc.justSent = true;
       });
       if (sc.justSent) printById(call, cur.id, 'first', sc, rerender);
-    } else if (a === 'cancelsend') { sc.confirm = false; rerender(); }
+    } else if (a === 'alone') { sc.aloneOk = true; sc.aloneAsk = false; await act('sf_count_start', { second: '', from: st.next.first ? sc.start.from || st.next.fromDay : '', opening: sc.start.opening }); }
+    else if (a === 'addname') { sc.aloneAsk = false; rerender(); setTimeout(() => root.querySelector('#scStartSecond')?.focus(), 50); }
+    else if (a === 'signed') { sc.finished = null; sc.start = { from: '', second: '', opening: null }; sc.aloneOk = false; rerender(); }
+    else if (a === 'cancelsend') { sc.confirm = false; rerender(); }
     else if (a === 'editopen') { sc.edit = { tickets: cur.tickets.map(t => ({ ...t })), cash: cur.cash }; rerender(); }
     else if (a === 'editcancel') { sc.edit = null; sc.dirty = false; rerender(); }
     else if (a === 'editsave') {
@@ -120,8 +130,7 @@ export async function renderSafe(root, d) {
       b.disabled = true;
       await act('sf_count_finish', { id: cur.id, given: sc.given }, async r => {
         sc.finishing = false; sc.given = null;
-        sc.justSent = false;
-        sc.msg = 'Count finished. The corrected count prints: both of you sign it. Give Seb the money with both sheets (first count + corrected count).';
+        sc.justSent = false; sc.msg = ''; sc.finished = r.id;
         try { const g = await call('sf_count_get', { id: r.id }); printCount(g.count, 'final'); } catch { /* print from the list */ }
       });
     } else if (a === 'unfinish') { sc.finishing = false; rerender(); }
@@ -209,7 +218,9 @@ function startHtml(st, sc, d) {
     <dl class="scdl"><dt>Period</dt><dd>${n.first ? `from <input type="date" id="scFrom" value="${esc(sc.start.from || n.fromDay)}" max="${esc(st.today)}"> (first count)` : `since the last count (${esc(startWhen(n.from))})`} to now</dd>
       <dt>In the safe at the start</dt><dd>${n.first && st.canReview ? `<span class="moneybox"><span class="cur">Rp</span><input id="scOpening" inputmode="numeric" value="${sc.start.opening != null ? money(sc.start.opening) : ''}" placeholder="0"></span>` : `Rp ${money(n.opening)}${n.first ? ' (first count)' : ' (left at the last count)'}`}</dd></dl>
     <label class="field"><span>The other receptionist who counts with you</span><input id="scStartSecond" maxlength="60" value="${esc(sc.start.second)}" placeholder="Name"></label>
-    <button class="primary wide" type="button" data-sc="start">Start the count</button>`;
+    ${sc.aloneAsk ? `<div class="inline warn"><span><b>Counting alone?</b> The rule is two receptionists together, at the shift handover. If you are really alone today (opening, one receptionist), you can start anyway.</span>
+      <button class="primary small" type="button" data-sc="alone">Start alone</button><button class="ghost small" type="button" data-sc="addname">Add a name</button></div>`
+      : '<button class="primary wide" type="button" data-sc="start">Start the count</button>'}`;
 }
 
 function blindHtml(cur, sc, st) {
@@ -256,7 +267,7 @@ function checkHtml(cur, sc, st) {
   const ch = cur.check;
   const matched = ch.tickets - ch.gaps.filter(g => g.type === 'no_line' || g.type === 'differ').length;
   let h = `${stepsHtml(ch.gaps.length ? 4 : 5)}
-    ${sc.justSent ? tip(`<b>The first count is printing.</b> Both of you <b>sign it now, even if there are differences</b>: it shows what you counted before seeing the system.
+    ${sc.justSent ? tip(`<b>The first count is printing. Sign it now</b> — every receptionist who counted — <b>even if there are differences</b>: it shows what you counted before seeing the system.
       Put it with the money for Seb. <button class="link" type="button" data-sc="printfirst">Print it again</button>`) : ''}
     <p class="lead">Counted by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''} · sent ${esc(isoWhen(cur.sentAt))} · period ${esc(startWhen(cur.from))} → ${esc(tsWhen(cur.to))}</p>
     <div class="scsum">
@@ -283,7 +294,7 @@ function checkHtml(cur, sc, st) {
   h += `<details class="sclog"><summary>Changes (${cur.changes.length})</summary><ul class="plain">${cur.changes.map(c => `<li><span>${esc(isoWhen(c.at))} · ${esc(c.by)}</span><span>${esc(c.what)}</span></li>`).join('')}</ul></details>
     <h3>Finish</h3>
     ${tip(`When you have checked everything: write the cash you give to Seb now (the rest stays in the safe and starts the next count).
-      <b>Finish and print</b> prints the <b>corrected count</b> with your explanations: <b>both of you sign it again</b>. Give Seb the money and <b>both sheets</b> (first count + corrected count).`)}
+      <b>Finish and print</b> prints the <b>corrected count</b> with your explanations: <b>sign it again</b> (every receptionist who counted). Then give Seb the money and <b>both signed sheets</b> (first count + corrected count).`)}
     <div class="scfin"><label class="field money"><span>Cash given to Seb now</span><span class="moneybox"><span class="cur">Rp</span><input id="scGiven" inputmode="numeric" value="${sc.given != null ? money(sc.given) : ''}"></span></label>
       <p>Left in the safe: <b id="scLeft">${sc.given != null ? 'Rp ' + money(cur.cash - sc.given) : ''}</b></p></div>
     ${sc.finishing ? `<div class="inline warn"><span>${ch.unjustified ? `${ch.unjustified} difference${ch.unjustified > 1 ? 's are' : ' is'} not explained: Seb will see ${ch.unjustified > 1 ? 'them' : 'it'}. ` : ''}Finish and print the sheet to sign?</span>

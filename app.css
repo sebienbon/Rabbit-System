@@ -834,3 +834,5 @@ textarea.ganote { font: inherit; }
 .scsteps li.on { background: #7B3FC9; color: #fff; font-weight: 800; }
 .scsteps li.done { background: #D3F6F1; color: #0B6B61; }
 .sctip { background: #FFF6E5; border: 1px solid #F3D9A6; border-radius: var(--radius-sm); padding: 10px 14px; margin: 8px 0 12px; line-height: 1.5; }
+.sctip.big { font-size: 1.05rem; border-width: 2px; border-color: #C2520F; background: #FFE8D6; }
+.scbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
