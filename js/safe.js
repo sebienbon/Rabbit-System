@@ -212,13 +212,13 @@ const tip = html => `<div class="sctip">${html}</div>`;
 function startHtml(st, sc, d) {
   const n = st.next;
   return `${stepsHtml(1)}
-    ${tip(`<b>When:</b> at the end of the month (sometimes of the week), <b>at the shift handover</b>, so that <b>both receptionists count together</b>: the one who leaves and the one who arrives. Ideally every receptionist is there.<br>
+    ${tip(`<b>When:</b> at the end of the month (sometimes of the week). To be done normally <b>at the shift handover</b>, so that if several receptionists are working, they can all count together.<br>
       <b>How:</b> open the safe, take out every envelope and ticket, type them here one by one, then count all the cash.
       You do not see what the system expects until you send it: count honestly, mistakes are normal and you will look for them after.`)}
     <dl class="scdl"><dt>Period</dt><dd>${n.first ? `from <input type="date" id="scFrom" value="${esc(sc.start.from || n.fromDay)}" max="${esc(st.today)}"> (first count)` : `since the last count (${esc(startWhen(n.from))})`} to now</dd>
       <dt>In the safe at the start</dt><dd>${n.first && st.canReview ? `<span class="moneybox"><span class="cur">Rp</span><input id="scOpening" inputmode="numeric" value="${sc.start.opening != null ? money(sc.start.opening) : ''}" placeholder="0"></span>` : `Rp ${money(n.opening)}${n.first ? ' (first count)' : ' (left at the last count)'}`}</dd></dl>
-    <label class="field"><span>The other receptionist who counts with you</span><input id="scStartSecond" maxlength="60" value="${esc(sc.start.second)}" placeholder="Name"></label>
-    ${sc.aloneAsk ? `<div class="inline warn"><span><b>Counting alone?</b> The rule is two receptionists together, at the shift handover. If you are really alone today (opening, one receptionist), you can start anyway.</span>
+    <label class="field"><span>The other receptionist(s) who count with you</span><input id="scStartSecond" maxlength="60" value="${esc(sc.start.second)}" placeholder="Name"></label>
+    ${sc.aloneAsk ? `<div class="inline warn"><span><b>Counting alone?</b> If several receptionists are working, they should all count together (normally at the shift handover). If you are the only receptionist, you can start alone.</span>
       <button class="primary small" type="button" data-sc="alone">Start alone</button><button class="ghost small" type="button" data-sc="addname">Add a name</button></div>`
       : '<button class="primary wide" type="button" data-sc="start">Start the count</button>'}`;
 }
@@ -227,7 +227,7 @@ function blindHtml(cur, sc, st) {
   const list = ticketsOf(sc, cur);
   return `<p class="lead">Started by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''} · ${esc(isoWhen(cur.at))} · period ${esc(startWhen(cur.from))} → ${esc(tsWhen(cur.to))}</p>
     ${stepsHtml(2)}
-    ${tip(`Take <b>everything</b> out of the safe. One of you reads each ticket aloud, the other types it <b>exactly as written</b> (even if it looks wrong).
+    ${tip(`Take <b>everything</b> out of the safe. If you are several: one reads each ticket aloud, another types it <b>exactly as written</b> (even if it looks wrong).
       Then count all the cash, twice. In the safe at the start of this period: <b>Rp ${money(cur.opening)}</b>.`)}
     ${ticketRows(list, st.today)}
     <div class="sctotals" id="scTotals">${totalsHtml(list, cur.opening)}</div>
