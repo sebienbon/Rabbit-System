@@ -383,10 +383,11 @@ ul.plain li .num { margin-left: auto; }
   #printArea .kbslip th { background: none; text-align: left; width: 45%; font-weight: normal; }
   #printArea .kbslip .kbtext { font-size: 12px; margin: 8px 0; }
   #printArea .kbsign { display: flex; justify-content: space-between; text-align: center; font-size: 12px; margin-top: 6px; }
-  #printArea .kbcut { border: 0; border-top: 1px dashed #000; margin: 6mm 0; }
 }
 .kasbon select, .kballow select { width: 100%; font: inherit; padding: 10px; border: 2px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
 .kasbon .kblist li { display: grid; grid-template-columns: 50px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.kasbon .kbcap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.kasbon .kbcap .moneybox { max-width: 220px; }
 .kasbon .kballow { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .kasbon input[type=date] { font: inherit; padding: 10px; border: 2px solid var(--line); border-radius: var(--radius-sm); }
 label.check { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: var(--ink-soft); }
@@ -827,3 +828,9 @@ textarea.ganote { font: inherit; }
   #printArea .scsign { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
   #printArea .scsign > div { border: 1px solid #999; padding: 6px; min-height: 90px; }
 }
+
+.scsteps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 4px 0 12px; font-size: .85rem; }
+.scsteps li { padding: 4px 10px; border-radius: 999px; background: var(--line); color: var(--ink-soft); }
+.scsteps li.on { background: #7B3FC9; color: #fff; font-weight: 800; }
+.scsteps li.done { background: #D3F6F1; color: #0B6B61; }
+.sctip { background: #FFF6E5; border: 1px solid #F3D9A6; border-radius: var(--radius-sm); padding: 10px 14px; margin: 8px 0 12px; line-height: 1.5; }

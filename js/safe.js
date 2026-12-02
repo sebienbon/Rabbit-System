@@ -72,6 +72,8 @@ export async function renderSafe(root, d) {
     if (a === 'retry') { sc.error = ''; sc.st = null; rerender(); }
     else if (a === 'start') {
       b.disabled = true;
+      if (!sc.start.second.trim()) { sc.error = 'Write the name of the receptionist who counts with you: the count is done by two, at the shift handover.'; rerender(); return; }
+      sc.error = '';
       await act('sf_count_start', { second: sc.start.second.trim(), from: st.next.first ? sc.start.from || st.next.fromDay : '', opening: sc.start.opening });
     } else if (a === 'add') {
       const list = ticketsOf(sc, cur);
@@ -93,8 +95,10 @@ export async function renderSafe(root, d) {
       b.disabled = true;
       await act('sf_count_send', { id: cur.id, tickets: t, cash, second: (sc.draft.second || '').trim() }, () => {
         store.del('safeDraft:' + cur.id); sc.draft = null; sc.confirm = false; sc.dirty = false;
-        sc.msg = 'Count sent. Now look at each difference: fix your count if you find the mistake, or explain it.';
+        sc.msg = '';
+        sc.justSent = true;
       });
+      if (sc.justSent) printById(call, cur.id, 'first', sc, rerender);
     } else if (a === 'cancelsend') { sc.confirm = false; rerender(); }
     else if (a === 'editopen') { sc.edit = { tickets: cur.tickets.map(t => ({ ...t })), cash: cur.cash }; rerender(); }
     else if (a === 'editcancel') { sc.edit = null; sc.dirty = false; rerender(); }
@@ -116,15 +120,13 @@ export async function renderSafe(root, d) {
       b.disabled = true;
       await act('sf_count_finish', { id: cur.id, given: sc.given }, async r => {
         sc.finishing = false; sc.given = null;
-        sc.msg = 'Count finished. The sheet prints: everybody who counted signs it, then Seb.';
-        try { const g = await call('sf_count_get', { id: r.id }); printCount(g.count); } catch { /* print from the list */ }
+        sc.justSent = false;
+        sc.msg = 'Count finished. The corrected count prints: both of you sign it. Give Seb the money with both sheets (first count + corrected count).';
+        try { const g = await call('sf_count_get', { id: r.id }); printCount(g.count, 'final'); } catch { /* print from the list */ }
       });
     } else if (a === 'unfinish') { sc.finishing = false; rerender(); }
-    else if (a === 'print') {
-      b.disabled = true;
-      try { const g = await call('sf_count_get', { id: b.dataset.id }); printCount(g.count); } catch (x) { sc.error = x.message; rerender(); }
-      b.disabled = false;
-    } else if (a === 'review') {
+    else if (a === 'print') printById(call, b.dataset.id, b.dataset.which || 'final', sc, rerender);
+    else if (a === 'printfirst') printById(call, cur.id, 'first', sc, rerender); else if (a === 'review') {
       const c = prompt('Mark this count as checked. A comment (optional):', '');
       if (c === null) return;
       await act('sf_count_review', { id: b.dataset.id, comment: c });
@@ -194,25 +196,33 @@ function ticketRows(list, today) {
     <div class="scadd">Add a ticket: ${Object.keys(KIND).map(k => `<button class="ghost small" type="button" data-sc="add" data-kind="${k}">+ ${KIND[k]}</button>`).join('')}</div>`;
 }
 
+const STEPS = ['Start', 'Count blind', 'Send, print, sign', 'Find and explain', 'Finish, print, sign'];
+const stepsHtml = n => `<ol class="scsteps">${STEPS.map((t, i) => `<li class="${i + 1 === n ? 'on' : i + 1 < n ? 'done' : ''}">${i + 1}. ${t}</li>`).join('')}</ol>`;
+const tip = html => `<div class="sctip">${html}</div>`;
+
 function startHtml(st, sc, d) {
   const n = st.next;
-  return `<p class="muted">At the end of the month (or of the week): open the safe, take out every envelope and ticket, and type them here one by one,
-      then count the cash. <b>You do not see what the system expects until you send it.</b> Then you look for your own mistakes.</p>
+  return `${stepsHtml(1)}
+    ${tip(`<b>When:</b> at the end of the month (sometimes of the week), <b>at the shift handover</b>, so that <b>both receptionists count together</b>: the one who leaves and the one who arrives. Ideally every receptionist is there.<br>
+      <b>How:</b> open the safe, take out every envelope and ticket, type them here one by one, then count all the cash.
+      You do not see what the system expects until you send it: count honestly, mistakes are normal and you will look for them after.`)}
     <dl class="scdl"><dt>Period</dt><dd>${n.first ? `from <input type="date" id="scFrom" value="${esc(sc.start.from || n.fromDay)}" max="${esc(st.today)}"> (first count)` : `since the last count (${esc(startWhen(n.from))})`} to now</dd>
       <dt>In the safe at the start</dt><dd>${n.first && st.canReview ? `<span class="moneybox"><span class="cur">Rp</span><input id="scOpening" inputmode="numeric" value="${sc.start.opening != null ? money(sc.start.opening) : ''}" placeholder="0"></span>` : `Rp ${money(n.opening)}${n.first ? ' (first count)' : ' (left at the last count)'}`}</dd></dl>
-    <label class="field"><span>Who counts with you <span class="reqif">optional</span></span><input id="scStartSecond" maxlength="60" value="${esc(sc.start.second)}" placeholder="Name of the second person"></label>
+    <label class="field"><span>The other receptionist who counts with you</span><input id="scStartSecond" maxlength="60" value="${esc(sc.start.second)}" placeholder="Name"></label>
     <button class="primary wide" type="button" data-sc="start">Start the count</button>`;
 }
 
 function blindHtml(cur, sc, st) {
   const list = ticketsOf(sc, cur);
   return `<p class="lead">Started by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''} · ${esc(isoWhen(cur.at))} · period ${esc(startWhen(cur.from))} → ${esc(tsWhen(cur.to))}</p>
-    <p class="muted">Type <b>every</b> ticket found in the safe, as written on it. Then count all the cash. In the safe at the start: Rp ${money(cur.opening)}.</p>
+    ${stepsHtml(2)}
+    ${tip(`Take <b>everything</b> out of the safe. One of you reads each ticket aloud, the other types it <b>exactly as written</b> (even if it looks wrong).
+      Then count all the cash, twice. In the safe at the start of this period: <b>Rp ${money(cur.opening)}</b>.`)}
     ${ticketRows(list, st.today)}
     <div class="sctotals" id="scTotals">${totalsHtml(list, cur.opening)}</div>
     <label class="field money"><span>Cash counted in the safe now</span><span class="moneybox"><span class="cur">Rp</span><input id="scCash" inputmode="numeric" value="${sc.draft.cash != null ? money(sc.draft.cash) : ''}"></span></label>
-    <label class="field"><span>Who counted with you <span class="reqif">optional</span></span><input id="scSecond" maxlength="60" value="${esc(sc.draft.second || '')}"></label>
-    ${sc.confirm ? `<div class="inline warn"><span>Send this count? It is kept as your first count; then you see the differences and can still fix them.</span>
+    <label class="field"><span>The other receptionist who counted with you</span><input id="scSecond" maxlength="60" value="${esc(sc.draft.second || '')}"></label>
+    ${sc.confirm ? `<div class="inline warn"><span>Send this count? It is kept as your <b>first count</b> and prints at once: <b>both of you sign it</b>. Then you see the differences and can still fix them.</span>
       <button class="primary small" type="button" data-sc="send">Send</button><button class="ghost small" type="button" data-sc="cancelsend">Not yet</button></div>`
       : '<button class="primary wide" type="button" data-sc="send">Send the count</button>'}
     <p class="error" id="scErr" role="alert"></p>`;
@@ -245,17 +255,25 @@ function gapHtml(g, editable) {
 function checkHtml(cur, sc, st) {
   const ch = cur.check;
   const matched = ch.tickets - ch.gaps.filter(g => g.type === 'no_line' || g.type === 'differ').length;
-  let h = `<p class="lead">Counted by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''} · sent ${esc(isoWhen(cur.sentAt))} · period ${esc(startWhen(cur.from))} → ${esc(tsWhen(cur.to))}</p>
+  let h = `${stepsHtml(ch.gaps.length ? 4 : 5)}
+    ${sc.justSent ? tip(`<b>The first count is printing.</b> Both of you <b>sign it now, even if there are differences</b>: it shows what you counted before seeing the system.
+      Put it with the money for Seb. <button class="link" type="button" data-sc="printfirst">Print it again</button>`) : ''}
+    <p class="lead">Counted by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''} · sent ${esc(isoWhen(cur.sentAt))} · period ${esc(startWhen(cur.from))} → ${esc(tsWhen(cur.to))}</p>
     <div class="scsum">
       <div><dt>Cash counted</dt><dd>Rp ${money(ch.counted)}</dd></div>
       <div><dt>Expected by the system</dt><dd>Rp ${money(ch.expected)}</dd></div>
       <div class="${ch.counted === ch.expected ? 'ok' : 'bad'}"><dt>Difference</dt><dd>${signed(ch.counted - ch.expected)}</dd></div>
       <div><dt>By your tickets</dt><dd>Rp ${money(ch.byTickets)}</dd></div>
     </div>
-    <p class="muted">${matched} ticket${matched === 1 ? ' matches' : 's match'} the system. First count (kept): cash Rp ${money(cur.firstCash)}, ${cur.firstTickets.length} tickets, ${cur.first.gaps.length} difference${cur.first.gaps.length === 1 ? '' : 's'}.</p>`;
+    <p class="muted">${matched} ticket${matched === 1 ? ' matches' : 's match'} the system. First count (kept): cash Rp ${money(cur.firstCash)}, ${cur.firstTickets.length} tickets, ${cur.first.gaps.length} difference${cur.first.gaps.length === 1 ? '' : 's'}. <button class="link" type="button" data-sc="printfirst">Print the first count</button></p>`;
   if (!ch.gaps.length) h += '<p class="note ok">Everything matches the system.</p>';
   else h += `<h3>${ch.gaps.length} difference${ch.gaps.length > 1 ? 's' : ''} · ${ch.unjustified} not explained</h3>
-    <p class="muted">Look for the mistake first: an envelope at the back of the safe, a ticket typed twice, a wrong date or kind. Fix your count below. What you cannot find: explain it, or leave it empty — Seb sees it.</p>
+    ${tip(`<b>Now look for your mistakes</b>, together:<br>
+      · <b>No ticket found</b>: the system has this money but you have no ticket. Look again at the back of the safe, in the other envelopes. Found? <i>Fix my count</i> and add it.<br>
+      · <b>Nothing in the system</b>: a ticket with no line behind it. Typed twice? Wrong date or kind? Fix it. If the money really moved without being recorded, explain it.<br>
+      · <b>Amounts differ</b>: check the ticket and the envelope again. Typed wrong? Fix it. Written wrong on the ticket? Explain it.<br>
+      · <b>Cash in the safe</b>: count the cash again. Still different? Explain what you know.<br>
+      What you cannot find: write what happened and <i>Save</i>. Leaving it empty is allowed, but it stays red <b>Not explained</b> for Seb.`)}
     <ul class="scgaps">${ch.gaps.map(g => gapHtml(g, true)).join('')}</ul>`;
   if (sc.edit) {
     h += `<h3>Fix my count</h3>${ticketRows(sc.edit.tickets, st.today)}<div class="sctotals" id="scTotals">${totalsHtml(sc.edit.tickets, cur.opening)}</div>
@@ -264,6 +282,8 @@ function checkHtml(cur, sc, st) {
   } else h += '<button class="ghost wide" type="button" data-sc="editopen">Fix my count (tickets or cash)</button>';
   h += `<details class="sclog"><summary>Changes (${cur.changes.length})</summary><ul class="plain">${cur.changes.map(c => `<li><span>${esc(isoWhen(c.at))} · ${esc(c.by)}</span><span>${esc(c.what)}</span></li>`).join('')}</ul></details>
     <h3>Finish</h3>
+    ${tip(`When you have checked everything: write the cash you give to Seb now (the rest stays in the safe and starts the next count).
+      <b>Finish and print</b> prints the <b>corrected count</b> with your explanations: <b>both of you sign it again</b>. Give Seb the money and <b>both sheets</b> (first count + corrected count).`)}
     <div class="scfin"><label class="field money"><span>Cash given to Seb now</span><span class="moneybox"><span class="cur">Rp</span><input id="scGiven" inputmode="numeric" value="${sc.given != null ? money(sc.given) : ''}"></span></label>
       <p>Left in the safe: <b id="scLeft">${sc.given != null ? 'Rp ' + money(cur.cash - sc.given) : ''}</b></p></div>
     ${sc.finishing ? `<div class="inline warn"><span>${ch.unjustified ? `${ch.unjustified} difference${ch.unjustified > 1 ? 's are' : ' is'} not explained: Seb will see ${ch.unjustified > 1 ? 'them' : 'it'}. ` : ''}Finish and print the sheet to sign?</span>
@@ -280,13 +300,24 @@ function historyHtml(st) {
     <span>${c.gaps == null ? '' : c.gaps ? `<span class="badge ${c.unjustified ? 'bad' : 'ok'}">${c.gaps} diff. · ${c.unjustified} not explained</span>` : '<span class="badge ok">all matched</span>'}
       ${c.firstOk === false ? '<span class="badge">first count had differences</span>' : ''}
       ${c.status === 'checked' ? `<span class="badge ok" title="${esc(c.review)}">Checked</span>` : ''}</span>
-    <span><button class="link" type="button" data-sc="print" data-id="${esc(c.id)}">Print</button>
+    <span><button class="link" type="button" data-sc="print" data-which="first" data-id="${esc(c.id)}">Print first count</button>
+      <button class="link" type="button" data-sc="print" data-which="final" data-id="${esc(c.id)}">Print corrected count</button>
       ${st.canReview && c.status !== 'checked' ? `<button class="link" type="button" data-sc="review" data-id="${esc(c.id)}">Mark as checked</button>` : ''}</span>
   </li>`).join('')}</ul></section>`;
 }
 
-/** The sheet the counters sign, laid out like the old "Report Cash Collection". */
-export function printCount(c) {
+async function printById(call, id, which, sc, rerender) {
+  try { const g = await call('sf_count_get', { id }); printCount(g.count, which); } catch (x) { sc.error = 'Could not print: ' + x.message; rerender(); }
+}
+
+/**
+ * The sheets the counters sign, laid out like the old "Report Cash Collection" (owner 02/12: two of them):
+ * 'first' = the count as sent (blind) with the differences found then — signed even with differences;
+ * 'final' = the corrected count with the explanations — signed again at the end.
+ */
+export function printCount(c0, which = 'final') {
+  const first = which === 'first';
+  const c = first ? { ...c0, tickets: c0.firstTickets, cash: c0.firstCash, check: c0.first } : c0;
   let el = document.getElementById('printArea');
   if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el); }
   const days = [...new Set(c.tickets.map(t => t.day))].sort();
@@ -301,15 +332,16 @@ export function printCount(c) {
   const gapRow = g => {
     const what = g.type === 'money' ? 'Cash in the safe' : `${KIND[g.kind] || ''}${g.line ? ` · ${g.line.what}, ${g.line.time}, ${g.line.who} (${g.line.source})` : ''}`;
     return `<tr><td>${esc(g.day ? dmy(g.day) : '')}</td><td>${esc(what)}</td><td>${g.ticket ? money(g.ticket.amount) : g.type === 'money' ? money(g.counted) : '—'}</td>
-      <td>${g.line ? money(g.line.amount) : g.type === 'money' ? money(g.expected) : '—'}</td><td>${signed(g.diff)}</td><td>${esc(g.note || 'NOT EXPLAINED')}</td></tr>`;
+      <td>${g.line ? money(g.line.amount) : g.type === 'money' ? money(g.expected) : '—'}</td><td>${signed(g.diff)}</td><td>${esc(first ? '' : g.note || 'NOT EXPLAINED')}</td></tr>`;
   };
   el.innerHTML = `<div class="scprint">
-    <h1>Report Cash Collection · The Rabbit Tree</h1>
-    <p>Period ${esc(startWhen(c.from))} → ${esc(tsWhen(c.to))} · counted by ${esc(c.by)}${c.second ? ' and ' + esc(c.second) : ''} · finished ${esc(isoWhen(c.doneAt))} · ref. ${esc(c.id)}</p>
+    <h1>Report Cash Collection · The Rabbit Tree · ${first ? 'FIRST COUNT (as sent)' : 'CORRECTED COUNT'}</h1>
+    <p>Period ${esc(startWhen(c.from))} → ${esc(tsWhen(c.to))} · counted by ${esc(c.by)}${c.second ? ' and ' + esc(c.second) : ''} · ${first ? 'sent ' + esc(isoWhen(c.sentAt)) : 'finished ' + esc(isoWhen(c.doneAt))} · ref. ${esc(c.id)}</p>
     <table><tr><th>Date</th><th>In Bar</th><th>In Reception</th><th>Out</th><th>Total left</th></tr>
       <tr><td>Start</td><td></td><td></td><td></td><td>${money(c.opening)}</td></tr>${rows}</table>
     <table class="scnum"><tr><th>Cash counted</th><td>${money(c.cash)}</td><th>Expected by the system</th><td>${money(ch.expected)}</td><th>Difference</th><td>${signed(c.cash - ch.expected)}</td></tr>
-      <tr><th>Given to Seb</th><td>${money(c.given)}</td><th>Left in the safe</th><td>${money(c.left)}</td><th>First count</th><td>${money(c.firstCash)} · ${c.firstTickets.length} tickets · ${c.first.gaps.length} diff.</td></tr></table>
+      ${first ? '' : `<tr><th>Given to Seb</th><td>${c.given == null ? '' : money(c.given)}</td><th>Left in the safe</th><td>${c.left == null ? '' : money(c.left)}</td><th>First count</th><td>${money(c.firstCash)} · ${c.firstTickets.length} tickets · ${c.first.gaps.length} diff.</td></tr>`}</table>
+    ${first ? '<p><b>Signed before looking for mistakes: it shows what was counted. The corrected count follows on another sheet.</b></p>' : ''}
     ${ch.gaps.length ? `<h2>Differences with the system</h2><table><tr><th>Date</th><th>What</th><th>Ticket</th><th>System</th><th>Diff.</th><th>Explanation</th></tr>${ch.gaps.map(gapRow).join('')}</table>` : '<p><b>Everything matches the system.</b></p>'}
     <div class="scsign">${['Reception 1', 'Reception 2', 'Reception 3', 'Seb'].map(x => `<div>${x}<br>Name:<br><br>Signature:<br><br></div>`).join('')}</div>
   </div>`;

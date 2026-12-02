@@ -19,7 +19,9 @@
 var SAFE = (function () {
   var TZ = 'Asia/Singapore';          // hostel time (UTC+8), as the line ids of 30.UI_api.gs
   var FROM_DAY = 15;                  // owner 02/12: kasbon from the 15th
-  var CAP = 800000;                   // owner 02/12: at most 800 000 a month per person
+  var CAP = 800000;                   // owner 02/12: at most 800 000 a month per person (default)
+  // owner 02/12: Seb or a manager sets the limit in the app (Script Property KB_CAP)
+  function cap_() { var v = Number(PropertiesService.getScriptProperties().getProperty('KB_CAP')); return v > 0 ? v : CAP; }
   var TAG = 'Kasbon';                 // first word of the comment of a kasbon line
   var ALLOW = 'KB_Allow';
   var ALLOW_HEAD = ['Written at', 'By', 'Staff', 'Extra amount', 'Valid until', 'Reason', 'Id'];
@@ -79,11 +81,11 @@ var SAFE = (function () {
       var used = lines.filter(function (l) { return lc_(l.obj) === lc_(name); }).reduce(function (s, l) { return s + l.amount; }, 0);
       var mine = allows.filter(function (a) { return lc_(a.staff) === lc_(name) && a.until >= today && a.at.slice(0, 10) <= today; });
       var extra = mine.reduce(function (s, a) { return s + a.amount; }, 0);
-      var cap = (dayNo >= FROM_DAY ? CAP : 0) + extra;
+      var cap = (dayNo >= FROM_DAY ? cap_() : 0) + extra;
       return { name: name, used: used, extra: extra, left: Math.max(0, cap - used), exceptions: mine, self: same_(me, name) };
     });
     return {
-      today: today, month: month, fromDay: FROM_DAY, cap: CAP, open: dayNo >= FROM_DAY,
+      today: today, month: month, fromDay: FROM_DAY, cap: cap_(), open: dayNo >= FROM_DAY,
       canAllow: manager_(me), staff: staff,
       given: lines.map(function (l) { return { ts: l.ts, day: l.day, name: l.obj, amount: l.amount, by: l.author, comment: l.comment }; })
         .sort(function (a, b) { return a.ts < b.ts ? 1 : -1; })
@@ -118,7 +120,7 @@ var SAFE = (function () {
       var comment = TAG + ' · given by ' + me.name + (note ? ' · ' + note : '') + ' [' + rid + ']';
       var line = ctx.addExpense({ at: now, sub: 'Staff', obj: p.name, amount: amount, pay: 'Extern Cash', author: me.author, comment: comment });
       var after = state_(ctx, me, now);
-      if (p.extra || amount > CAP) {
+      if (p.extra || amount > cap_()) {
         ctx.mail('Kasbon with an exception: ' + p.name + ' Rp ' + amount, 'Given by ' + me.name + ' at ' +
           Utilities.formatDate(now, TZ, 'dd/MM/yyyy HH:mm') + '. This month: Rp ' + (p.used + amount) + '.');
       }
@@ -344,8 +346,10 @@ var SAFE = (function () {
         if (body.from) { if (!date_(body.from) || body.from > ymd_(now)) throw err_('bad_from', 'Choose the first day of the period'); from = firstFrom_(ctx, now, body.from); }
         if (manager_(me) && body.opening != null && String(body.opening) !== '') opening = cash_(body.opening);
       }
+      var second = text_(body.second, 60);
+      if (!second) throw err_('bad_second', 'Write the name of the receptionist who counts with you (the count is done by two, at the shift handover)');
       var c = { id: 'SC-' + now.getTime().toString(36), status: 'counting', from: from, to: ctx.tsOf(now), opening: opening, by: me.name,
-        at: now.toISOString(), second: text_(body.second, 60), firstCash: null, firstTickets: [], cash: null, tickets: [], notes: {}, changes: [] };
+        at: now.toISOString(), second: second, firstCash: null, firstTickets: [], cash: null, tickets: [], notes: {}, changes: [] };
       save_(c);
       return { state: countState(body, ctx) };
     });
@@ -435,7 +439,17 @@ var SAFE = (function () {
     });
   }
 
-  var DESK = { sf_kasbon_state: kasbonState, sf_kasbon: kasbon, sf_kasbon_allow: kasbonAllow,
+  /** Seb or a manager changes the monthly limit per person. */
+  function kasbonCap(body, ctx) {
+    var me = ctx.user(body.token);
+    if (!manager_(me)) throw err_('forbidden', 'Only Seb or a manager can change the limit');
+    var v = amount_(body.cap);
+    PropertiesService.getScriptProperties().setProperty('KB_CAP', String(v));
+    ctx.mail('Kasbon limit changed to Rp ' + v, 'Changed by ' + me.name + '. Before: Rp ' + (Number(body.before) || '') + '.');
+    return { state: state_(ctx, me, clock_()) };
+  }
+
+  var DESK = { sf_kasbon_state: kasbonState, sf_kasbon: kasbon, sf_kasbon_allow: kasbonAllow, sf_kasbon_cap: kasbonCap,
     sf_count_state: countState, sf_count_start: countStart, sf_count_send: countSend, sf_count_fix: countFix,
     sf_count_finish: countFinish, sf_count_get: countGet, sf_count_review: countReview };
   function handle(body, ctx) {

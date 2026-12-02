@@ -223,7 +223,8 @@ test('safe count: blind first, then every gap with the time, the person and wher
 
 test('safe count: unjustified gaps at the end = an email to Seb; the next count starts where this one ended', () => {
   const env = envCount(), ayu = login(env, 'ayu');
-  let st = env.call({ action: 'sf_count_start', token: ayu }).state;
+  assert.strictEqual(env.call({ action: 'sf_count_start', token: ayu }).error, 'bad_second', 'counted by two');
+  let st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;
   const id = st.current.id;
   env.call({ action: 'sf_count_send', token: ayu, id, tickets: [], cash: 0 });
   st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 0 }).state;
@@ -231,8 +232,19 @@ test('safe count: unjustified gaps at the end = an email to Seb; the next count 
   assert.match(env.mails[0].subject, /6 difference\(s\), 6 not justified/);
   assert.strictEqual(st.next.first, false);
   // a new line after the first count belongs to the next one
-  st = env.call({ action: 'sf_count_start', token: ayu }).state;
+  st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;
   assert.strictEqual(st.current.opening, 0);
   const s2 = env.call({ action: 'sf_count_send', token: ayu, id: st.current.id, tickets: [], cash: 0 }).state;
   assert.strictEqual(s2.current.lines.length, 0, 'nothing new since the last count');
+});
+
+test('kasbon limit: only Seb / a manager changes it; then it is the limit', () => {
+  const env = env0(16), ayu = login(env, 'ayu'), boss = login(env, 'boss');
+  openShift(env, ayu);
+  assert.strictEqual(env.call({ action: 'sf_kasbon_cap', token: ayu, cap: 2000000 }).error, 'forbidden');
+  const r = env.call({ action: 'sf_kasbon_cap', token: boss, cap: 1000000 });
+  assert.ok(r.ok); assert.strictEqual(r.state.cap, 1000000);
+  assert.ok(give(env, ayu, 'I Nyoman Yasa', 900000).ok);
+  assert.strictEqual(give(env, ayu, 'I Nyoman Yasa', 200000).error, 'over_limit');
+  assert.match(env.mails[0].subject, /limit changed to Rp 1000000/);
 });

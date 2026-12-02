@@ -11,28 +11,26 @@ const newRid = () => 'KB-' + Date.now().toString(36) + '-' + crypto.randomUUID()
 
 export const kasbonBusy = ui => !!(ui.kb && ((ui.kb.form && (ui.kb.form.staff || ui.kb.form.amount)) || ui.kb.confirm));
 
-/** The receipt the person signs by hand (printed at once after the kasbon, and again from the list). */
+/** The receipt both sign by hand (owner 02/12: one copy, English; it goes in the safe with the money ticket). */
 export function printKasbon(r) {
   let el = document.getElementById('printArea');
   if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el); }
-  const copy = who => `<div class="kbslip">
+  el.innerHTML = `<div class="kbslip">
     <h1>KASBON · Salary advance</h1>
-    <p class="kbwho">The Rabbit Tree · ${esc(who)}</p>
+    <p class="kbwho">The Rabbit Tree</p>
     <table>
       <tr><th>Date</th><td>${esc(dm(r.day))}</td></tr>
-      <tr><th>Name · Nama</th><td><b>${esc(r.name)}</b></td></tr>
-      <tr><th>Amount · Jumlah</th><td><b>Rp ${money(r.amount)}</b></td></tr>
-      ${r.monthTotal ? `<tr><th>Total this month · Total bulan ini</th><td>Rp ${money(r.monthTotal)}</td></tr>` : ''}
-      <tr><th>Given by · Diberikan oleh</th><td>${esc(r.by)}</td></tr>
+      <tr><th>Name</th><td><b>${esc(r.name)}</b></td></tr>
+      <tr><th>Amount</th><td><b>Rp ${money(r.amount)}</b></td></tr>
+      ${r.monthTotal ? `<tr><th>Total this month</th><td>Rp ${money(r.monthTotal)}</td></tr>` : ''}
+      <tr><th>Given by</th><td>${esc(r.by)}</td></tr>
       ${r.note ? `<tr><th>Note</th><td>${esc(r.note)}</td></tr>` : ''}
       <tr><th>Ref.</th><td>${esc(r.id || '')}</td></tr>
     </table>
-    <p class="kbtext">I received this amount in cash. It will be taken from my next salary.<br>
-      Saya telah menerima uang tunai ini. Akan dipotong dari gaji saya berikutnya.</p>
-    <div class="kbsign"><div>Received by · Diterima oleh<br><br><br>____________________<br>${esc(r.name)}</div>
-      <div>Given by · Diberikan oleh<br><br><br>____________________<br>${esc(r.by)}</div></div>
+    <p class="kbtext">I received this amount in cash. It will be taken from my next salary.</p>
+    <div class="kbsign"><div>Received by<br><br><br>____________________<br>${esc(r.name)}</div>
+      <div>Given by<br><br><br>____________________<br>${esc(r.by)}</div></div>
   </div>`;
-  el.innerHTML = copy('copy for the safe') + '<hr class="kbcut">' + copy('copy for ' + r.name);
   window.print();
 }
 
@@ -65,7 +63,7 @@ export async function renderKasbon(el, d) {
       <label class="field money"><span>Amount</span>
         <span class="moneybox"><span class="cur">Rp</span><input id="kbAmount" inputmode="numeric" autocomplete="off" value="${f.amount ? money(f.amount) : ''}"></span></label>
       <label class="field"><span>Note <span class="reqif">optional</span></span><input id="kbNote" maxlength="120" value="${esc(f.note)}"></label>
-      ${kb.confirm ? `<div class="inline warn"><span>Give Rp ${money(f.amount)} to ${esc(f.staff)} from the safe? A receipt prints: both of you sign it.</span>
+      ${kb.confirm ? `<div class="inline warn"><span>Give Rp ${money(f.amount)} to ${esc(f.staff)} from the safe? The receipt prints: both of you sign it, and it goes in the safe.</span>
         <button class="primary small" type="submit">Give and print</button><button class="ghost small" type="button" data-kbcancel>Cancel</button></div>`
       : '<button class="ghost wide" type="submit">Give kasbon</button>'}
       <p class="error" role="alert">${person && f.amount > person.left ? `${esc(person.name)} can receive Rp ${money(person.left)} now. More only with an exception from Seb or a manager.` : ''}</p>
@@ -108,13 +106,26 @@ export async function renderKasbon(el, d) {
       try {
         const r = await call('sf_kasbon', { rid: kb.rid, staff: f.staff, amount: f.amount, note: f.note.trim() });
         kb.state = r.state; kb.form = { staff: '', amount: null, note: '' }; kb.confirm = false;
-        kb.msg = `Kasbon given: Rp ${money(r.receipt.amount)} to ${r.receipt.name}. Both sign the receipt; it goes in the safe.`;
+        kb.msg = `Kasbon given: Rp ${money(r.receipt.amount)} to ${r.receipt.name}. Both of you sign the receipt now; it goes in the safe (it is the ticket of this money).`;
         rerender();
         printKasbon(r.receipt);
       } catch (x) {
         kb.confirm = false; rerender();
         const er = el.querySelector('#kbForm .error'); if (er) er.textContent = x.network ? 'No connection: nothing was recorded. Try again when the Internet is back.' : x.message;
       }
+    };
+  }
+  const cf = el.querySelector('#kbCap');
+  if (cf) {
+    const err = cf.querySelector('.error');
+    cf.oninput = e => { if (e.target.id === 'kbCapIn') { const v = parseMoney(e.target.value); e.target.value = v === null ? '' : money(v); kb.cap = v; } };
+    cf.onsubmit = async e => {
+      e.preventDefault();
+      if (!kb.cap) { err.textContent = 'Enter the limit.'; return; }
+      if (kb.cap === st.cap) { err.textContent = 'It is already the limit.'; return; }
+      cf.querySelector('button').disabled = true;
+      try { const r = await call('sf_kasbon_cap', { cap: kb.cap, before: st.cap }); kb.state = r.state; kb.cap = null; kb.msg = `New limit: Rp ${money(r.state.cap)} per person per month.`; rerender(); }
+      catch (x) { err.textContent = x.message; cf.querySelector('button').disabled = false; }
     };
   }
   const af = el.querySelector('#kbAllow');
@@ -144,6 +155,9 @@ function allowHtml(st, kb) {
   const a = kb.allow;
   const active = st.staff.flatMap(p => p.exceptions.map(x => ({ ...x, staff: p.name })));
   return `<div class="kballow">
+    <form id="kbCap" class="kbcap" novalidate><span>Limit per person per month:</span>
+      <span class="moneybox"><span class="cur">Rp</span><input id="kbCapIn" inputmode="numeric" value="${money(kb.cap ?? st.cap)}"></span>
+      <button class="ghost small" type="submit">Save the limit</button><span class="error" role="alert"></span></form>
     ${active.length ? `<h3>Exceptions running</h3><ul class="plain">${active.map(x => `<li><span><b>${esc(x.staff)}</b> +Rp ${money(x.amount)} until ${esc(dm(x.until))}</span><span class="muted">${esc(x.reason)} · ${esc(x.by)}</span></li>`).join('')}</ul>` : ''}
     <button class="link" type="button" data-kballow>${a ? 'Close' : '+ Allow an exception (more, or before the 15th)'}</button>
     ${a ? `<form id="kbAllow" novalidate>
