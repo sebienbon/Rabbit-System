@@ -1,0 +1,100 @@
+// Beds24 ↔ Entries sync (31.Beds24_sync.gs), owner 03/12: a payment changed in Beds24 after it was imported,
+// a "still to pay" row that lost its booking id (old sheet menu syncManualToEntries), a payment deleted in Beds24.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const vm = require('vm');
+const { makeEnv } = require('./gas-shim');
+
+const ymd = d => new Date(d.getTime() + 8 * 3600000).toISOString().slice(0, 10);
+const today = new Date(), yesterday = new Date(Date.now() - 86400000);
+const HEAD = ['Date', 'Category', 'Sub-category', 'object', 'Qty', 'Auto price per unit', 'Auto price', 'Real price (if different)', 'Author',
+  'Theorical cost per unit', 'Theorical cost', 'Real cost (if different)', 'Guest', 'Payment Type', 'Time stamp', 'month correction', 'Comment',
+  'Pouchnation time', 'Status', 'Seller', 'Booking', 'Line'];
+
+function setup(bookings) {
+  const da = [['']]; ['Cash', 'Credit / Debit Card', 'Transfer/Others', 'Unpaid'].forEach((p, i) => { da[i + 1] = []; da[i + 1][16] = p; });
+  const env = makeEnv({ sheets: { 'Entries': [HEAD], 'Entries Manual': [HEAD.slice(0, 18)], 'Data activities': da } });
+  Object.assign(env.props, { B24_API_KEY: 'k', B24_PROP_KEY: 'p', B24_LIVE: 'yes', B24_START: '2020-01-01' });
+  env.ctx.UrlFetchApp = { fetch: (url, opt) => {
+    const body = JSON.parse(opt.payload), fn = url.split('/').pop();
+    let out = [];
+    if (fn === 'getBookings') {
+      out = body.bookId ? bookings.filter(b => b.bookId === body.bookId)
+        : bookings.filter(b => b.firstNight.replace(/-/g, '') >= body.arrivalFrom && b.firstNight.replace(/-/g, '') <= body.arrivalTo);
+    }
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify(JSON.parse(JSON.stringify(out))) };
+  } };
+  vm.runInContext(fs.readFileSync(__dirname + '/../server/31.Beds24_sync.gs', 'utf8'), env.ctx);
+  return env;
+}
+const booking = (id, name, room, price, payments = []) => ({
+  bookId: id, firstNight: ymd(yesterday), lastNight: ymd(today), status: '1', guestFirstName: name, guestName: '', referer: 'Booking.com',
+  invoice: [{ invoiceId: 'c' + id, type: '8', description: room + ' Thursday, 26 November', qty: '1', price: String(price) }].concat(payments),
+});
+const pay = (id, amount, status = 'Cash') => ({ invoiceId: id, type: '200', description: '', qty: '-1', price: String(amount), status, createTime: '2026-12-03 05:05:07' });
+const rows = env => env.book['Entries'].data.slice(1).filter(r => r[14]);
+const manual = env => env.book['Entries Manual'].data.slice(1).filter(r => r[16]);
+
+test('a payment changed in Beds24 after its import: the row follows, in Entries and Entries Manual', () => {
+  const b = booking('91561572', 'Klaudia Wojcik', 'White House', 581000, [pay('179735260', 180500)]);
+  const env = setup([b]);
+  env.ctx.B24.run();
+  let r = rows(env).filter(x => x[13] === 'Cash');
+  assert.deepStrictEqual(r.map(x => [x[7], x[20], x[21]]), [[180500, '91561572', '179735260']]);
+  b.invoice[1].price = '581000';                                     // corrected in Beds24
+  env.ctx.B24.run();
+  r = rows(env);
+  // the 400 500 still to pay written at the first run goes to 0 (Cancelled): nothing left to pay
+  assert.deepStrictEqual(r.map(x => [x[7], x[13]]), [[581000, 'Cash'], [0, 'Cancelled']]);
+  assert.match(r[0][16], /changed in Beds24, was 180500 Cash/);
+  assert.deepStrictEqual(manual(env).map(x => [x[7], x[13]]), [[581000, 'Cash'], [0, 'Cancelled']]);
+  env.ctx.B24.run();                                                 // nothing more to do
+  assert.strictEqual(rows(env).length, 2);
+  assert.strictEqual((rows(env)[0][16].match(/changed in Beds24/g) || []).length, 1);
+});
+
+test('a still-to-pay row that lost its booking id is taken back, then cancelled when Beds24 is paid', () => {
+  const b = booking('93112019', 'Klaudia Wojcik', 'Double inside building', 660000);
+  const env = setup([b]);
+  env.ctx.B24.run();
+  let r = rows(env);
+  assert.deepStrictEqual(r.map(x => [x[7], x[13], x[20]]), [[660000, 'Unpaid', '93112019']]);
+  r[0][20] = ''; r[0][21] = '';                                      // what the old menu did
+  b.invoice.push(pay('179735253', 660000));                          // paid in Beds24
+  env.ctx.B24.run();
+  r = rows(env);
+  const unpaid = r.find(x => x[16].indexOf('still to pay') >= 0), paid = r.find(x => x[13] === 'Cash');
+  assert.deepStrictEqual([unpaid[7], unpaid[13], unpaid[20]], [0, 'Cancelled', '93112019'], 'given back its booking, then cancelled');
+  assert.strictEqual(paid[7], 660000);
+  const m = manual(env).find(x => x[16] === unpaid[14]);
+  assert.deepStrictEqual([m[7], m[13]], [0, 'Cancelled'], 'Entries Manual follows');
+  assert.strictEqual(rows(env).filter(x => x[13] === 'Unpaid').length, 0);
+});
+
+test('not sure which booking (same guest, same room twice): B24_Control, nothing changed', () => {
+  const b1 = booking('91561571', 'Klaudia Wojcik', 'White House', 581000), b2 = booking('91561572', 'Klaudia Wojcik', 'White House', 581000);
+  const env = setup([b1, b2]);
+  env.ctx.B24.run();
+  const r = rows(env);
+  assert.strictEqual(r.length, 2);
+  r.forEach(x => { x[20] = ''; x[21] = ''; });
+  env.ctx.B24.run();
+  const ctl = env.book['B24_Control'].data.slice(1).filter(x => /without booking number/.test(x[3]));
+  assert.strictEqual(ctl.length, 2);
+  assert.ok(rows(env).filter(x => x[13] === 'Unpaid').every(x => x[20] === ''), 'left as they were');
+  assert.strictEqual(rows(env).length, 2, 'no new Unpaid row on top of them');
+  env.ctx.B24.run();
+  assert.strictEqual(env.book['B24_Control'].data.slice(1).filter(x => /without booking number/.test(x[3])).length, 2, 'listed once');
+});
+
+test('a payment deleted in Beds24 after its import: reported in B24_Control, the row stays', () => {
+  const b = booking('95811650', 'Calum Hull', 'Tree House', 130000, [pay('177354715', 130000, 'Credit / Debit Card')]);
+  const env = setup([b]);
+  env.ctx.B24.run();
+  b.invoice.pop();
+  env.ctx.B24.run();
+  const ctl = env.book['B24_Control'].data.slice(1).filter(x => /deleted in Beds24/.test(x[3]));
+  assert.strictEqual(ctl.length, 1);
+  assert.strictEqual(rows(env).filter(x => x[13] === 'Credit / Debit Card')[0][7], 130000);
+});

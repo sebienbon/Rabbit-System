@@ -494,6 +494,8 @@ var UIAPI = (function () {
     var beds24 = null;
     if (body.beds24 && typeof B24 !== 'undefined') {
       try { beds24 = B24.run(); } catch (e) { beds24 = { error: String(e && e.message || e).slice(0, 200) }; }
+      // The 5-minute sync was reading Beds24 at the same moment: say so (before 03/12 the app said nothing).
+      if (beds24 === 'busy') beds24 = { error: 'the automatic Beds24 sync is running right now. Press Refresh again in a minute' };
     }
     var ent = ss_().getSheetByName(SHEETS.entries) ? entries_() : null; // read once for the whole answer
     var out = {

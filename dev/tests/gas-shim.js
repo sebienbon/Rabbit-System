@@ -33,6 +33,8 @@ class Range {
   getValue() { return this.getValues()[0][0]; }
   setNumberFormat(f) { this.sheet.formats.push([this.r, this.c, f]); return this; }
   setFontWeight() { return this; }
+  setDataValidation(v) { this.sheet.validations = (this.sheet.validations || []).concat([[this.r, this.c, v]]); return this; }
+  setBackground() { return this; }
   /** Only formats are copied in the server (PASTE_FORMAT): recorded, values untouched. */
   copyTo(dst, type) { (this.sheet.copies = this.sheet.copies || []).push({ from: [this.r, this.c, this.nr, this.nc], to: [dst.r, dst.c, dst.nr, dst.nc], type }); return this; }
 }
@@ -73,6 +75,7 @@ class Sheet {
   appendRow(row) { this.maybeFail('appendRow'); const r = this.getLastRow() + 1; row.forEach((v, j) => this.set(r, j + 1, v)); return this; }
   setFrozenRows() { return this; }
   clearContents() { this.data = []; if (this.textCells) this.textCells.clear(); return this; }
+  clear() { return this.clearContents(); }
 }
 
 function makeEnv({ sheets = {}, tz = 'Asia/Singapore' } = {}) {
@@ -100,7 +103,8 @@ function makeEnv({ sheets = {}, tz = 'Asia/Singapore' } = {}) {
   }
   const ctx = {
     console, Date, JSON, Math, Object, Array, String, Number, isNaN, isFinite, Error,
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {}, CopyPasteType: { PASTE_FORMAT: 'PASTE_FORMAT' } },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {}, CopyPasteType: { PASTE_FORMAT: 'PASTE_FORMAT' },
+      newDataValidation: () => { const v = { requireValueInList: l => (v.list = l, v), setAllowInvalid: () => v, build: () => v }; return v; } },
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (alg, s) => Array.from(crypto.createHash(alg).update(s, 'utf8').digest()).map(b => (b > 127 ? b - 256 : b)),
