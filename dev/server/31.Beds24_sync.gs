@@ -19,6 +19,10 @@
  *   Status "Black" in Beds24 (no-show): the booking's room rows start with "No-show (Black in Beds24)";
  *   the amount stays due (the guest bill shows a No-show badge).
  *   Price lowered in Beds24 after that: the Unpaid row of the booking is lowered too (paid rows never).
+ *   A payment line typed in Beds24 and already imported whose amount (or mode) is changed later in Beds24:
+ *   the imported row follows (Entries and Entries Manual, comment says what it was). Deleted in Beds24: B24_Control.
+ *   A "still to pay" row that lost its booking id (the old sheet menu syncManualToEntries rewrote Entries
+ *   without columns U/V): taken back by the booking of the same guest (same room if several), else B24_Control.
  *   Differences (amount changed in Beds24, overpaid booking…) go to B24_Control.
  *
  * Payment modes = the list of Data activities, column Q (same list as the reception). In Beds24 the
@@ -224,7 +228,7 @@ var B24 = (function () {
     rows.forEach(function (r, i) {
       var ts = String(r[E.ts]);
       if (!/^\d{17}$/.test(ts)) return;
-      lines.push({ rowNo: i + 2, ts: ts, type: String(r[E.type]), sub: String(r[E.sub]), obj: String(r[E.obj]),
+      lines.push({ rowNo: i + 2, ts: ts, date: r[E.date], type: String(r[E.type]), sub: String(r[E.sub]), obj: String(r[E.obj]),
         guest: String(r[E.guest]), pay: String(r[E.pay]), comment: String(r[E.comment]), amount: num_(r[E.real] !== '' ? r[E.real] : r[E.total]),
         bookId: String(r[COL_U - 1]).trim(), lineId: String(r[COL_V - 1]).trim() });
     });
@@ -233,11 +237,31 @@ var B24 = (function () {
     return { sheet: s, lines: lines, last: dataLast };
   }
   function isRoom_(l) { return l.type === 'Income' && l.sub === 'Room'; }
+  /** Row number in Entries Manual of the line with this timestamp (column Q), or 0. */
+  var manualTs_ = null;
+  function manualRow_(ts) {
+    if (!manualTs_) {
+      manualTs_ = {};
+      var m = ss_().getSheetByName(MANUAL);
+      if (m && m.getLastRow() >= 2) m.getRange(2, M.ts + 1, m.getLastRow() - 1, 1).getValues().forEach(function (r, i) { manualTs_[String(r[0])] = i + 2; });
+    }
+    return manualTs_[ts] || 0;
+  }
+  /** Same change in Entries and in Entries Manual (H real price, N payment, Q/P comment). */
+  function setLine_(ent, l, amount, pay, comment) {
+    var man = ss_().getSheetByName(MANUAL), mr = man ? manualRow_(l.ts) : 0;
+    if (amount !== null) { ent.sheet.getRange(l.rowNo, E.real + 1).setValue(amount); if (mr) man.getRange(mr, 8).setValue(amount); }
+    if (pay !== null) { ent.sheet.getRange(l.rowNo, E.pay + 1).setValue(pay); if (mr) man.getRange(mr, 14).setValue(pay); }
+    if (comment !== null) { ent.sheet.getRange(l.rowNo, E.comment + 1).setValue(safe_(comment.slice(0, 300))); if (mr) man.getRange(mr, 16).setValue(safe_(comment.slice(0, 300))); }
+  }
+  var STILL = 'From Beds24: still to pay';
+  function lc_(v) { return String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
 
   // ---------- one run ----------
   function run() {
     var lock = LockService.getScriptLock(); // same lock as the reception server: no row moves under us
     if (!lock.tryLock(30000)) return 'busy';
+    manualTs_ = null;
     try { return run_(); } finally { lock.releaseLock(); }
   }
   function run_() {
@@ -283,6 +307,25 @@ var B24 = (function () {
     var byTs = {};
     ent.lines.forEach(function (l) { byTs[l.ts] = l; });
 
+    // A "still to pay" row without its booking id (lost when the old menu syncManualToEntries rewrote Entries):
+    // the booking of the same guest takes it back (same room when the guest has several), so it can be lowered,
+    // cancelled or settled like the others. Not sure which booking: B24_Control, and no new Unpaid row for that guest.
+    var orphanGuests = {};
+    ent.lines.filter(function (l) { return isRoom_(l) && !l.bookId && l.pay === PAY_UNPAID && l.comment.indexOf(STILL) >= 0; })
+      .forEach(function (l) {
+        var same = Object.keys(books).filter(function (id) { return lc_(guestName_(books[id])) === lc_(l.guest) && !cancelled_(books[id]); });
+        if (same.length > 1) same = same.filter(function (id) { return lc_(roomName_(books[id])) === lc_(l.obj); });
+        if (same.length === 1) {
+          act('Booking id given back', books[same[0]], l.guest + ' · ' + l.amount + ' (row ' + l.rowNo + ')');
+          if (live) ent.sheet.getRange(l.rowNo, COL_U).setNumberFormat('@').setValue(same[0]);
+          l.bookId = same[0];
+        } else {
+          orphanGuests[lc_(l.guest)] = true;
+          issues.push([same.join(' / ') || '?', l.guest, 'Still-to-pay row without booking number: the sync cannot follow it. Check it and fix by hand',
+            l.amount + ' · ' + l.obj + ' (row ' + l.rowNo + ', ' + l.ts + ')', 'orphan|' + l.ts]);
+        }
+      });
+
     Object.keys(books).forEach(function (id) {
       var b = books[id], guest = guestName_(b), room = roomName_(b);
       var mine = ent.lines.filter(function (l) { return isRoom_(l) && l.bookId === id; });
@@ -292,11 +335,7 @@ var B24 = (function () {
         mine.forEach(function (l) {
           if (l.pay === PAY_UNPAID) {
             act('Mark Cancelled', b, guest + ' · ' + l.amount + ' (row ' + l.rowNo + ')');
-            if (live) {
-              ent.sheet.getRange(l.rowNo, E.real + 1).setValue(0);
-              ent.sheet.getRange(l.rowNo, E.pay + 1).setValue(PAY_CANCELLED);
-              ent.sheet.getRange(l.rowNo, E.comment + 1).setValue('Booking cancelled in Beds24 (was ' + l.amount + ')');
-            }
+            if (live) setLine_(ent, l, 0, PAY_CANCELLED, 'Booking cancelled in Beds24 (was ' + l.amount + ')');
           } else if (l.pay !== PAY_CANCELLED) {
             issues.push([id, guest, 'Cancelled booking with a paid line: refund?', l.pay + ' ' + l.amount + ' (row ' + l.rowNo + ')']);
           }
@@ -322,7 +361,19 @@ var B24 = (function () {
           if (src && Math.abs(src.amount - amount) > 0.5) issues.push([id, guest, 'Amount changed in Beds24', 'Reception ' + src.amount + ' / Beds24 ' + amount + ' (line ' + lineId + ')']);
           return;
         }
-        if (knownIds[lineId]) return;
+        var known = knownIds[lineId];
+        if (known) {
+          // Imported earlier, then changed in Beds24 (amount, mode): the row follows. Never a row sent by the reception.
+          if (known !== true && known.pay !== PAY_CANCELLED && known.pay !== PAY_UNPAID) {
+            var newPay = method_(i), payChanged = newPay && newPay !== known.pay;
+            if (Math.abs(known.amount - amount) > 0.5 || payChanged) {
+              act('Update payment changed in Beds24', b, guest + ' · ' + known.amount + ' ' + known.pay + ' → ' + amount + ' ' + (newPay || known.pay) + ' (row ' + known.rowNo + ')');
+              if (live) setLine_(ent, known, amount, payChanged ? newPay : null, known.comment.replace(/ \(changed in Beds24.*\)$/, '') + ' (changed in Beds24, was ' + known.amount + ' ' + known.pay + ')');
+              known.amount = amount; if (payChanged) known.pay = newPay;
+            }
+          }
+          return;
+        }
         var k = 'mode|' + lineId, how = method_(i) || validMode_(ctl.chosen[k]);
         if (!how) {
           issues.push([id, guest, 'Payment mode missing: not imported. Pick the mode in column G', amount + ' on ' + String(i.createTime || '').slice(0, 10) + (i.status ? ' (status ' + i.status + ')' : ''), k, true]);
@@ -334,6 +385,14 @@ var B24 = (function () {
           date: i.createTime ? Utilities.parseDate(String(i.createTime), 'UTC', 'yyyy-MM-dd HH:mm:ss') : new Date(),
           comment: 'From Beds24' + (i.description ? ': ' + String(i.description).slice(0, 80) : '') });
         knownIds[lineId] = true;
+      });
+
+      // A payment imported from Beds24 then deleted there: still counted at the reception. Reported, never deleted here.
+      var inBeds24 = {};
+      (b.invoice || []).forEach(function (i) { inBeds24[String(i.invoiceId)] = true; });
+      mine.forEach(function (l) {
+        if (!l.lineId || inBeds24[l.lineId] || l.pay === PAY_UNPAID || l.pay === PAY_CANCELLED || l.comment.indexOf('From Beds24') !== 0) return;
+        issues.push([id, guest, 'Payment deleted in Beds24 but still counted at the reception', l.pay + ' ' + l.amount + ' (row ' + l.rowNo + ')', 'gone|' + l.lineId]);
       });
 
       fakeUnpaids_(b).forEach(function (i) {
@@ -357,11 +416,8 @@ var B24 = (function () {
             var cut = Math.min(left, l.amount), to = round_(l.amount - cut);
             left = round_(left - cut);
             act('Lower Unpaid line (price changed in Beds24)', b, guest + ' · ' + l.amount + ' → ' + to + ' (row ' + l.rowNo + ')');
-            if (live) {
-              ent.sheet.getRange(l.rowNo, E.real + 1).setValue(to);
-              if (to <= 0.5) ent.sheet.getRange(l.rowNo, E.pay + 1).setValue(PAY_CANCELLED);
-              ent.sheet.getRange(l.rowNo, E.comment + 1).setValue((l.comment.indexOf(NOSHOW) === 0 ? NOSHOW + ' · ' : '') + 'From Beds24: still to pay (price changed in Beds24, was ' + l.amount + ')');
-            }
+            if (live) setLine_(ent, l, to, to <= 0.5 ? PAY_CANCELLED : null,
+              (l.comment.indexOf(NOSHOW) === 0 ? NOSHOW + ' · ' : '') + STILL + ' (price changed in Beds24, was ' + l.amount + ')');
             l.amount = to;
           });
         due = -left;
@@ -370,6 +426,8 @@ var B24 = (function () {
       if (due > 0.5 && channel) {
         act('Record prepaid (' + channel + ')', b, guest + ' · ' + room + ' · ' + due + ' · ' + transferMode_());
         newRows.push({ bookId: id, lineId: '', guest: guest, room: room, amount: due, pay: transferMode_(), author: bookingAuthor_(b), date: new Date(), comment: 'Paid to ' + channel });
+      } else if (due > 0.5 && orphanGuests[lc_(guest)]) {
+        act('Unpaid line not created (a still-to-pay row of this guest has no booking number: B24_Control)', b, guest + ' · ' + due);
       } else if (due > 0.5) {
         act('Create Unpaid line', b, guest + ' · ' + room + ' · ' + due + (b._linked ? ' (extension)' : ''));
         newRows.push({ bookId: id, lineId: '', guest: guest, room: room, amount: due, pay: PAY_UNPAID, author: bookingAuthor_(b), date: new Date(), comment: (noShow_(b) ? NOSHOW + ' · ' : '') + 'From Beds24: still to pay' + (b._linked ? ' (extension, booking ' + id + ')' : '') });
