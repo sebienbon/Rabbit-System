@@ -206,6 +206,7 @@ En pratique, les tests se font surtout **hors Google** : `dev/tests/gas-shim.js`
   - un paiement saisi dans Beds24, déjà importé, puis **modifié dans Beds24** (montant ou mode) : la ligne suit, dans Entries **et** Entries Manual (commentaire « changed in Beds24, was … ») ; supprimé dans Beds24 : signalé dans `B24_Control`, jamais effacé ;
   - une ligne « From Beds24: still to pay » qui a **perdu son numéro de réservation** (colonne U) est reprise par la réservation du même client (même chambre s'il en a plusieurs) ; si ce n'est pas sûr : `B24_Control`, et aucune nouvelle ligne Unpaid pour ce client tant qu'elle n'est pas réglée ;
   - les lignes baissées / annulées par la sync sont aussi changées dans Entries Manual ;
+  - une réservation partie depuis plus de 7 jours qui a encore une ligne Unpaid est relue par son numéro à chaque passe, quel que soit son âge (40 au plus par passe) : un no-show annulé ou un prix corrigé tard dans Beds24 remonte toujours ;
   - le bouton Refresh dit quand la sync automatique tournait déjà (avant : rien, la mise à jour attendait la passe suivante, jusqu'à 5 min).
 - **Ne plus utiliser le menu de la feuille `syncManualToEntries`** (ancien outil, fichier `11.synchroManualToEntries`, hors dépôt) : il recopiait Entries Manual dans Entries et effaçait les colonnes U/V. Corrigé le 03/12 dans l'éditeur (une ligne déjà présente dans Entries par son Time stamp n'est plus recopiée ; un doublon garde la ligne qui a le numéro de réservation), mais l'app et la sync font ce travail.
 

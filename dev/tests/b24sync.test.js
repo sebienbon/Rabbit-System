@@ -21,7 +21,8 @@ function setup(bookings) {
     let out = [];
     if (fn === 'getBookings') {
       out = body.bookId ? bookings.filter(b => b.bookId === body.bookId)
-        : bookings.filter(b => b.firstNight.replace(/-/g, '') >= body.arrivalFrom && b.firstNight.replace(/-/g, '') <= body.arrivalTo);
+        : bookings.filter(b => b.firstNight.replace(/-/g, '') >= body.arrivalFrom && b.firstNight.replace(/-/g, '') <= body.arrivalTo
+          && (!body.departureFrom || b.lastNight.replace(/-/g, '') >= body.departureFrom));
     }
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(JSON.parse(JSON.stringify(out))) };
   } };
@@ -97,4 +98,18 @@ test('a payment deleted in Beds24 after its import: reported in B24_Control, the
   const ctl = env.book['B24_Control'].data.slice(1).filter(x => /deleted in Beds24/.test(x[3]));
   assert.strictEqual(ctl.length, 1);
   assert.strictEqual(rows(env).filter(x => x[13] === 'Credit / Debit Card')[0][7], 130000);
+});
+
+test('a booking that left more than 7 days ago with a row still to pay: read by its number, cancelled when cancelled in Beds24', () => {
+  const old = new Date(Date.now() - 20 * 86400000), left = new Date(Date.now() - 15 * 86400000);
+  const b = { ...booking('95999999', 'Annika Kirsch', 'Tree House', 110500), firstNight: ymd(old), lastNight: ymd(left), referer: 'Hostelworld.com' };
+  const env = setup([b]);
+  const row = [old, 'Income', 'Room', 'Tree House', '', '', '', 110500, 'Beds24 · Hostelworld.com', '', '', '', 'Annika Kirsch', 'Unpaid',
+    '20261114000359699', '', 'From Beds24: still to pay', '', '', '', '95999999', ''];
+  env.book['Entries'].data.push(row);
+  env.ctx.B24.run();
+  assert.strictEqual(rows(env)[0][13], 'Unpaid', 'nothing changed while Beds24 says it is due');
+  b.status = '0';                                                    // cancelled in Beds24, long after
+  env.ctx.B24.run();
+  assert.deepStrictEqual([rows(env)[0][7], rows(env)[0][13]], [0, 'Cancelled']);
 });
