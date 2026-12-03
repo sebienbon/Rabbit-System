@@ -21,6 +21,8 @@
  *   Price lowered in Beds24 after that: the Unpaid row of the booking is lowered too (paid rows never).
  *   A payment line typed in Beds24 and already imported whose amount (or mode) is changed later in Beds24:
  *   the imported row follows (Entries and Entries Manual, comment says what it was). Deleted in Beds24: B24_Control.
+ *   A booking that left more than 7 days ago but still has an Unpaid row is read by its number at each run
+ *   (whatever its age), so a late change in Beds24 (cancelled, price fixed) still comes back.
  *   A "still to pay" row that lost its booking id (the old sheet menu syncManualToEntries rewrote Entries
  *   without columns U/V): taken back by the booking of the same guest (same room if several), else B24_Control.
  *   Differences (amount changed in Beds24, overpaid booking…) go to B24_Control.
@@ -279,6 +281,17 @@ var B24 = (function () {
     });
     var ctl = readControl_();
     var ent = readEntries_();
+    // Still to pay for a booking that left more than 7 days ago (out of the window above): read it by its number,
+    // whatever its age (owner 03/12: a no-show cancelled or a price fixed in Beds24 long after must still come back).
+    // The sheet is cleaned every month, so these are few; at most 40 a run.
+    var seen = {};
+    all.forEach(function (b) { seen[String(b.bookId)] = true; });
+    var older = {};
+    ent.lines.forEach(function (l) { if (isRoom_(l) && l.bookId && l.pay === PAY_UNPAID && !seen[l.bookId]) older[l.bookId] = true; });
+    Object.keys(older).slice(0, 40).forEach(function (id) {
+      var b = readBooking_(id);
+      if (b && String(b.firstNight) >= start && String(b.firstNight) <= todayStr) books[id] = b;
+    });
     var imported = [];
     var newRows = [];
     function act(kind, b, detail) { plan.push([new Date(), kind, b ? String(b.bookId || b) : '', detail]); }
