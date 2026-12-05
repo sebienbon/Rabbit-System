@@ -175,12 +175,14 @@ test('safe count: blind first, then every gap with the time, the person and wher
     { id: 't3', day: d(10), kind: 'supply', amount: 500000 },
     { id: 't4', day: d(10), kind: 'supply', amount: 500000 },   // the same ticket twice
     { id: 't5', day: d(8), kind: 'kasbon', amount: 300000 },
+    { id: 't7', day: d(7), kind: 'expense', amount: 90000 },     // owner 05/12: other expenses paid from the safe
   ];                                                            // the bar closing envelope (850 000) left at the back
-  st = env.call({ action: 'sf_count_send', token: ayu, id, tickets, cash: 1500000 }).state;
+  st = env.call({ action: 'sf_count_send', token: ayu, id, tickets, cash: 1410000 }).state;
   const c = st.current;
   assert.strictEqual(c.status, 'checking');
-  assert.strictEqual(c.lines.length, 5, 'closing, 2 bar, supply, kasbon — not the main safe, not other expenses, not a 0 closing');
-  assert.strictEqual(c.check.expected, 1200000 + 850000 + 300000 - 500000 - 300000);
+  assert.strictEqual(c.lines.length, 6, 'closing, 2 bar, supply, kasbon, other expense — not the main safe, not a 0 closing');
+  assert.strictEqual(c.check.expected, 1200000 + 850000 + 300000 - 500000 - 300000 - 90000);
+  assert.strictEqual(c.lines.find(l => l.kind === 'expense').what, 'Maintenance (paint)');
   const g = Object.fromEntries(c.check.gaps.map(x => [x.type + (x.kind ? ':' + x.kind : ''), x]));
   assert.deepStrictEqual(Object.keys(g).sort(), ['differ:desk', 'money', 'no_line:supply', 'no_ticket:bar']);
   assert.strictEqual(g['differ:desk'].diff, 50000);
@@ -192,7 +194,7 @@ test('safe count: blind first, then every gap with the time, the person and wher
   assert.strictEqual(c.lines.find(l => l.kind === 'kasbon').who, 'Ayu');
   // the staff look for their mistakes: the envelope found, the double ticket removed, recount
   const fixed = tickets.filter(x => x.id !== 't4').concat([{ id: 't6', day: d(28), kind: 'bar', amount: 850000 }]);
-  st = env.call({ action: 'sf_count_fix', token: ayu, id, tickets: fixed, cash: 1550000 }).state;
+  st = env.call({ action: 'sf_count_fix', token: ayu, id, tickets: fixed, cash: 1460000 }).state;
   let ch = st.current.check;
   assert.deepStrictEqual(ch.gaps.map(x => x.type), ['differ']);
   assert.strictEqual(ch.unjustified, 1);
@@ -201,16 +203,16 @@ test('safe count: blind first, then every gap with the time, the person and wher
   assert.strictEqual(st.current.first.gaps.length, 4, 'the first count stays as it was sent');
   assert.strictEqual(st.current.changes.length, 3);
   assert.match(st.current.changes[1].what, /ticket removed.*ticket added|ticket added.*ticket removed/);
-  assert.match(st.current.changes[1].what, /cash counted again: 1500000 → 1550000/);
+  assert.match(st.current.changes[1].what, /cash counted again: 1410000 → 1460000/);
   // finish: what goes to Seb, what is left = the start of the next count
   assert.strictEqual(env.call({ action: 'sf_count_finish', token: ayu, id, given: 9999999 }).error, 'bad_amount');
-  st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 1500000 }).state;
+  st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 1410000 }).state;
   assert.strictEqual(st.current, null);
   assert.strictEqual(st.next.opening, 50000);
   assert.strictEqual(env.mails.length, 0, 'all justified, money right: no email');
   assert.strictEqual(env.call({ action: 'sf_count_fix', token: ayu, id, cash: 1 }).error, 'closed');
   const got = env.call({ action: 'sf_count_get', token: ayu, id }).count;
-  assert.deepStrictEqual([got.given, got.left, got.status], [1500000, 50000, 'done']);
+  assert.deepStrictEqual([got.given, got.left, got.status], [1410000, 50000, 'done']);
   // Seb checks it
   const boss = login(env, 'boss');
   assert.strictEqual(env.call({ action: 'sf_count_review', token: ayu, id }).error, 'forbidden');
@@ -229,7 +231,7 @@ test('safe count: unjustified gaps at the end = an email to Seb; the next count 
   env.call({ action: 'sf_count_send', token: ayu, id, tickets: [], cash: 0 });
   st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 0 }).state;
   assert.strictEqual(env.mails.length, 1);
-  assert.match(env.mails[0].subject, /6 difference\(s\), 6 not justified/);
+  assert.match(env.mails[0].subject, /7 difference\(s\), 7 not justified/);
   assert.strictEqual(st.next.first, false);
   // a new line after the first count belongs to the next one
   st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;

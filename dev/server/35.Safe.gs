@@ -153,7 +153,8 @@ var SAFE = (function () {
   //   1. The staff count BLIND: every ticket found in the safe (day, kind, amount) and the cash counted.
   //      They never see what the system expects before they send it. The first count is kept for ever.
   //   2. Then the cross-check: every ticket against the lines of the sheet for the same period
-  //      (in: shift closings "Cash-out", bar "BAR Cash-out"; out: cash supply not from the main safe, kasbon),
+  //      (in: shift closings "Cash-out", bar "BAR Cash-out"; out: cash supply not from the main safe, kasbon,
+  //      and since 05/12 (owner) every other expense paid "Extern cash" unless its comment says "Main safe"),
   //      with the time, the person and where it came from (bar POS or reception).
   //   3. The staff look for their own mistakes (an envelope left at the back, a ticket written twice…):
   //      they change the tickets / the cash counted (each change is logged) and justify what is left, or not.
@@ -168,7 +169,8 @@ var SAFE = (function () {
   var K = { id: 0, status: 1, from: 2, to: 3, opening: 4, by: 5, at: 6, second: 7, firstCash: 8, firstTickets: 9, sentAt: 10,
     cash: 11, tickets: 12, notes: 13, changes: 14, given: 15, left: 16, doneAt: 17, review: 18 };
   var KINDS = { bar: { label: 'Bar money in', sign: 1 }, desk: { label: 'Reception money in (shift closing)', sign: 1 },
-    supply: { label: 'Cash supply out', sign: -1 }, kasbon: { label: 'Kasbon out', sign: -1 } };
+    supply: { label: 'Cash supply out', sign: -1 }, kasbon: { label: 'Kasbon out', sign: -1 },
+    expense: { label: 'Other expense out', sign: -1 } };   // owner 05/12: any other expense paid from the reception safe
 
   function countSheet_() {
     var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName(COUNT);
@@ -226,6 +228,9 @@ var SAFE = (function () {
       else if (r.type === 'Expense' && /^kasbon\b/i.test(r.comment)) {
         kind = 'kasbon'; what = 'kasbon to ' + r.obj; var g = r.comment.match(/given by ([^·\[]+)/); if (g) who = g[1].trim();
       } else if (r.type === 'Expense' && r.obj === 'Cash Supply' && /extern cash/i.test(r.pay) && !/main safe/i.test(r.comment)) { kind = 'supply'; what = 'cash supply'; }
+      else if (r.type === 'Expense' && /extern cash/i.test(r.pay) && !/main safe/i.test(r.comment)) {
+        kind = 'expense'; what = (r.obj || 'expense') + (r.comment ? ' (' + r.comment.slice(0, 40) + ')' : '');   // owner 05/12
+      }
       if (!kind) return;
       out.push({ ts: ts, day: tsDay_(ts), time: tsTime_(ts), kind: kind, amount: r.amount, who: who, source: source, what: what });
     });
@@ -256,8 +261,8 @@ var SAFE = (function () {
     lines.forEach(function (l) { if (!usedL[l.ts]) gaps.push({ key: 'S:' + l.ts, type: 'no_ticket', kind: l.kind, day: l.day, line: l, diff: -KINDS[l.kind].sign * l.amount }); });
     tickets.forEach(function (t) { if (!usedT[t.id]) gaps.push({ key: 'T:' + t.id, type: 'no_line', kind: t.kind, day: t.day, ticket: t, diff: KINDS[t.kind] ? KINDS[t.kind].sign * t.amount : 0 }); });
     var sum = function (list, k) { return list.filter(function (x) { return x.kind === k; }).reduce(function (s, x) { return s + x.amount; }, 0); };
-    var expected = c.opening + sum(lines, 'bar') + sum(lines, 'desk') - sum(lines, 'supply') - sum(lines, 'kasbon');
-    var byTickets = c.opening + sum(tickets, 'bar') + sum(tickets, 'desk') - sum(tickets, 'supply') - sum(tickets, 'kasbon');
+    var expected = c.opening + sum(lines, 'bar') + sum(lines, 'desk') - sum(lines, 'supply') - sum(lines, 'kasbon') - sum(lines, 'expense');
+    var byTickets = c.opening + sum(tickets, 'bar') + sum(tickets, 'desk') - sum(tickets, 'supply') - sum(tickets, 'kasbon') - sum(tickets, 'expense');
     var cash = c.cash == null ? 0 : c.cash;
     if (cash !== expected) gaps.push({ key: 'M', type: 'money', kind: '', day: '', diff: cash - expected, expected: expected, counted: cash });
     gaps.sort(function (a, b) { return (a.day || '9') < (b.day || '9') ? -1 : (a.day || '9') > (b.day || '9') ? 1 : 0; });

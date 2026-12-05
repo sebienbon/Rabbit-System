@@ -23,8 +23,8 @@ const startWhen = ts => {
   return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')} 00:00`;
 };
 const signed = n => `${n < 0 ? '−' : '+'}${money(Math.abs(n))}`;
-const KIND = { bar: 'Bar money in', desk: 'Reception money in', supply: 'Cash supply out', kasbon: 'Kasbon out' };
-const SIGN = { bar: 1, desk: 1, supply: -1, kasbon: -1 };
+const KIND = { bar: 'Bar money in', desk: 'Reception money in', supply: 'Cash supply out', kasbon: 'Kasbon out', expense: 'Other expense out' };
+const SIGN = { bar: 1, desk: 1, supply: -1, kasbon: -1, expense: -1 };
 const store = {
   get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } },
@@ -179,7 +179,7 @@ function ticketsOf(sc, cur) {
 }
 function keep(sc, cur) { if (!sc.edit && sc.draft) store.set('safeDraft:' + cur.id, sc.draft); }
 function totals(list) {
-  const t = { bar: 0, desk: 0, supply: 0, kasbon: 0 };
+  const t = { bar: 0, desk: 0, supply: 0, kasbon: 0, expense: 0 };
   list.forEach(x => { if (t[x.kind] !== undefined && x.amount) t[x.kind] += x.amount; });
   return t;
 }
@@ -189,9 +189,9 @@ function updateTotals(root, sc, cur) {
 }
 function totalsHtml(list, opening) {
   const t = totals(list);
-  const inT = t.bar + t.desk, outT = t.supply + t.kasbon;
+  const inT = t.bar + t.desk, outT = t.supply + t.kasbon + t.expense;
   return `<span>In: <b>Rp ${money(inT)}</b> <span class="muted">(bar ${money(t.bar)} · reception ${money(t.desk)})</span></span>
-    <span>Out: <b>Rp ${money(outT)}</b> <span class="muted">(cash supply ${money(t.supply)} · kasbon ${money(t.kasbon)})</span></span>
+    <span>Out: <b>Rp ${money(outT)}</b> <span class="muted">(cash supply ${money(t.supply)} · kasbon ${money(t.kasbon)} · other ${money(t.expense)})</span></span>
     <span>${list.length} ticket${list.length === 1 ? '' : 's'}</span>`;
 }
 function ticketRows(list, today) {
@@ -335,7 +335,7 @@ export function printCount(c0, which = 'final') {
   let left = c.opening;
   const rows = days.map(dd => {
     const of = k => c.tickets.filter(t => t.day === dd && t.kind === k).reduce((s, t) => s + t.amount, 0);
-    const bar = of('bar'), desk = of('desk'), out = of('supply') + of('kasbon');
+    const bar = of('bar'), desk = of('desk'), out = of('supply') + of('kasbon') + of('expense');
     left += bar + desk - out;
     return `<tr><td>${esc(dmy(dd))}</td><td>${bar ? money(bar) : ''}</td><td>${desk ? money(desk) : ''}</td><td>${out ? money(out) : ''}</td><td>${money(left)}</td></tr>`;
   }).join('');
