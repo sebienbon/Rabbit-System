@@ -70,7 +70,7 @@ export function applyOps(lines, ops, partnerLabels) {
         const l = byTs.get(it.oldTs);
         if (!l || byTs.has(it.newTs)) continue;
         byTs.delete(it.oldTs);
-        byTs.set(it.newTs, mark({ ...l, ts: it.newTs, payment: p.payment, author: op.author || l.author }));
+        byTs.set(it.newTs, mark({ ...l, ts: it.newTs, payment: p.payment, author: op.author || l.author, collectedBy: op.by }));
       }
     } else if (op.type === 'cash_supply') {
       // Cash brought to the desk: an Income line paid Cash and an Expense line paid "Extern Cash".
@@ -243,6 +243,16 @@ export function canChange(line, user, shift) {
   if (line.bill) return false; // on a partner bill (or a payment of one): a manager's job
   return !!shift && shift.status === 'open' && shift.user === user.username && (line.type === 'Income' || line.type === 'Expense') &&
     !REFUND_MARKS.includes(line.comment) && line.soldBy === user.username && line.ts >= tsFromIso(shift.openedAt);
+}
+/**
+ * Seb 06/12: a staff may also fix the WAY a guest paid (and the comment) of a bill payment he recorded himself
+ * during his own open shift (card → cash…). Quantity, price and guest stay as they were. The sheet applies the same rule.
+ */
+export function canChangePayment(line, user, shift) {
+  if (!user || user.role !== 'staff') return false;
+  return !!shift && shift.status === 'open' && shift.user === user.username && line.type === 'Income' &&
+    line.object !== 'Cash Supply' && !line.bill && line.payment !== 'Unpaid' && !REFUND_MARKS.includes(line.comment) &&
+    line.collectedBy === user.username && line.ts >= tsFromIso(shift.openedAt);
 }
 /** Cash-box rights (refund, bill payment, expense): staff only during their own open shift; managers always. */
 export const cashRight = (user, shift) => !!user && (user.role !== 'staff' || (!!shift && shift.status === 'open' && shift.user === user.username));

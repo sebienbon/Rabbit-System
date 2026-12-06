@@ -780,10 +780,12 @@ var UIAPI = (function () {
    * UI_Log only grows: within one request, later calls read only the rows added since.
    */
   var soldCache_ = null;
+  /** Seb 06/12: who recorded each bill payment (settle): new line id -> username. */
+  function collectedBy_() { soldBy_(); return soldCache_ ? soldCache_.coll : {}; }
   function soldBy_() {
     var log = ss_().getSheetByName(SHEETS.log);
     if (!log || log.getLastRow() < 2) return {};
-    var c = soldCache_ || (soldCache_ = { upTo: 1, map: {} }), out = c.map, last = log.getLastRow();
+    var c = soldCache_ || (soldCache_ = { upTo: 1, map: {}, coll: {} }), out = c.map, last = log.getLastRow();
     if (last <= c.upTo) return out;
     var from = c.upTo + 1;
     c.upTo = last;
@@ -796,7 +798,10 @@ var UIAPI = (function () {
         } else if (r[1] === 'expense') {
           out[String(JSON.parse(r[6]).ts)] = String(r[0]).split(' ')[0];
         } else if (r[1] === 'settle') { // a paid bill keeps its seller under its new id
-          (JSON.parse(r[6]).items || []).forEach(function (it) { if (out[String(it.oldTs)]) out[String(it.newTs)] = out[String(it.oldTs)]; });
+          (JSON.parse(r[6]).items || []).forEach(function (it) {
+            if (out[String(it.oldTs)]) out[String(it.newTs)] = out[String(it.oldTs)];
+            c.coll[String(it.newTs)] = String(r[0]).split(' ')[0];
+          });
         }
       } catch (e) { /* truncated payload */ }
     });
@@ -941,23 +946,27 @@ var UIAPI = (function () {
   function readLines_(ent) {
     if (!ent) return [];
     var from = tsOf_(new Date(Date.now() - LINE_DAYS * 86400000));
-    var sold = soldBy_();
+    var sold = soldBy_(), coll = collectedBy_();
     return ent.rows.filter(function (r) {
       var t = String(r[E.ts]);
       return isTs_(t) && (t >= from || String(r[E.pay]) === 'Unpaid');
-    }).map(function (r) { var l = lineOut_(r); if (sold[l.ts]) l.soldBy = sold[l.ts]; return l; });
+    }).map(function (r) { var l = lineOut_(r); if (sold[l.ts]) l.soldBy = sold[l.ts]; if (coll[l.ts]) l.collectedBy = coll[l.ts]; return l; });
   }
   /** The open shift of this user, if any (staff may only change lines of their own open shift). */
   function myOpenShift_(me) {
     var rows = shiftRows_(), last = rows[rows.length - 1];
     return last && last[COL.status] === 'Open' && String(last[COL.user]) === me.username ? last : null;
   }
-  function assertCanChange_(me, row) {
+  function assertCanChange_(me, row, change) {
     if (me.role !== 'staff') return;
     var sh = myOpenShift_(me);
     var ts = String(row[E.ts]);
-    var ok = sh && ['Income', 'Expense'].indexOf(String(row[E.type])) >= 0 && REFUND_MARKS.indexOf(String(row[E.comment])) < 0 &&
-      soldBy_()[ts] === me.username && ts >= tsOf_(new Date(sh[COL.openedAt])) && !String(row[E.status] || '').trim();
+    var inShift = sh && REFUND_MARKS.indexOf(String(row[E.comment])) < 0 && ts >= tsOf_(new Date(sh[COL.openedAt])) && !String(row[E.status] || '').trim();
+    var ok = inShift && ['Income', 'Expense'].indexOf(String(row[E.type])) >= 0 && soldBy_()[ts] === me.username;
+    // Seb 06/12: a bill payment he recorded in his own open shift: only the way it was paid (and the comment) may change.
+    if (!ok && change && inShift && String(row[E.type]) === 'Income' && collectedBy_()[ts] === me.username &&
+        String(row[E.pay]) !== 'Unpaid' && change.payment !== 'Unpaid' &&
+        Object.keys(change).every(function (k) { return ['ts', 'payment', 'comment'].indexOf(k) >= 0; })) ok = true;
     if (!ok) throw apiError_('forbidden', 'Only sales and expenses you entered during your own open shift, not yet on a partner bill, can be changed. Ask a manager.');
   }
   function lineTs_(v, at) {
@@ -1696,7 +1705,7 @@ var UIAPI = (function () {
       var rowNo = ent.byTs[ts];
       if (!rowNo) throw apiError_('line_not_found', 'This line is no longer in the sheet');
       var row = ent.rows[rowNo - 2].slice();
-      assertCanChange_(me, row);
+      assertCanChange_(me, row, p);
       var before = lineOut_(row);
       var isExp = String(row[E.type]) === 'Expense';
       if (String(row[E.status] || '').trim() && (p.qty !== undefined || p.unit !== undefined)) {

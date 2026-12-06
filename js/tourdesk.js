@@ -371,8 +371,8 @@ const SCREENS = {
       [null, 'This shift', 'Everything recorded in this shift, and where to fix a mistake.', 'Shift ini', 'Semua yang dicatat di shift ini, dan tempat memperbaiki kesalahan.'],
       ['.split', 'Totals', 'Sales and money paid out, by way of payment.', 'Total', 'Penjualan dan uang keluar, per cara pembayaran.'],
       ['.shiftfilter', 'Filter', 'Show only the lines paid in cash, by card…', 'Filter', 'Tampilkan hanya baris yang dibayar cash, kartu…'],
-      [() => document.querySelector('[data-edit], [data-del]')?.closest('li') || null, 'Fix a line', '*Edit*, *Delete* or *Refund* a line you recorded yourself, while your shift is open. A manager can fix any line.',
-        'Perbaiki baris', '*Edit*, *Delete* atau *Refund* baris yang Anda catat sendiri, selama shift Anda masih buka. Manajer bisa memperbaiki semua baris.'],
+      [() => document.querySelector('[data-edit], [data-del]')?.closest('li') || null, 'Fix a line', '*Edit*, *Delete* or *Refund* a line you recorded yourself, while your shift is open. A bill payment you recorded: *Edit* changes how it was paid (card, cash…). A manager can fix any line.',
+        'Perbaiki baris', '*Edit*, *Delete* atau *Refund* baris yang Anda catat sendiri, selama shift Anda masih buka. Pembayaran tagihan yang Anda catat: *Edit* mengubah cara bayarnya (kartu, tunai…). Manajer bisa memperbaiki semua baris.'],
     ],
   },
   close: {

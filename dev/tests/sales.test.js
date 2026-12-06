@@ -367,6 +367,24 @@ test('staff cannot take over a colleague\'s unpaid line by settling it, then cha
   assert.strictEqual(lines.find(l => l.ts === nts).soldBy, undefined);
 });
 
+test('Seb 06/12: staff may fix the way a bill payment they recorded was paid (only that and the comment)', () => {
+  const env = freshEnv();
+  const ayu = login(env, 'ayu'); openShift(env, ayu);
+  const nts = newTs();
+  push(env, ayu, op('settle', { payment: 'Credit / Debit Card', items: [{ oldTs: OLD, newTs: nts }] }));
+  assert.strictEqual(env.call({ action: 'pull', token: ayu }).lines.find(l => l.ts === nts).collectedBy, 'ayu');
+  let r = push(env, ayu, op('line_update', { ts: nts, payment: 'Cash', comment: 'paid cash in the end' }));
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  assert.strictEqual(findE(env, nts)[13], 'Cash');
+  assert.strictEqual(push(env, ayu, op('line_update', { ts: nts, unit: 1 })).results[0].error, 'forbidden', 'price stays');
+  assert.strictEqual(push(env, ayu, op('line_update', { ts: nts, guest: 'Someone Else' })).results[0].error, 'forbidden', 'guest stays');
+  assert.strictEqual(push(env, ayu, op('line_update', { ts: nts, payment: 'Unpaid' })).results[0].error, 'forbidden', 'not back on the bill');
+  assert.strictEqual(push(env, ayu, op('line_delete', { ts: nts })).results[0].error, 'forbidden', 'no delete');
+  // another staff cannot, and not after the shift is closed
+  const dewa = login(env, 'dewa');
+  assert.strictEqual(push(env, dewa, op('line_update', { ts: nts, payment: 'Credit / Debit Card' })).results[0].error, 'forbidden');
+});
+
 test('refunded sales and refund lines are locked for staff; a manager edit keeps the Refunded mark', () => {
   const env = freshEnv();
   const ayu = login(env, 'ayu'), boss = login(env, 'boss'); openShift(env, ayu);

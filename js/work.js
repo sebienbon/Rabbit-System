@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { enqueue } from './sync.js';
-import { ledgerView, nextTs, shiftLines, totals, canChange, canRefund, cashRight, cashboxView, shiftCash, partnerView, billNet, tsFromMs, lastSettlementView, cardLines, cardAmount } from './ledger.js';
+import { ledgerView, nextTs, shiftLines, totals, canChange, canChangePayment, canRefund, cashRight, cashboxView, shiftCash, partnerView, billNet, tsFromMs, lastSettlementView, cardLines, cardAmount } from './ledger.js';
 import { money, parseMoney } from './shift.js';
 import { renderBar } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearView, backBefore, fmtWhen, sameName } from './gearcore.js';
@@ -374,7 +374,9 @@ function lineRow(l, d, { showDay = false } = {}) {
   const isSupply = l.object === 'Cash Supply';
   const isSpend = isExp && l.comment !== 'Refunding' && !isSupply; // a daily expense, not a refund
   const amount = isExp ? -(l.cost || 0) : (l.total || 0);
-  const edit = canChange(l, d.user, d.shift) && !isSupply && (!isExp || isSpend); // refund lines and cash supply: delete only
+  const full = canChange(l, d.user, d.shift) && !isSupply && (!isExp || isSpend); // refund lines and cash supply: delete only
+  const payOnly = !full && canChangePayment(l, d.user, d.shift); // Seb 06/12: a bill payment he recorded: the way it was paid
+  const edit = full || payOnly;
   const del = canChange(l, d.user, d.shift);
   const ref = canRefund(l, d.user, d.shift);
   // A mask or bike rental: the quantity is a number of days (whole).
@@ -388,11 +390,12 @@ function lineRow(l, d, { showDay = false } = {}) {
       <div class="row"><button class="primary small" type="submit">Save</button><button class="ghost small" type="button" data-cancel>Cancel</button></div>
       <p class="error" role="alert"></p></form>`;
   } else if (ui.editing === l.ts) {
-    extra = `<form class="inline" data-editform="${esc(l.ts)}">
-      <label>${isGear ? 'Days' : 'Qty'} <input name="qty" inputmode="${isGear ? 'numeric' : 'decimal'}"${isGear ? ' data-whole="1"' : ''} value="${esc(l.qty ?? '')}"${l.qty == null ? ' placeholder="—"' : ''}${l.bill ? ' disabled title="On a partner bill"' : ''}></label>
-      <label>Price per unit <span class="moneyin"><span class="cur">Rp</span><input name="unit" inputmode="numeric" value="${money(l.unit || 0)}"${l.bill ? ' disabled title="On a partner bill"' : ''}></span></label>
-      <label>Payment <select name="payment">${[...new Set([l.payment, ...d.payments])].map(p => `<option${p === l.payment ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
-      <label>Guest <input name="guest" value="${esc(l.guest)}"></label>
+    const lock = l.bill ? ' disabled title="On a partner bill"' : payOnly ? ' disabled title="A bill payment: only the way it was paid can change"' : '';
+    extra = `<form class="inline" data-editform="${esc(l.ts)}"${payOnly ? ' data-payonly="1"' : ''}>
+      <label>${isGear ? 'Days' : 'Qty'} <input name="qty" inputmode="${isGear ? 'numeric' : 'decimal'}"${isGear ? ' data-whole="1"' : ''} value="${esc(l.qty ?? '')}"${l.qty == null ? ' placeholder="—"' : ''}${lock}></label>
+      <label>Price per unit <span class="moneyin"><span class="cur">Rp</span><input name="unit" inputmode="numeric" value="${money(payOnly && !l.unit ? l.total || 0 : l.unit || 0)}"${lock}></span></label>
+      <label>Payment <select name="payment">${[...new Set([l.payment, ...d.payments])].filter(p => !payOnly || p !== 'Unpaid').map(p => `<option${p === l.payment ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
+      <label>Guest <input name="guest" value="${esc(l.guest)}"${payOnly ? ' disabled' : ''}></label>
       <label class="grow">Comment <input name="comment" value="${esc(l.comment === 'Refunded' ? '' : l.comment)}"${l.comment === 'Refunded' ? ' disabled' : ''}></label>
       <div class="row"><button class="primary small" type="submit">Save</button><button class="ghost small" type="button" data-cancel>Cancel</button></div>
       <p class="error" role="alert"></p></form>`;
@@ -437,6 +440,11 @@ function bindLineActions(root, d) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.edit) { ui.editing = b.dataset.edit; ui.deleting = ui.refunding = null; d.render(); }
+    else if (b.dataset.billedit) { // Seb 06/12: an unpaid line of a guest bill is fixed where it was recorded, in This shift
+      const ts = b.dataset.billedit, t = document.querySelector('[data-tab="shift"]');
+      if (t) t.click();
+      ui.editing = ts; ui.deleting = ui.refunding = null; d.render();
+    }
     else if (b.dataset.del) { ui.deleting = b.dataset.del; ui.editing = ui.refunding = null; d.render(); }
     else if (b.dataset.refund) { ui.refunding = b.dataset.refund; ui.editing = ui.deleting = null; d.render(); }
     else if (b.dataset.cancel !== undefined) { ui.editing = ui.deleting = ui.refunding = null; d.render(); }
@@ -464,7 +472,7 @@ function bindLineActions(root, d) {
       const qty = qtyText === '' ? null : Math.round(Number(qtyText.replace(',', '.')) * 100) / 100;
       const unit = parseMoney(f.unit.value);
       const guest = f.guest.value.replace(/\s+/g, ' ').trim();
-      const fixed = !!l.bill; // on a partner bill: quantity and price stay as billed
+      const fixed = !!l.bill || !!f.dataset.payonly; // on a partner bill / a bill payment: quantity and price stay
       if (!fixed && qty !== null && !(qty > 0 && qty <= 1000)) { err.textContent = 'Enter a quantity above 0 and up to 1000.'; return; }
       if (!fixed && f.qty.dataset.whole && qty !== null && !(Number.isInteger(qty) && qty >= 1)) { err.textContent = 'Days of a rental: a whole number (1, 2, 3…).'; return; }
       if (!fixed && (!unit || unit > 1e9)) { err.textContent = 'Enter the price.'; return; }
@@ -473,7 +481,7 @@ function bindLineActions(root, d) {
       if (!fixed && qty !== null && qty !== l.qty) change.qty = qty;
       if (!fixed && unit !== l.unit) change.unit = unit;
       if (f.payment.value !== l.payment) change.payment = f.payment.value;
-      if (guest !== l.guest) change.guest = guest;
+      if (!f.guest.disabled && guest !== l.guest) change.guest = guest;
       if (!f.comment.disabled && f.comment.value.trim() !== (l.comment || '')) change.comment = f.comment.value.trim();
       btn.disabled = true;
       if (Object.keys(change).length) await enqueue('line_update', { ts: l.ts, ...change });
@@ -610,7 +618,7 @@ function renderBill(root, d, guest) {
       <h3 class="sub">To pay ${helpTip('How to record a payment', PAY_RULES)}</h3>
       <ul class="lines">${unpaid.map(l => `<li class="line sel"><label class="check"><input type="checkbox" data-sel="${esc(l.ts)}"${ui.billSel.has(l.ts) ? ' checked' : ''}>
         <span class="what"><b>${esc(l.object.replace(/^-/, ''))}</b>${isNoShow(l) ? ' ' + NOSHOW_BADGE : ''}${l.qty && l.qty !== 1 ? ` ×${esc(l.qty)}` : ''}<span class="who">${lineDay(l.ts)} ${lineTime(l.ts)}</span></span></label>
-        <span style="grid-area: tags; display: flex; gap: 10px; align-items: center">${l.pending ? '<span class="badge wait">Waiting</span>' : ''}<button type="button" class="link" data-lsplit="${esc(l.ts)}" title="Two people pay this line, each their way">Split</button></span>
+        <span style="grid-area: tags; display: flex; gap: 10px; align-items: center">${l.pending ? '<span class="badge wait">Waiting</span>' : ''}<button type="button" class="link" data-lsplit="${esc(l.ts)}" title="Two people pay this line, each their way">Split</button>${canChange(l, d.user, d.shift) && l.object !== 'Cash Supply' ? `<button type="button" class="link" data-billedit="${esc(l.ts)}" title="Opens this line in This shift">Edit</button>` : ''}</span>
         <span class="amt num">${money(l.total)}</span></li>`).join('')}</ul>
       <div class="ctotal"><span>Selected</span><b class="num" id="selTotal">Rp ${money(selTotal())}</b></div>
       <div class="pays" role="group" aria-label="Payment">${d.payments.filter(p => p !== 'Unpaid').map(p => `<button type="button" class="pay${ui.billPay === p ? ' on' : ''}" data-bpay="${esc(p)}" aria-pressed="${ui.billPay === p}">${esc(payLabel(p))}</button>`).join('')}</div>
