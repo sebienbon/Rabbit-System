@@ -861,6 +861,12 @@ var UIAPI = (function () {
     if (!s || !obj) return '';
     return expenseCategories_(s)[obj] || '';
   }
+  // Owner 07/12: an Unpaid sale that will never be collected gets the payment type "Lost" (account "Pertes" of the
+  // accounting tabs, out of the local tax). It is NOT in the "Payment type" list of Data activities, so it never
+  // shows as a way to pay at the desk or at the bar: only the op line_lost writes it.
+  var PAY_LOST = 'Lost';
+  var LOST_ROLES = ['admin']; // who may mark / unmark: the owner only for now (add 'manager' to open it to managers)
+  var LOST_RE = / ?·? ?Lost: never collected \([^)]*\).*$/;
   function payment_(v, allowUnpaid) {
     var p = String(v || '').trim();
     var ok = readPayments_();
@@ -1706,6 +1712,7 @@ var UIAPI = (function () {
       if (!rowNo) throw apiError_('line_not_found', 'This line is no longer in the sheet');
       var row = ent.rows[rowNo - 2].slice();
       assertCanChange_(me, row, p);
+      if (String(row[E.pay]) === PAY_LOST && LOST_ROLES.indexOf(me.role) < 0) throw apiError_('forbidden', 'This line was marked as lost by the owner: only the owner changes it');
       var before = lineOut_(row);
       var isExp = String(row[E.type]) === 'Expense';
       if (String(row[E.status] || '').trim() && (p.qty !== undefined || p.unit !== undefined)) {
@@ -1730,7 +1737,7 @@ var UIAPI = (function () {
         row[E.realCost] = amount_(p.amount, 'amount');
         if (row[E.realCost] <= 0) throw apiError_('bad_amount', 'Invalid amount');
       }
-      if (p.payment !== undefined) row[E.pay] = payment_(p.payment, true);
+      if (p.payment !== undefined) row[E.pay] = p.payment === PAY_LOST && String(row[E.pay]) === PAY_LOST ? PAY_LOST : payment_(p.payment, true);
       if (p.guest !== undefined) { row[E.guest] = text_(p.guest, 120, 'Guest'); if (!row[E.guest]) throw apiError_('bad_payload', 'Guest is required'); }
       if (p.comment !== undefined && REFUND_MARKS.indexOf(String(row[E.comment])) < 0) row[E.comment] = text_(p.comment, 300, 'Comment');
       var man = manual_();
@@ -1812,7 +1819,10 @@ var UIAPI = (function () {
       var mRows = (man.all[ts] || []).slice().sort(function (a, b) { return b - a; });
       if (!eRows.length && !mRows.length) { gearFollowLine_(op, me, ts, null, true); return { already: true }; } // retry: finish the gear part
       var before = null;
-      if (eRows.length) { before = lineOut_(ent.rows[eRows[0] - 2]); assertCanChange_(me, ent.rows[eRows[0] - 2]); }
+      if (eRows.length) {
+        before = lineOut_(ent.rows[eRows[0] - 2]); assertCanChange_(me, ent.rows[eRows[0] - 2]);
+        if (before.payment === PAY_LOST && LOST_ROLES.indexOf(me.role) < 0) throw apiError_('forbidden', 'This line was marked as lost by the owner: only the owner deletes it');
+      }
       else if (me.role === 'staff') throw apiError_('forbidden', 'Ask a manager to delete this line');
       mRows.forEach(function (n) { verify_(man.sheet, n, M.ts + 1, ts); man.sheet.deleteRow(n); });
       eRows.forEach(function (n) { verify_(ent.sheet, n, E.ts + 1, ts); ent.sheet.deleteRow(n); });
@@ -1986,6 +1996,52 @@ var UIAPI = (function () {
       return { settled: done.length, audit: { before: done.map(function (t) { return t.before; }) } };
     },
     /**
+     * Owner 07/12: Unpaid sales that will never be collected become payment type "Lost" (see PAY_LOST). Owner only
+     * (LOST_ROLES). The line keeps its id, date, author and amount: no money moved, nothing in a shift; the comment
+     * says who and when. payload: { items: [ts…], note } or { items, undo: true } = back to Unpaid (a mistake).
+     * Entries and Entries Manual, every copy of the line. Can be sent again (lines already done are skipped).
+     */
+    line_lost: function (op, me) {
+      var p = op.payload || {};
+      var at = parseAt_(op.at);
+      if (LOST_ROLES.indexOf(me.role) < 0) throw apiError_('forbidden', 'Only the owner marks an unpaid line as lost');
+      var items = Array.isArray(p.items) ? p.items.map(String) : [];
+      if (!items.length || items.length > 200) throw apiError_('bad_payload', 'Nothing to mark');
+      var undo = p.undo === true;
+      var from = undo ? PAY_LOST : 'Unpaid', to = undo ? 'Unpaid' : PAY_LOST;
+      var note = undo ? '' : text_(p.note, 200, 'Note').replace(/^'/, '');
+      var mark = 'Lost: never collected (' + (me.name || me.username) + ', ' + fmt_(at, 'dd/MM/yyyy') + ')' + (note ? ' ' + note : '');
+      var ent = entries_(), man = manual_();
+      var todo = items.map(function (ts) {
+        var rows = ent.all[ts] || [];
+        if (!rows.length) throw apiError_('line_not_found', 'A line is no longer in the sheet');
+        var row = ent.rows[rows[0] - 2];
+        if (String(row[E.type]) !== 'Income' || String(row[E.obj]) === 'Cash Supply') throw apiError_('bad_payload', 'Only a sale can be marked as lost');
+        var pay = String(row[E.pay]);
+        if (pay !== from && pay !== to) {
+          throw apiError_(undo ? 'bad_payload' : 'already_paid', String(row[E.obj]) + ' for ' + row[E.guest] + (undo ? ' is not marked as lost (' : ' is already paid (') + pay + ')');
+        }
+        var old = String(row[E.comment] || '').replace(LOST_RE, '');
+        var comment = undo ? old : ((old ? old + ' · ' : '') + mark).slice(0, 300);
+        return { ts: ts, rows: rows, mRows: man.all[ts] || [], done: pay === to, comment: comment, before: lineOut_(row) };
+      });
+      var changed = todo.filter(function (t) { return !t.done; });
+      changed.forEach(function (t) {
+        writes_++;
+        t.rows.forEach(function (n) {
+          verify_(ent.sheet, n, E.ts + 1, t.ts);
+          ent.sheet.getRange(n, E.pay + 1).setValue(to);
+          ent.sheet.getRange(n, E.comment + 1).setValue(safe_(t.comment));
+        });
+        t.mRows.forEach(function (n) {
+          verify_(man.sheet, n, M.ts + 1, t.ts);
+          man.sheet.getRange(n, M.pay + 1).setValue(to);
+          man.sheet.getRange(n, M.comment + 1).setValue(safe_(t.comment));
+        });
+      });
+      return { lost: undo ? 0 : changed.length, unpaid: undo ? changed.length : 0, audit: { before: changed.map(function (t) { return t.before; }) } };
+    },
+    /**
      * Refund (all or part) of a paid sale: one Expense line in the current shift, and the
      * sale marked Refunded, with the exact words the commission scripts look for.
      * A retry finishes whatever an interrupted attempt left undone.
@@ -2011,6 +2067,7 @@ var UIAPI = (function () {
         if (!orig) throw apiError_('line_not_found', 'The sale is no longer in the sheet');
         if (String(orig[E.type]) !== 'Income' || String(orig[E.obj]) === 'Cash Supply') throw apiError_('bad_payload', 'Only a sale can be refunded');
         if (String(orig[E.pay]) === 'Unpaid') throw apiError_('bad_payload', 'This sale was never paid; delete or change it instead');
+        if (String(orig[E.pay]) === PAY_LOST) throw apiError_('bad_payload', 'This sale was never paid (marked as lost): nothing to refund');
         if (String(orig[E.comment]) === 'Refunded') throw apiError_('already_refunded', 'This sale was already refunded');
         // Any payment type (a card refund is often impossible after a day), but a change needs a reason.
         if (pay !== String(orig[E.pay]) && !String(p.reason || '').trim()) throw apiError_('bad_payload', 'Say why the refund is not paid back by ' + orig[E.pay]);

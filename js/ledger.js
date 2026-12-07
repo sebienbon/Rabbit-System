@@ -65,6 +65,13 @@ export function applyOps(lines, ops, partnerLabels) {
       const part = (v, base) => { const x = { ...base, total: v }; if (base.qty) x.unit = Math.round(v / base.qty * 100) / 100; if (base.cost && base.total) x.cost = round(base.cost * v / base.total); return x; };
       byTs.set(p.newTs, mark({ ...part(p.amount, l), ts: p.newTs, comment: ((l.comment || '') + ' · split').replace(/^ · /, '') }));
       byTs.set(p.ts, mark(part(l.total - p.amount, l)));
+    } else if (op.type === 'line_lost') {    // owner 07/12: unpaid lines never collected (or back to Unpaid with undo)
+      for (const ts of p.items || []) {
+        const l = byTs.get(String(ts));
+        if (!l || l.type !== 'Income' || l.payment !== (p.undo ? PAY_LOST : 'Unpaid')) continue;
+        l.payment = p.undo ? 'Unpaid' : PAY_LOST;
+        mark(l);
+      }
     } else if (op.type === 'settle') {
       for (const it of p.items || []) {
         const l = byTs.get(it.oldTs);
@@ -238,6 +245,7 @@ const REFUND_MARKS = ['Refunded', 'Refunding'];
  */
 export function canChange(line, user, shift) {
   if (!user) return false;
+  if (line.payment === PAY_LOST) return canLost(user); // marked as lost by the owner: only the owner touches it
   if (user.role !== 'staff') return true;
   if (line.object === 'Cash Supply') return false;
   if (line.bill) return false; // on a partner bill (or a payment of one): a manager's job
@@ -254,7 +262,14 @@ export function canChangePayment(line, user, shift) {
     line.object !== 'Cash Supply' && !line.bill && line.payment !== 'Unpaid' && !REFUND_MARKS.includes(line.comment) &&
     line.collectedBy === user.username && line.ts >= tsFromIso(shift.openedAt);
 }
+/**
+ * Owner 07/12: an Unpaid sale that will never be collected gets the payment type "Lost" (op line_lost; accounting
+ * account "Pertes", out of the local tax). Owner only for now (role admin); the sheet applies the same rule
+ * (LOST_ROLES in 30.UI_api.gs: change both to open it to managers). "Lost" is never a way to pay.
+ */
+export const PAY_LOST = 'Lost';
+export const canLost = user => !!user && user.role === 'admin';
 /** Cash-box rights (refund, bill payment, expense): staff only during their own open shift; managers always. */
 export const cashRight = (user, shift) => !!user && (user.role !== 'staff' || (!!shift && shift.status === 'open' && shift.user === user.username));
 export const canRefund = (l, user, shift) => cashRight(user, shift) &&
-  l.type === 'Income' && l.object !== 'Cash Supply' && l.payment !== 'Unpaid' && l.comment !== 'Refunded' && !l.pending;
+  l.type === 'Income' && l.object !== 'Cash Supply' && l.payment !== 'Unpaid' && l.payment !== PAY_LOST && l.comment !== 'Refunded' && !l.pending;

@@ -251,3 +251,19 @@ test('partner settle shown before the next pull uses the partner words from the 
   assert.deepStrictEqual(applyOps([], [o]).map(l => l.guest).sort(), ['Payment From Partner', 'Payment to Partner']);
   assert.deepStrictEqual(applyOps([], [o], { to: 'X to', from: 'X from' }).map(l => l.guest).sort(), ['X from', 'X to']);
 });
+
+// Owner 07/12: Unpaid lines never collected are marked "Lost" by the owner only (role admin).
+test('line_lost on the device: owner only; the line leaves the unpaid ones at once; nobody else touches it', async () => {
+  const { applyOps, canLost, canChange, canRefund, PAY_LOST } = await js('ledger.js');
+  const seb = { username: 'seb', role: 'admin' }, boss = { username: 'boss', role: 'manager' }, ayu = { username: 'ayu', role: 'staff' };
+  assert.deepStrictEqual([canLost(seb), canLost(boss), canLost(ayu), canLost(null)], [true, false, false, false]);
+  const lines = [{ ts: 'T1', type: 'Income', object: 'Towel', guest: 'Ann', total: 50000, payment: 'Unpaid', comment: '' },
+    { ts: 'T2', type: 'Income', object: 'Laundry', guest: 'Ann', total: 30000, payment: 'Cash', comment: '' }];
+  let out = applyOps(lines, [op('line_lost', { items: ['T1', 'T2'] }, '2026-12-07T10:00:00')]);
+  const by = ts => out.find(l => l.ts === ts);
+  assert.deepStrictEqual(['T1', 'T2'].map(t => [by(t).payment, !!by(t).pending]), [[PAY_LOST, true], ['Cash', false]], 'a paid line is never marked');
+  const lost = by('T1');
+  assert.deepStrictEqual([canChange(lost, seb, null), canChange(lost, boss, null), canRefund(lost, boss, null)], [true, false, false]);
+  out = applyOps(out, [op('line_lost', { items: ['T1'], undo: true }, '2026-12-07T10:05:00')]);
+  assert.strictEqual(by('T1').payment, 'Unpaid');
+});

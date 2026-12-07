@@ -24,6 +24,7 @@ function setup(bookings) {
         : bookings.filter(b => b.firstNight.replace(/-/g, '') >= body.arrivalFrom && b.firstNight.replace(/-/g, '') <= body.arrivalTo
           && (!body.departureFrom || b.lastNight.replace(/-/g, '') >= body.departureFrom));
     }
+    if (fn === 'setBooking') { (env.sent = env.sent || []).push(body); out = { success: true }; }
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(JSON.parse(JSON.stringify(out))) };
   } };
   vm.runInContext(fs.readFileSync(__dirname + '/../server/31.Beds24_sync.gs', 'utf8'), env.ctx);
@@ -112,4 +113,22 @@ test('a booking that left more than 7 days ago with a row still to pay: read by 
   b.status = '0';                                                    // cancelled in Beds24, long after
   env.ctx.B24.run();
   assert.deepStrictEqual([rows(env)[0][7], rows(env)[0][13]], [0, 'Cancelled']);
+});
+
+// Owner 07/12: a room night never collected is marked "Lost" in Guest bills (30.UI_api line_lost). It is not a payment.
+test('a still-to-pay row marked Lost: never sent to Beds24 as a payment, no new still-to-pay row, no alert if cancelled later', () => {
+  const b = booking('97000001', 'Runa Away', 'Bird Nest', 250000);
+  const env = setup([b]);
+  env.ctx.B24.run();
+  let r = rows(env);
+  assert.deepStrictEqual(r.map(x => [x[7], x[13], x[20]]), [[250000, 'Unpaid', '97000001']]);
+  r[0][13] = 'Lost';                                                 // what line_lost writes (same row, same id)
+  env.ctx.B24.run();
+  assert.strictEqual((env.sent || []).length, 0, 'no payment line added in Beds24');
+  assert.deepStrictEqual(rows(env).map(x => [x[7], x[13]]), [[250000, 'Lost']], 'no second still-to-pay row');
+  b.status = '0';                                                    // cancelled in Beds24 afterwards
+  env.ctx.B24.run();
+  assert.deepStrictEqual(rows(env).map(x => [x[7], x[13]]), [[250000, 'Lost']]);
+  const ctl = (env.book['B24_Control'] ? env.book['B24_Control'].data.slice(1) : []).filter(x => /refund\?/.test(String(x[2]) + String(x[3])));
+  assert.strictEqual(ctl.length, 0, 'not reported as "paid line: refund?"');
 });

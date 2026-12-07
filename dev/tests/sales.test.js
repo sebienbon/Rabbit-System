@@ -845,3 +845,69 @@ test('line_split of a Beds24 room line: the new line keeps the booking id (U), s
   const lines = env.book['Entries'].data.filter(x => x[12] === 'Old Guest');
   assert.deepStrictEqual(lines.map(x => String(x[20] || '')), ['96026082', '96026082']);
 });
+
+// Owner 07/12: an Unpaid sale that will never be collected becomes payment type "Lost" (owner only, role admin).
+test('line_lost: owner only; Unpaid → Lost in both sheets, same id; never a way to pay; undo; manager cannot touch it', () => {
+  const env = freshEnv();
+  env.book['UI_Users'].appendRow(['seb', 'Seb', 'admin', 'seb@x', 'pw', '', '', '']);
+  const ayu = login(env, 'ayu'), boss = login(env, 'boss'), seb = login(env, 'seb');
+  openShift(env, ayu);
+  const s = sale(['Alice Example'], [{ object: 'Laundry', qty: 1, unit: 30000 }], 'Unpaid');
+  push(env, ayu, s);
+  const today = s.payload.lines[0].ts;
+  // staff and manager: refused, nothing changes
+  for (const t of [ayu, boss]) {
+    const r = push(env, t, op('line_lost', { items: [today, OLD] }));
+    assert.strictEqual(r.results[0].error, 'forbidden', JSON.stringify(r));
+  }
+  assert.strictEqual(findE(env, OLD)[13], 'Unpaid');
+  // the owner: both lines, Entries and Entries Manual, id / author / amount kept, comment says who and when
+  const lost = op('line_lost', { items: [today, OLD], note: 'left without paying' });
+  let r = push(env, seb, lost);
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  assert.strictEqual(r.results[0].lost, 2);
+  const e = findE(env, OLD);
+  assert.deepStrictEqual([e[3], e[7], e[8], e[12], e[13], e[15]], ['Towel', 50000, 'r2@x', 'Old Guest', 'Lost', 'Past']);
+  assert.match(e[16], /^Lost: never collected \(Seb, \d\d\/\d\d\/\d{4}\) left without paying$/);
+  const m = findM(env, today);
+  assert.strictEqual(m[13], 'Lost');
+  assert.match(m[15], /Lost: never collected \(Seb/);
+  assert.strictEqual(findE(env, today)[13], 'Lost');
+  // sent again by another op (lost answer): nothing more to do
+  r = push(env, seb, op('line_lost', { items: [today, OLD] }));
+  assert.strictEqual(r.results[0].status, 'applied');
+  assert.strictEqual(r.results[0].lost, 0);
+  // the device no longer gets it as unpaid; "Lost" is not offered as a way to pay
+  const p = env.call({ action: 'pull', token: ayu });
+  assert.ok(!p.lines.some(l => l.payment === 'Unpaid' && (l.ts === OLD || l.ts === today)));
+  assert.ok(p.payments.indexOf('Lost') < 0);
+  // cannot be paid, sold, refunded or set by hand as "Lost"
+  r = push(env, ayu, op('settle', { payment: 'Cash', items: [{ oldTs: today, newTs: newTs() }] }));
+  assert.strictEqual(r.results[0].error, 'already_paid');
+  r = push(env, ayu, sale(['Bob Sample'], [{ object: 'Towel', qty: 1, unit: 50000 }], 'Lost'));
+  assert.strictEqual(r.results[0].error, 'bad_payment');
+  r = push(env, boss, op('refund', { origTs: today, newTs: newTs(), amount: 30000, payment: 'Cash' }));
+  assert.strictEqual(r.results[0].error, 'bad_payload');
+  r = push(env, boss, op('line_update', { ts: RECENT, payment: 'Lost' }));
+  assert.strictEqual(r.results[0].error, 'bad_payment');
+  // a manager cannot change or delete a lost line; the owner can edit its comment (payment stays Lost)
+  r = push(env, boss, op('line_update', { ts: today, payment: 'Cash' }));
+  assert.strictEqual(r.results[0].error, 'forbidden');
+  r = push(env, boss, op('line_delete', { ts: today }));
+  assert.strictEqual(r.results[0].error, 'forbidden');
+  assert.strictEqual(findE(env, today)[13], 'Lost');
+  r = push(env, seb, op('line_update', { ts: today, payment: 'Lost', comment: 'checked with reception' }));
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  assert.deepStrictEqual([findE(env, today)[13], findE(env, today)[16]], ['Lost', 'checked with reception']);
+  // a paid line is never marked as lost
+  r = push(env, seb, op('line_lost', { items: [RECENT] }));
+  assert.strictEqual(r.results[0].error, 'already_paid');
+  assert.strictEqual(findE(env, RECENT)[13], 'Cash');
+  // undo: back to Unpaid, the mark leaves the comment
+  r = push(env, seb, op('line_lost', { items: [OLD], undo: true }));
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  assert.strictEqual(r.results[0].unpaid, 1);
+  assert.deepStrictEqual([findE(env, OLD)[13], findE(env, OLD)[16]], ['Unpaid', '']);
+  r = push(env, boss, op('line_lost', { items: [today], undo: true }));
+  assert.strictEqual(r.results[0].error, 'forbidden');
+});

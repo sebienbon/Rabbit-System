@@ -58,6 +58,7 @@ var B24 = (function () {
   var AUTHOR = 'Beds24 sync';
   var TAG = /^\[RT-(\d{17})\]/;
   var PAY_UNPAID = 'Unpaid', PAY_CANCELLED = 'Cancelled';
+  var PAY_LOST = 'Lost'; // owner 07/12: never collected (30.UI_api line_lost). Not a payment: never sent to Beds24; still counted as "ours" so no new still-to-pay row
   // Entries columns (0-based), as in 30.UI_api.gs
   var E = { date: 0, type: 1, sub: 2, obj: 3, qty: 4, unit: 5, total: 6, real: 7, author: 8, unitCost: 9,
     cost: 10, realCost: 11, guest: 12, pay: 13, ts: 14, past: 15, comment: 16 };
@@ -297,7 +298,7 @@ var B24 = (function () {
     function act(kind, b, detail) { plan.push([new Date(), kind, b ? String(b.bookId || b) : '', detail]); }
 
     // 1. Reception → Beds24
-    ent.lines.filter(function (l) { return isRoom_(l) && l.bookId && !l.lineId && l.pay !== PAY_UNPAID && l.pay !== PAY_CANCELLED && l.amount > 0; })
+    ent.lines.filter(function (l) { return isRoom_(l) && l.bookId && !l.lineId && l.pay !== PAY_UNPAID && l.pay !== PAY_CANCELLED && l.pay !== PAY_LOST && l.amount > 0; })
       .forEach(function (l) {
         var b = books[l.bookId] || readBooking_(l.bookId);
         if (!b) { issues.push([l.bookId, l.guest, 'Booking not found in Beds24', 'Row ' + l.rowNo + ', ' + l.amount]); return; }
@@ -349,7 +350,7 @@ var B24 = (function () {
           if (l.pay === PAY_UNPAID) {
             act('Mark Cancelled', b, guest + ' · ' + l.amount + ' (row ' + l.rowNo + ')');
             if (live) setLine_(ent, l, 0, PAY_CANCELLED, 'Booking cancelled in Beds24 (was ' + l.amount + ')');
-          } else if (l.pay !== PAY_CANCELLED) {
+          } else if (l.pay !== PAY_CANCELLED && l.pay !== PAY_LOST) {
             issues.push([id, guest, 'Cancelled booking with a paid line: refund?', l.pay + ' ' + l.amount + ' (row ' + l.rowNo + ')']);
           }
         });

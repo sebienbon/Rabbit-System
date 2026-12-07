@@ -49,6 +49,7 @@ function seedEnv() {
   u.appendRow(['ayu', 'Ayu', 'staff', 'r1@x', 'ayu123', '', '', '']);
   u.appendRow(['dewa', 'Dewa', 'staff', 'r2@x', 'dewa123', '', '', '']);
   u.appendRow(['boss', 'Sebastien', 'manager', 'boss@x', 'boss123', '', '', '']);
+  u.appendRow(['owner', 'Owner', 'admin', 'owner@x', 'owner123', '', '', '']); // owner 07/12: the only role that marks a line as lost
   u.appendRow(['made', 'Made', 'gear', 'made@x', 'made123', '', '', '']);
   env.book['Gear_Settings'].data.forEach(r => { if (r[0] === 'Snorkel') r[1] = 75000; if (r[0] === 'Manager WhatsApp') r[1] = '+62 812 0000 0000'; });
   return env;

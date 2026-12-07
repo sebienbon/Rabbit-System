@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { enqueue } from './sync.js';
-import { ledgerView, nextTs, shiftLines, totals, canChange, canChangePayment, canRefund, cashRight, cashboxView, shiftCash, partnerView, billNet, tsFromMs, lastSettlementView, cardLines, cardAmount } from './ledger.js';
+import { ledgerView, nextTs, shiftLines, totals, canChange, canChangePayment, canRefund, cashRight, canLost, PAY_LOST, cashboxView, shiftCash, partnerView, billNet, tsFromMs, lastSettlementView, cardLines, cardAmount } from './ledger.js';
 import { money, parseMoney } from './shift.js';
 import { renderBar } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearView, backBefore, fmtWhen, sameName } from './gearcore.js';
@@ -412,7 +412,7 @@ function lineRow(l, d, { showDay = false } = {}) {
   }
   const status = l.pending ? '<span class="badge wait" title="Saved on this computer, not yet in the sheet">Waiting</span>' : '';
   const tags = [
-    l.payment === 'Unpaid' ? '<span class="badge unpaid">Unpaid</span>' : `<span class="pm">${esc(payLabel(l.payment))}</span>`,
+    l.payment === 'Unpaid' ? '<span class="badge unpaid">Unpaid</span>' : l.payment === PAY_LOST ? '<span class="badge bad" title="Never paid: marked as lost by the owner">Lost</span>' : `<span class="pm">${esc(payLabel(l.payment))}</span>`,
     l.comment === 'Refunded' ? '<span class="badge">Refunded</span>' : '',
     isExp && l.comment === 'Refunding' ? '<span class="badge">Refund</span>' : '',
   ].join('');
@@ -421,7 +421,7 @@ function lineRow(l, d, { showDay = false } = {}) {
     <span class="what"><b>${esc(isSpend ? expenseLabel(l.object) : l.object.replace(/^-/, ''))}</b>${l.qty && l.qty !== 1 ? ` ×${esc(l.qty)}` : ''}<span class="who">${isSupply ? (isExp ? 'Taken from outside the desk' : 'Put in the box') : isSpend ? 'Expense' : esc(l.guest)}</span></span>
     <span class="tags">${tags}${status}</span>
     <span class="amt num">${amount < 0 ? '−' : ''}${money(Math.abs(amount))}</span>
-    <span class="acts">${edit ? `<button class="link" type="button" data-edit="${esc(l.ts)}">Edit</button>` : ''}${del ? `<button class="link" type="button" data-del="${esc(l.ts)}">Delete</button>` : ''}${ref ? `<button class="link" type="button" data-refund="${esc(l.ts)}">Refund</button>` : ''}</span>
+    <span class="acts">${edit ? `<button class="link" type="button" data-edit="${esc(l.ts)}">Edit</button>` : ''}${del ? `<button class="link" type="button" data-del="${esc(l.ts)}">Delete</button>` : ''}${ref ? `<button class="link" type="button" data-refund="${esc(l.ts)}">Refund</button>` : ''}${l.payment === PAY_LOST && l.type === 'Income' && canLost(d.user) ? `<button class="link" type="button" data-unlost="${esc(l.ts)}" title="A mistake: the line goes back to the guest's bill">Back to unpaid</button>` : ''}</span>
     ${l.comment && !['Refunded', 'Refunding'].includes(l.comment) ? `<span class="note">${esc(l.comment)}</span>` : ''}
     ${extra}</li>`;
 }
@@ -448,6 +448,14 @@ function bindLineActions(root, d) {
     else if (b.dataset.del) { ui.deleting = b.dataset.del; ui.editing = ui.refunding = null; d.render(); }
     else if (b.dataset.refund) { ui.refunding = b.dataset.refund; ui.editing = ui.deleting = null; d.render(); }
     else if (b.dataset.cancel !== undefined) { ui.editing = ui.deleting = ui.refunding = null; d.render(); }
+    else if (b.dataset.unlost) { // owner 07/12: a line marked as lost by mistake goes back to Unpaid
+      const l = byTs(b.dataset.unlost);
+      if (!l || !confirm(`Put ${l.object.replace(/^-/, '')} · Rp ${money(l.total)} of ${l.guest} back to UNPAID?`)) return;
+      b.disabled = true;
+      await enqueue('line_lost', { items: [l.ts], undo: true });
+      ui.notice = `Back to unpaid: ${l.object.replace(/^-/, '')} of ${l.guest}.`;
+      d.render();
+    }
     else if (b.dataset.delok) {
       b.disabled = true;
       const l = byTs(b.dataset.delok);
@@ -623,6 +631,7 @@ function renderBill(root, d, guest) {
       <div class="ctotal"><span>Selected</span><b class="num" id="selTotal">Rp ${money(selTotal())}</b></div>
       <div class="pays" role="group" aria-label="Payment">${d.payments.filter(p => p !== 'Unpaid').map(p => `<button type="button" class="pay${ui.billPay === p ? ' on' : ''}" data-bpay="${esc(p)}" aria-pressed="${ui.billPay === p}">${esc(payLabel(p))}</button>`).join('')}</div>
       <button type="submit" class="primary wide">Record payment</button>
+      ${canLost(d.user) ? '<p class="muted" style="margin-top:14px">Owner only: <button type="button" class="link" data-lost title="The ticked lines will never be paid: they leave the bill and are counted as a loss, not as money received">Lost · the ticked lines will never be paid</button></p>' : ''}
       <p class="error" role="alert"></p>
     </form>` : unpaid.length ? '' : '<p class="ok-note">Nothing left to pay.</p>'}
     ${others.length ? `<h3 class="sub">Paid (last 3 weeks)</h3><ul class="lines">${others.map(l => lineRow(l, d, { showDay: true })).join('')}</ul>` : ''}
@@ -641,6 +650,17 @@ function renderBill(root, d, guest) {
       if (!(a > 0 && a < l.total)) { alert(`Type an amount between 1 and ${money(l.total - 1)}`); return; }
       (async () => { await enqueue('line_split', { ts: l.ts, newTs: await nextTs(), amount: a });
         ui.notice = `Line split: ${money(a)} + ${money(l.total - a)}. Tick each one and record its payment.`; ui.billSel = null; d.render(); })();
+    }
+    // owner 07/12: ticked lines that will never be paid → payment type "Lost" (not money received; account "Pertes")
+    if (b.dataset.lost !== undefined) {
+      const chosen = unpaid.filter(l => ui.billSel.has(l.ts)), err = root.querySelector('#payForm .error');
+      if (!chosen.length) { err.textContent = 'Tick the lines that will never be paid.'; return; }
+      if (chosen.some(l => l.pending)) { err.textContent = 'A ticked line is still waiting to be sent: try again in a moment.'; return; }
+      const total = chosen.reduce((s, l) => s + (l.total || 0), 0);
+      const note = prompt(`LOST: ${chosen.length} line${chosen.length > 1 ? 's' : ''} of ${guest}, Rp ${money(total)}, will never be paid.\nNo money is recorded. The lines leave the bill and count as a loss.\n\nWhy (optional):`, '');
+      if (note === null) return;
+      (async () => { await enqueue('line_lost', { items: chosen.map(l => l.ts), note: note.trim().slice(0, 200) });
+        ui.notice = `Marked as lost: Rp ${money(total)} of ${guest}.`; ui.billSel = null; ui.billPay = null; d.render(); })();
     }
     if (b.dataset.bpay) { ui.billPay = b.dataset.bpay; root.querySelectorAll('[data-bpay]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }
   });
