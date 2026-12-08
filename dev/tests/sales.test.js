@@ -60,6 +60,9 @@ const op = (type, payload, at = new Date().toISOString()) => ({ id: 'op' + (++n)
 const push = (env, token, ...ops) => env.call({ action: 'push', token, deviceId: 'dev1', ops });
 let tsClock = NOW;
 const newTs = () => tsAt(tsClock = Math.max(Date.now(), tsClock + 1));
+// A shift closes after the last line made by newTs (lines made in the same millisecond as the close fell outside the
+// shift: the test failed now and then, more often late in the evening, owner 09/12).
+const closeAt = () => new Date(Math.max(Date.now(), tsClock) + 1000).toISOString();
 function openShift(env, token, id = 'S' + (++n)) {
   const r = push(env, token, op('shift_open', { shiftId: id, cashCounted: 100000 }));
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
@@ -215,7 +218,7 @@ test('corrections: own open shift only for staff, managers anywhere, both sheets
   r = push(env, ayu, op('line_update', { ts: RECENT, qty: 1 }));
   assert.strictEqual(r.results[0].error, 'forbidden');
   // After closing the shift, no more changes for staff; a manager still can.
-  push(env, ayu, op('shift_close', { shiftId: shift, cashCounted: 0, expectedCash: 0 }));
+  push(env, ayu, op('shift_close', { shiftId: shift, cashCounted: 0, expectedCash: 0 }, closeAt()));
   r = push(env, ayu, op('line_update', { ts, qty: 3 }));
   assert.strictEqual(r.results[0].error, 'forbidden');
   r = push(env, boss, op('line_update', { ts, guest: 'Bob Sample' }));
@@ -453,7 +456,7 @@ test('closing uses the cash recorded in the sheet during the shift', () => {
   const id = openShift(env, ayu); // opening cash 100000
   push(env, ayu, sale(['A'], [{ object: 'Towel', qty: 2, unit: 50000 }]));               // +100000 cash
   push(env, ayu, sale(['B'], [{ object: 'Towel', qty: 1, unit: 50000 }], 'Credit / Debit Card')); // card: not in the box
-  const r = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 200000, expectedCash: 200000 }));
+  const r = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 200000, expectedCash: 200000 }, closeAt()));
   assert.strictEqual(r.results[0].expected, 200000);
   assert.strictEqual(r.results[0].difference, 0);
 });
@@ -540,7 +543,7 @@ test('expense: counts against the cash in the box; its author can fix the amount
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
   assert.deepStrictEqual([findE(env, e1.payload.ts)[11], findM(env, e1.payload.ts)[11], findM(env, e1.payload.ts)[15]], [35000, 35000, 'with drinks']);
   assert.strictEqual(push(env, ayu, op('line_update', { ts: RECENT, amount: 1 })).results[0].error, 'forbidden');
-  r = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 65000, expectedCash: 65000 }));
+  r = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 65000, expectedCash: 65000 }, closeAt()));
   assert.strictEqual(r.results[0].expected, 65000);
   assert.strictEqual(r.results[0].difference, 0);
   assert.strictEqual(env.call({ action: 'pull', token: ayu }).lines.find(l => l.ts === e1.payload.ts).soldBy, 'ayu');
@@ -610,7 +613,7 @@ test('phantom: written like the old dialog (difference, cash in box chained, typ
   push(env, ayu, op('phantom', { pid: pid(), notReceived: 5000, comment: 'guest pays tomorrow' }));
   assert.strictEqual(cashRows(env).pop()[4], 115000);
   // Opening 100000 + 20000 change kept − 5000 not received = 115000 expected.
-  const c = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 115000, expectedCash: 115000 }));
+  const c = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 115000, expectedCash: 115000 }, closeAt()));
   assert.strictEqual(c.results[0].expected, 115000);
   assert.strictEqual(c.results[0].difference, 0);
 });
@@ -689,7 +692,7 @@ test('cash supply: income Cash + expense Extern Cash like the old dialog, New gu
   assert.strictEqual(push(env, ayu, op('line_delete', { ts: cs.payload.ts })).results[0].error, 'forbidden');
   assert.strictEqual(push(env, ayu, op('refund', { origTs: cs.payload.ts, newTs: newTs(), amount: 1000, payment: 'Cash' })).results[0].error, 'bad_payload');
   // The supply is cash put in the box: 100000 + 500000 + 1000.
-  const c = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 601000, expectedCash: 601000 }));
+  const c = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 601000, expectedCash: 601000 }, closeAt()));
   assert.strictEqual(c.results[0].difference, 0);
 });
 
@@ -735,7 +738,7 @@ test('TEMPORARY bar cash-out: one Entries Manual row like the old sheet, not in 
   assert.deepStrictEqual([m[1], m[7], m[13], m[14], m[15], m[16]], ['BAR Cash-out', 600000, 'Extern cash', 'r1@x', 'night', b2.payload.ts]);
   assert.ok(!findE(env, b2.payload.ts), 'not in Entries');
   assert.strictEqual(env.call({ action: 'pull', token: ayu }).bar[0].amount, 600000);
-  const c = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 100000, expectedCash: 100000 }));
+  const c = push(env, ayu, op('shift_close', { shiftId: id, cashCounted: 100000, expectedCash: 100000 }, closeAt()));
   assert.strictEqual(c.results[0].difference, 0, 'the reception box is unchanged');
 });
 
