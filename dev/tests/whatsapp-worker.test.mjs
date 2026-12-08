@@ -1,0 +1,52 @@
+// The WhatsApp robot (bridge/whatsapp-worker.js, owner 08/12): signature, code detection, answer text, full flow.
+import test from 'node:test';
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import worker, { signatureOk, codeMessage, replyText } from '../../bridge/whatsapp-worker.js';
+
+const sign = (secret, t, raw) => `t=${t},s=${crypto.createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex')}`;
+const inbound = text => ({ id: 'evt_1', type: 'whatsapp.inbound_message.received', apiVersion: 'v2',
+  whatsappInboundMessage: { id: 'w1', from: '+33612345678', to: '+6281234567890', type: 'text', text: { body: text }, customerProfile: { name: 'Giulia' } } });
+
+test('signature: right, wrong, old', async () => {
+  const raw = '{"a":1}', t = Math.floor(Date.now() / 1000);
+  assert.ok(await signatureOk(sign('sec', t, raw), raw, 'sec'));
+  assert.ok(!(await signatureOk(sign('other', t, raw), raw, 'sec')));
+  assert.ok(!(await signatureOk(sign('sec', t - 3600, raw), raw, 'sec')));
+  assert.ok(!(await signatureOk('', raw, 'sec')));
+});
+
+test('only a text message with a check-in code is for the robot', () => {
+  assert.deepStrictEqual(codeMessage(inbound('Hello The Rabbit Tree! Please connect my WhatsApp for my stay. Code: RT-Pmkx9ab12cd')),
+    { code: 'RT-Pmkx9ab12cd', from: '+33612345678', to: '+6281234567890', profileName: 'Giulia' });
+  assert.strictEqual(codeMessage(inbound('Hi, is the kitchen open?')), null);
+  assert.strictEqual(codeMessage({ type: 'whatsapp.message.updated' }), null);
+});
+
+test('answer in the guest language, with the group link; unknown code; stay over', () => {
+  assert.match(replyText({ found: true, guest: 'Giulia Varcasia', lang: 'fr', group: 'https://chat.whatsapp.com/x' }), /^Bonjour Giulia,.*chat\.whatsapp\.com\/x/s);
+  assert.match(replyText({ found: true, guest: '', lang: 'xx', group: '' }), /^Hi, welcome/);
+  assert.match(replyText({ found: false }), /couldn't find/);
+  assert.strictEqual(replyText({ found: false, old: true }), '');
+});
+
+test('full flow: sheet asked with the secret, answer sent from the reception number', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    if (/script\.google/.test(url)) return new Response(JSON.stringify({ ok: true, found: true, already: false, guest: 'Giulia V', lang: 'en', group: 'https://chat.whatsapp.com/x' }));
+    return new Response('{}', { status: 200 });
+  };
+  const env = { YCLOUD_API_KEY: 'k', YCLOUD_WEBHOOK_SECRET: 'whsec', GAS_URL: 'https://script.google.com/macros/s/X/exec', GAS_SECRET: 'gs' };
+  const raw = JSON.stringify(inbound('Code: RT-Pabc12345'));
+  const req = (h) => new Request('https://w.example/', { method: 'POST', body: raw, headers: h });
+  assert.strictEqual((await worker.fetch(req({ 'YCloud-Signature': 't=1,s=' + '0'.repeat(64) }), env)).status, 401);
+  assert.strictEqual(calls.length, 0);
+  const r = await worker.fetch(req({ 'YCloud-Signature': sign('whsec', Math.floor(Date.now() / 1000), raw) }), env);
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(calls[0].body, { action: 'ci_wa_link', secret: 'gs', code: 'RT-Pabc12345', phone: '+33612345678', profileName: 'Giulia' });
+  assert.strictEqual(calls[1].url, 'https://api.ycloud.com/v2/whatsapp/messages/sendDirectly');
+  assert.strictEqual(calls[1].headers['X-API-Key'], 'k');
+  assert.deepStrictEqual([calls[1].body.from, calls[1].body.to, calls[1].body.type], ['+6281234567890', '+33612345678', 'text']);
+  assert.match(calls[1].body.text.body, /^Hi Giulia,.*chat\.whatsapp\.com\/x/s);
+});

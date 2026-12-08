@@ -60,6 +60,15 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     assert.match(await p1.textContent('h1'), /Check-in/);
     assert.match(await p1.textContent('body'), /Je suis Giulia Varcasia/);
     step('phone 1 (French) joins, "Je suis Giulia Varcasia" already chosen');
+    // owner 08/12: "Connecter mon WhatsApp" once the reception number is set; the robot fills the number
+    srv.env.props.CI_WA_NUMBER = '6281234567890'; srv.env.props.CI_WA_SECRET = 'robot-secret-123';
+    await p1.reload(); await p1.waitForSelector('#waConnect');
+    const href = await p1.getAttribute('#waConnect', 'href');
+    const pid = /RT-(P[a-z0-9]+)/.exec(decodeURIComponent(href))[1];
+    assert.ok(href.startsWith('https://wa.me/6281234567890?text='), href);
+    assert.strictEqual(srv.env.call({ action: 'ci_wa_link', secret: 'robot-secret-123', code: 'Code: RT-' + pid, phone: '+33612345678' }).found, true);
+    await p1.waitForFunction(() => document.querySelector('#whatsapp').value === '+33612345678' && !document.querySelector('#waOk').hidden, null, { timeout: 15000 });
+    step('"Connecter mon WhatsApp" button; the robot fills the number and the page shows it connected');
     await p1.setInputFiles('#file', PHOTO);
     const t0 = Date.now();
     await p1.waitForFunction(() => /Numéro lu|Impossible de lire/.test(document.querySelector('#ocr')?.textContent || ''), null, { timeout: 120000 });

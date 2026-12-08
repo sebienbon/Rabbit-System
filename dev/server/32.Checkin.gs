@@ -25,6 +25,13 @@
  * Staff App feed like a booking (33.Housekeeping.gs reads CHECKIN.house). Check-out: Out in the Check-in tab.
  * Bar POS (its session, account bar-pos): ci_menu_verify {token, pass} → {guest, room, departure, table, device}
  *
+ * WhatsApp at check-in (owner 08/12): the guest's page shows "Connect on WhatsApp" when the script property
+ * CI_WA_NUMBER (reception's WhatsApp, digits) is set: wa.me/<number> with a ready text "… code RT-<person id>".
+ * The message reaches the reception's WhatsApp Business (coexistence) and YCloud's webhook → the small robot on
+ * Cloudflare (bridge/whatsapp-worker.js) → ci_wa_link {secret, code, phone, profileName} (secret = script property
+ * CI_WA_SECRET) → the person's WhatsApp cell is filled → {guest, room, lang, group}; the robot answers with the
+ * hostel's group link (script property CI_WA_GROUP).
+ *
  * Kept: the passport photo 60 days after departure (Drive folder of the owner), the passport
  * number 12 months after departure (sheet CI_Guests). CI_cleanup (daily trigger) deletes them.
  * Run CI_setup once from the editor (creates the tab, the Drive folder and the trigger).
@@ -117,6 +124,8 @@ var CHECKIN = (function () {
   function publicSession_(s) {
     return { sid: s.id, bookId: s.bookId, name: s.name, room: s.room, arrival: s.arrival, departure: s.departure, guests: s.guests, kind: s.house || '' };
   }
+  /** The reception's WhatsApp (digits) for the "Connect on WhatsApp" button, or '' (no button). */
+  function waDesk_() { return String(props_().getProperty('CI_WA_NUMBER') || '').replace(/[^0-9]/g, ''); }
   function person_(r) {
     return { pid: String(r[C.pid]), who: String(r[C.name]) === String(r[C.bookName]) ? 'booking' : 'other', name: String(r[C.name]),
       passport: String(r[C.pass]), photo: String(r[C.photo]), status: String(r[C.status]), lang: String(r[C.lang]), whatsapp: waOf_(r) };
@@ -143,7 +152,7 @@ var CHECKIN = (function () {
             s.arrival || '', s.departure || '', hash, '', '', '', ST.filling, '', '', lang, pid, '']);
           r = mine_(s.id, hash);
         }
-        return { mode: 'session', session: publicSession_(s), me: person_(r) };
+        return { mode: 'session', session: publicSession_(s), me: person_(r), waDesk: waDesk_() };
       }
       // No session open at the desk: a phone already checked in is recognised (extension comes later).
       var today = ymd_(new Date());
@@ -482,7 +491,34 @@ var CHECKIN = (function () {
     return 'CI_Guests ready, photo folder ' + props_().getProperty('CI_FOLDER') + (has ? ', trigger already there' : ', daily trigger installed');
   }
 
-  var GUEST = { ci_hello: hello, ci_set: set, ci_photo: photo, ci_whoami: whoami, ci_menu_pass: menuPass };
+  // ---------- WhatsApp robot (owner 08/12) ----------
+  function sameSecret_(a, b) {
+    a = String(a || ''); b = String(b || '');
+    if (!a || !b || a.length !== b.length) return false;
+    var d = 0; for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return d === 0;
+  }
+  /** {secret, code: "RT-<pid>" or "<pid>", phone, profileName} → fills the WhatsApp of that person. */
+  function waLink(body) {
+    if (!sameSecret_(body.secret, props_().getProperty('CI_WA_SECRET'))) throw err_('forbidden', 'Not allowed');
+    var m = /(?:RT-)?(P[a-z0-9]{6,20})/i.exec(String(body.code || ''));
+    var phone = phone_(body.phone);
+    if (!m || !phone) throw err_('bad_request', 'Code or phone missing');
+    var pid = 'P' + m[1].slice(1).toLowerCase();
+    var group = String(props_().getProperty('CI_WA_GROUP') || '');
+    return lock_(function () {
+      var r = rows_().filter(function (x) { return String(x[C.pid]) === pid && String(x[C.status]) !== ST.removed; }).pop();
+      if (!r) return { found: false, group: group };
+      var today = ymd_(new Date()), dep = cellYmd_(r[C.dep]);
+      if (dep && dep < today) return { found: false, old: true, group: group }; // a stay that is over
+      var before = waOf_(r);
+      if (before !== phone) setCells_(r.rowNo, (function () { var o = {}; o[C.wa] = safe_('+' + phone); return o; })());
+      return { found: true, already: before === phone, guest: String(r[C.name] || r[C.bookName] || ''), room: String(r[C.room] || ''),
+        lang: lang_(r[C.lang]), group: group };
+    });
+  }
+
+  var GUEST = { ci_hello: hello, ci_set: set, ci_photo: photo, ci_whoami: whoami, ci_menu_pass: menuPass, ci_wa_link: waLink };
   var DESK = { ci_arrivals: arrivals, ci_open: open, ci_status: status, ci_photo_get: photoGet, ci_remove: remove,
     ci_validate: validate, ci_cancel: cancel, ci_edit: edit, ci_menu_verify: menuVerify, ci_house_until: houseUntil };
   /** ui = {user(token) → the logged-in reception user} given by UIAPI. */

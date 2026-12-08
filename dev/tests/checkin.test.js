@@ -235,3 +235,31 @@ test('WhatsApp number (owner 24/11): asked on the phone, kept with the country c
   assert.strictEqual(r.me.whatsapp, '', 'not a number: nothing kept');
   assert.strictEqual(env.book['CI_Guests'].data[0][17], 'WhatsApp');
 });
+
+test('owner 08/12: WhatsApp robot fills the number from the code; button only when the number is set', () => {
+  const env = env0();
+  const ayu = login(env, 'ayu');
+  openFor(env, ayu);
+  let a = env.call({ action: 'ci_hello', key: key('a') });
+  assert.strictEqual(a.waDesk, '', 'no reception number: no button');
+  const props = env.ctx.PropertiesService.getScriptProperties();
+  props.setProperty('CI_WA_NUMBER', '+62 812-3456-7890');
+  props.setProperty('CI_WA_SECRET', 's3cret-s3cret-s3cret');
+  props.setProperty('CI_WA_GROUP', 'https://chat.whatsapp.com/abc');
+  a = env.call({ action: 'ci_hello', key: key('a') });
+  assert.strictEqual(a.waDesk, '6281234567890');
+  const code = 'RT-' + a.me.pid;
+  // wrong or missing secret
+  assert.strictEqual(env.call({ action: 'ci_wa_link', secret: 'nope', code, phone: '+33612345678' }).error, 'forbidden');
+  assert.strictEqual(env.call({ action: 'ci_wa_link', code, phone: '+33612345678' }).error, 'forbidden');
+  // the robot
+  let r = env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'Hello! Code: ' + code + ' thanks', phone: '+33612345678' });
+  assert.deepStrictEqual([r.ok, r.found, r.already, r.guest, r.room, r.group], [true, true, false, 'Giulia Varcasia', 'Twin Room', 'https://chat.whatsapp.com/abc']);
+  assert.strictEqual(env.call({ action: 'ci_hello', key: key('a') }).me.whatsapp, '33612345678');
+  r = env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code, phone: '+33612345678' });
+  assert.strictEqual(r.already, true);
+  // unknown code: still the group link, nothing written
+  r = env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'RT-Pzzzzzzzz', phone: '+33699999999' });
+  assert.deepStrictEqual([r.found, r.group], [false, 'https://chat.whatsapp.com/abc']);
+  assert.strictEqual(env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'hello', phone: '+336' }).error, 'bad_request');
+});

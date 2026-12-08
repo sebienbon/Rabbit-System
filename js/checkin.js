@@ -149,6 +149,12 @@ Object.assign(T.en, { whatsapp: 'WhatsApp number', waHelp: 'With the country cod
 Object.assign(T.id, { whatsapp: 'Nomor WhatsApp', waHelp: 'Dengan kode negara, misalnya +62 812 3456 789. Hanya dipakai selama Anda menginap (pembersihan kamar, pesan dari resepsionis).' });
 Object.assign(T.fr, { whatsapp: 'Numéro WhatsApp', waHelp: "Avec l'indicatif du pays, par exemple +33 6 12 34 56 78. Utilisé seulement pendant votre séjour (ménage de la chambre, messages de la réception)." });
 Object.assign(T.es, { whatsapp: 'Número de WhatsApp', waHelp: 'Con el prefijo del país, por ejemplo +34 612 34 56 78. Solo se usa durante tu estancia (limpieza de la habitación, mensajes de la recepción).' });
+// Owner 08/12: one tap sends a ready message to the reception's WhatsApp; a robot fills the number and answers with our group.
+Object.assign(T.en, { waConnect: 'Connect on WhatsApp', waOr: 'or type it:', waLinked: 'WhatsApp connected ✓' });
+Object.assign(T.id, { waConnect: 'Hubungkan WhatsApp', waOr: 'atau ketik:', waLinked: 'WhatsApp terhubung ✓' });
+Object.assign(T.fr, { waConnect: 'Connecter mon WhatsApp', waOr: 'ou tapez-le :', waLinked: 'WhatsApp connecté ✓' });
+Object.assign(T.es, { waConnect: 'Conectar mi WhatsApp', waOr: 'o escríbelo:', waLinked: 'WhatsApp conectado ✓' });
+Object.assign(T.zh, { waConnect: '连接 WhatsApp', waOr: '或手动输入：', waLinked: 'WhatsApp 已连接 ✓' });
 Object.assign(T.zh, { whatsapp: 'WhatsApp 号码', waHelp: '请加国家区号，例如 +86 138 0000 0000。仅在您入住期间使用（房间清洁、前台消息）。' });
 const t = (k, vars = {}) => (T[st.lang][k] ?? T.en[k]).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? '');
 const fmtDate = ymd => {
@@ -178,6 +184,12 @@ async function hello(join = false) {
     const r = await call('ci_hello', { join });
     const was = st.mode;
     st.mode = r.mode; st.session = r.session || st.session; st.guest = r.guest || null;
+    if (r.waDesk !== undefined) st.waDesk = r.waDesk;
+    if (r.me && st.me && r.me.pid === st.me.pid && r.me.whatsapp && !st.whatsapp.replace(/[^0-9]/g, '')) {
+      st.whatsapp = '+' + r.me.whatsapp; // filled by the WhatsApp robot
+      const wa = document.querySelector('#whatsapp');
+      if (wa && document.activeElement !== wa) { wa.value = st.whatsapp; const ok = document.querySelector('#waOk'); if (ok) ok.hidden = false; }
+    }
     if (r.me) {
       const first = !st.me || st.me.pid !== r.me.pid;
       st.me = r.me;
@@ -247,6 +259,9 @@ function render() {
       </div>
       <div class="card"><h2>${esc(t('whatsapp'))}</h2>
         <p class="muted" style="font-size:.95rem">${esc(t('waHelp'))}</p>
+        ${st.waDesk && st.me ? `<a class="btn wabtn" id="waConnect" target="_blank" rel="noopener" href="https://wa.me/${esc(st.waDesk)}?text=${encodeURIComponent('Hello The Rabbit Tree! Please connect my WhatsApp for my stay. Code: RT-' + st.me.pid)}">${esc(t('waConnect'))}</a>
+        <p class="muted" style="font-size:.9rem;margin:.5rem 0 .2rem">${esc(t('waOr'))}</p>` : ''}
+        <p class="waok" id="waOk" ${st.whatsapp.replace(/[^0-9]/g, '') && st.me && st.me.whatsapp ? '' : 'hidden'}>${esc(t('waLinked'))}</p>
         <input type="tel" id="whatsapp" inputmode="tel" autocomplete="tel" placeholder="+…" maxlength="24" value="${esc(st.whatsapp)}">
       </div>
       <div id="missing"></div>
