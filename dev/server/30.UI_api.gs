@@ -517,6 +517,7 @@ var UIAPI = (function () {
       commissions: readCommissions_(ent, me),
       activities: readActivities_(),
       features: FEATURES,
+      monthEnd: typeof MONTHEND !== 'undefined' ? MONTHEND.summary() : null, // month-end tasks (36.MonthEnd.gs, owner 08/12)
       posUrl: PropertiesService.getScriptProperties().getProperty('UI_POS_URL') || '', // where the bar POS runs (pos_address)
       beds24: beds24
     };
@@ -2967,6 +2968,10 @@ var UIAPI = (function () {
       // The reception safe (35.Safe.gs, owner 02/12): kasbon, and the count of the safe.
       if (!fn && /^sf_/.test(String(body.action)) && typeof SAFE !== 'undefined') {
         fn = function (b) { return SAFE.handle(b, safeCtx_()); };
+      }
+      // Month-end tasks of the reception (36.MonthEnd.gs, owner 08/12): the banner and the list to tick.
+      if (!fn && /^me_/.test(String(body.action)) && typeof MONTHEND !== 'undefined') {
+        fn = function (b) { return MONTHEND.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); }, lock: withLock_ }); };
       }
       if (!fn) throw apiError_('unknown_action', 'Unknown action');
       var out = fn(body);

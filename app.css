@@ -836,3 +836,30 @@ textarea.ganote { font: inherit; }
 .sctip { background: #FFF6E5; border: 1px solid #F3D9A6; border-radius: var(--radius-sm); padding: 10px 14px; margin: 8px 0 12px; line-height: 1.5; }
 .sctip.big { font-size: 1.05rem; border-width: 2px; border-color: #C2520F; background: #FFE8D6; }
 .scbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* ---------- month-end tasks (owner 08/12): banner at the top, list to tick ---------- */
+.mebanner { display: flex; width: 100%; align-items: center; gap: 12px; border: 0; border-radius: var(--radius-lg); padding: 14px 18px; margin: 0 0 14px;
+  font: inherit; font-weight: 800; font-size: 1.05rem; text-align: left; cursor: pointer; color: #fff; background: var(--orange); box-shadow: 0 2px 0 rgba(0,0,0,.08); }
+.mebanner[data-tone="red"] { background: #D62D3A; animation: rt-pop .4s ease both; }
+.mebanner[data-tone="soon"] { background: var(--warn-bg); color: var(--warn); font-weight: 700; font-size: 1rem; }
+.mebanner .metxt { flex: 1; }
+.mebanner .mego { white-space: nowrap; text-decoration: underline; }
+.monthend { border: 3px solid var(--orange); }
+.monthend[data-tone="red"] { border-color: #D62D3A; }
+.monthend[data-tone=""] { border-color: var(--line); }
+.mehdr { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mehdr h2 { margin: 0; }
+.metasks { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
+.metask { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--paper); }
+.metask.done { opacity: .75; }
+.mehead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mebox { width: 22px; height: 22px; border: 2px solid var(--ink-soft); border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: var(--ok); }
+.metask.done .mebox { border-color: var(--ok); background: var(--ok-bg); }
+.medue { margin-left: auto; color: var(--ink-soft); font-size: .9rem; }
+.mehow p { margin: 6px 0; line-height: 1.45; }
+.meticks { list-style: none; padding: 0; margin: 6px 0 0 32px; color: var(--ink-soft); }
+.meacts { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+.metick { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.metick input { flex: 1; min-width: 200px; }
+.meunpaid { border-collapse: collapse; margin: 8px 0; width: 100%; }
+.meunpaid td { padding: 4px 8px; border-bottom: 1px solid var(--line); }

@@ -9,10 +9,12 @@ import { barBusy } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearBusy, gearAlerts } from './gear.js';
 import { checkinBusy } from './checkindesk.js';
 import { safeBusy } from './safe.js';
+import { monthEndBanner, bindMonthEnd } from './monthend.js';
 import { gearView, checkDue, notifyOnce } from './gearcore.js';
 import { helpMenu, tourRunning } from './tour.js';
 import { startDeskTour, deskScreenName } from './tourdesk.js';
-const cartBusy = ui => tourRunning() || saleBusy(ui) || expenseBusy(ui) || cashBusy(ui) || partnerBusy(ui) || cardBusy(ui) || barBusy(ui) || gearBusy(ui) || checkinBusy(ui) || safeBusy(ui);
+const cartBusy = ui => tourRunning() || saleBusy(ui) || expenseBusy(ui) || cashBusy(ui) || partnerBusy(ui) || cardBusy(ui) || barBusy(ui) || gearBusy(ui) || checkinBusy(ui) || safeBusy(ui) ||
+  [...document.querySelectorAll('[data-menote]')].some(i => i.value.trim()); // a month-end note being typed
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -182,6 +184,9 @@ async function renderShift() {
 
   const note = currentNotice();
   if (note) html += `<div class="notice" role="status">${esc(note)}</div>`;
+  // Month-end tasks (owner 08/12): orange / red banner at the top for every account; a click opens the list here.
+  ui.meShiftOpen = !!shift;
+  html += await monthEndBanner(ui);
 
   if (!shift) {
     const ref = await cashInBoxBeforeOpening();
@@ -393,6 +398,7 @@ function gearBanner(g, ga) {
     ? ' <button type="button" class="ghost small" data-notifyon>Turn on reminders</button>' : '';
   return `<div class="notice gearnote" role="status">${due ? 'Gear evening check not done yet today. ' : ''}${ga.diffs ? `${ga.diffs} gear difference${ga.diffs > 1 ? 's' : ''} to solve. ` : ''}<button type="button" class="ghost small" data-tab="gear">Open Gear</button>${ask}</div>`;
 }
+bindMonthEnd(() => ui, () => render());
 document.addEventListener('click', e => {
   if (e.target.closest('[data-notifyon]')) { try { Notification.requestPermission().then(() => render()); } catch { /* unsupported */ } }
 });
@@ -460,7 +466,7 @@ async function renderNow() {
       ui.notice = `${n} operation${n === 1 ? '' : 's'} still waiting to be sent — connect to the internet first, then log out.`;
       $('#logout').disabled = false; render(); return;
     }
-    await logout(ui.user); ui.user = null; ui.closing = null; ui.cart = null; ui.expense = ui.phantom = ui.supply = ui.solving = ui.partner = ui.billOpen = ui.billPay = ui.billDel = ui.card = ui.bar = ui.sellView = ui.commMove = ui.actEdit = ui.commWho = null; ui.supplyConfirm = false; ui.kb = null; ui.sc = null; ui.tab = 'sell'; ui.billGuest = null; noticeShown = null; render(); };
+    await logout(ui.user); ui.user = null; ui.closing = null; ui.cart = null; ui.expense = ui.phantom = ui.supply = ui.solving = ui.partner = ui.billOpen = ui.billPay = ui.billDel = ui.card = ui.bar = ui.sellView = ui.commMove = ui.actEdit = ui.commWho = null; ui.supplyConfirm = false; ui.kb = null; ui.sc = null; ui.meOpen = false; ui.meError = ''; ui.tab = 'sell'; ui.billGuest = null; noticeShown = null; render(); };
   const shiftOpen = !!(await currentShift());
   main().classList.toggle('wide', shiftOpen);
   await renderShift();
