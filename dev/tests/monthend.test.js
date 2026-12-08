@@ -46,6 +46,10 @@ test('banner: orange on the last day, red the next day if not ticked, gone when 
   const ayu = login(env, 'ayu');
   let st = state(env, ayu);
   assert.strictEqual(st.month, '2026-11', 'the 29th: still November (all undone, but nobody ticks old months here)');
+  assert.strictEqual(st.tone, '', 'November 2026 was before the app: no banner (owner 08/12)');
+  env.set(at(2026, 12, 8));
+  assert.strictEqual(state(env, ayu).tone, '', 'the 8th of December: no red banner for November');
+  assert.strictEqual(env.call({ action: 'pull', token: ayu }).monthEnd.tone, '');
   env.set(at(2026, 12, 30));
   st = state(env, ayu);
   assert.strictEqual(st.month, '2026-12'); assert.strictEqual(st.tone, 'soon'); assert.strictEqual(st.label, 'December 2026');

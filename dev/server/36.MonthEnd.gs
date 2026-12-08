@@ -22,6 +22,7 @@ var MONTHEND = (function () {
   var TZ = 'Asia/Singapore';              // hostel time (UTC+8), as 35.Safe.gs
   var SHEET = 'UI_MonthEnd';
   var HEAD = ['Month', 'Task', 'Done at', 'Username', 'Name', 'Note', 'Undone at'];
+  var FIRST_MONTH = '2026-12';             // first month closed with the app; earlier months: no banner
   var SAFE_SHEET = 'Safe_Count';           // 35.Safe.gs: B status, R finished at (ISO)
   var OWNER_MAIL = 'sebien.legoff@gmail.com';
   // Order = order on the screen. due: 'last' = the last day of the month (the day before is accepted), 'first' = the 1st.
@@ -104,7 +105,8 @@ var MONTHEND = (function () {
     var firstLeft = tasks.filter(function (t) { return t.due === 'first' && !t.done; }).length;
     // The banner: what the desk must see now.
     var tone = '', w2 = forMonth ? { phase: 'after' } : w;
-    if (w2.phase === 'early') tone = lastLeft ? 'soon' : '';
+    if (month < FIRST_MONTH) tone = '';   // before the tasks existed in the app (owner 08/12: November showed red)
+    else if (w2.phase === 'early') tone = lastLeft ? 'soon' : '';
     else if (w2.phase === 'last') tone = lastLeft ? 'orange' : '';
     else if (w2.phase === 'first') tone = lastLeft ? 'red' : firstLeft ? 'orange' : '';
     else tone = lastLeft + firstLeft ? 'red' : '';
