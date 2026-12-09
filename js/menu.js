@@ -29,7 +29,20 @@ let lang = pick();
 const t = (k, v = {}) => (T[lang][k] || T.en[k]).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const main = document.querySelector('#main');
-const table = (new URLSearchParams(location.search).get('t') || '').slice(0, 20);
+const qs = new URLSearchParams(location.search);
+const table = (qs.get('t') || '').slice(0, 20);
+// Owner 09/12: the table QR printed by the POS also carries the POS address (pos) and its ordering key (k). A phone with
+// no check-in key (someone from outside) goes straight to the POS menu, where it writes a name; a checked-in phone
+// is still recognised and its order goes on its own bill. pos is also used when the server has no POS address yet.
+const posParam = /^https?:\/\/[\w.-]+(:\d+)?$/.test(qs.get('pos') || '') ? qs.get('pos') : '';
+const kParam = (qs.get('k') || '').replace(/[^\w-]/g, '').slice(0, 40);
+function asOutsider() {
+  if (!posParam || !kParam) return false;
+  const q = new URLSearchParams({ key: kParam }); if (table) q.set('table', table);
+  location.replace(`${posParam}/menu.html?${q}`);
+  setTimeout(() => screen('📶', '', t('slow'), true), 6000);
+  return true;
+}
 
 /** The key given at check-in (never created here: an unknown phone stays unknown). */
 function deviceKey() {
@@ -47,18 +60,19 @@ async function go() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
   document.querySelector('#lang').value = lang;
   const key = deviceKey();
-  if (!key) { screen('🐰', t('unknown'), t('checkin')); return; }
+  if (!key) { if (!asOutsider()) screen('🐰', t('unknown'), t('checkin')); return; }
   screen('<span class="spin"></span>', '', t('opening'));
   try {
     const r = await api('ci_menu_pass', { key, table }, 20000);
-    if (!r.posUrl) { screen('🍹', t('hi', { name: r.guest }), t('off'), true); return; }
+    const posUrl = posParam || r.posUrl;   // the sticker's address first: the server's may be the reception PC's own localhost
+    if (!posUrl) { screen('🍹', t('hi', { name: r.guest }), t('off'), true); return; }
     screen('<span class="spin"></span>', t('hi', { name: r.guest }), t('opening'));
     const q = new URLSearchParams({ pass: r.pass, lang }); if (r.table) q.set('table', r.table);
-    location.replace(`${r.posUrl}/guest?${q}`);
+    location.replace(`${posUrl}/guest?${q}`);
     // still here after a few seconds: the POS is not reachable (not on the hostel Wi-Fi)
     setTimeout(() => screen('📶', t('hi', { name: r.guest }), t('slow'), true), 6000);
   } catch (e) {
-    if (e.code === 'unknown_device' || e.code === 'bad_key') screen('🐰', t('unknown'), t('checkin'));
+    if (e.code === 'unknown_device' || e.code === 'bad_key') { if (!asOutsider()) screen('🐰', t('unknown'), t('checkin')); }
     else screen('📶', '', e.message, true);
   }
 }
