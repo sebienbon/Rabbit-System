@@ -66,9 +66,14 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     const href = await p1.getAttribute('#waConnect', 'href');
     const pid = /RT-(P[a-z0-9]+)/.exec(decodeURIComponent(href))[1];
     assert.ok(href.startsWith('https://wa.me/6281234567890?text='), href);
+    await p1.context().route('https://wa.me/**', r => r.abort());
+    await p1.evaluate(() => { const a = document.querySelector('#waConnect'); a.removeAttribute('target'); a.addEventListener('click', e => e.preventDefault()); });
+    await p1.click('#waConnect');
     assert.strictEqual(srv.env.call({ action: 'ci_wa_link', secret: 'robot-secret-123', code: 'Code: RT-' + pid, phone: '+33612345678' }).found, true);
     await p1.waitForFunction(() => document.querySelector('#whatsapp').value === '+33612345678' && !document.querySelector('#waOk').hidden, null, { timeout: 15000 });
-    step('"Connecter mon WhatsApp" button; the robot fills the number and the page shows it connected');
+    await p1.waitForFunction(() => /Il manque encore/.test(document.querySelector('#missing')?.textContent || ''), null, { timeout: 15000 });
+    assert.match(await p1.textContent('#missing'), /photo du passeport/);
+    step('"Connecter mon WhatsApp": the robot fills the number; back on the page it says what is still missing');
     await p1.setInputFiles('#file', PHOTO);
     const t0 = Date.now();
     await p1.waitForFunction(() => /Numéro lu|Impossible de lire/.test(document.querySelector('#ocr')?.textContent || ''), null, { timeout: 120000 });
@@ -100,10 +105,14 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     await p2.waitForFunction(() => /已从照片读取号码|无法读取号码/.test(document.querySelector('#ocr')?.textContent || ''), null, { timeout: 120000 });
     await p2.fill('#passport', 'yb1234567');
     await p2.waitForTimeout(1200);
-    await p2.click('#done');
-    await p2.waitForSelector('text=前台正在核对您的信息');
+    // everything filled, then WhatsApp: back on the page it finishes by itself (Seb 09/12)
+    await p2.evaluate(() => { const a = document.querySelector('#waConnect'); a.removeAttribute('target'); a.addEventListener('click', e => e.preventDefault()); });
+    await p2.click('#waConnect');
+    const pid2 = /RT-(P[a-z0-9]+)/.exec(decodeURIComponent(await p2.getAttribute('#waConnect', 'href')))[1];
+    assert.strictEqual(srv.env.call({ action: 'ci_wa_link', secret: 'robot-secret-123', code: 'RT-' + pid2, phone: '+8613800138000' }).found, true);
+    await p2.waitForSelector('text=前台正在核对您的信息', { timeout: 15000 });
     await p2.screenshot({ path: shots + '/checkin-phone-2.png', fullPage: true });
-    step('phone 2: another name, photo, number typed');
+    step('phone 2: another name, photo, number typed; WhatsApp connected → finished by itself');
 
     // the desk sees both, with photos
     await desk.waitForFunction(() => document.querySelectorAll('.cipeople img').length === 2 && /YB1234567/.test(document.querySelector('.cipeople').textContent), null, { timeout: 15000 });

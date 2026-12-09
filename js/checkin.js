@@ -198,6 +198,11 @@ async function hello(join = false) {
     if (was === 'session' && r.mode === 'none') st.closedNotice = true;
     if (r.mode === 'known' && was === 'session') st.justDone = true;
     if (r.mode !== was || r.mode !== 'session' || !document.querySelector('#form')) render();
+    // Seb 09/12: back from WhatsApp and the robot has linked the number → finish by itself, or say what is missing.
+    if (st.waWent && r.mode === 'session' && st.me && st.me.whatsapp && !st.finished && document.querySelector('#form')) {
+      st.waWent = false;
+      finish();
+    }
     else updateStatus();
   } catch (e) {
     if (!e.network) { st.error = e.message; if (st.mode === 'loading') { st.mode = 'error'; render(); } }
@@ -321,6 +326,8 @@ function bindForm() {
   $('#pickBtn').onclick = () => $('#pick').click();
   for (const id of ['#file', '#pick']) $(id).onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) takePhoto(f); };
   $('#done').onclick = finish;
+  const wc = document.querySelector('#waConnect');
+  if (wc) wc.addEventListener('click', () => { st.waWent = true; });
 }
 async function finish() {
   clearTimeout(saveTimer);
@@ -329,7 +336,11 @@ async function finish() {
   if (!st.who || (st.who === 'other' && !st.name.trim())) miss.push(t('mName'));
   if (!(st.me && st.me.photo)) miss.push(t('mPhoto'));
   if (!st.passport) miss.push(t('mNumber'));
-  if (miss.length) { $('#missing').innerHTML = `<div class="note warn">${esc(t('missing', { what: miss.join(', ') }))}</div>`; return; }
+  if (miss.length) {
+    $('#missing').innerHTML = `<div class="note warn">${esc(t('missing', { what: miss.join(', ') }))}</div>`;
+    $('#missing').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   st.finished = true;
   if (st.me && st.me.status === 'ready') render(); else await hello();
 }
