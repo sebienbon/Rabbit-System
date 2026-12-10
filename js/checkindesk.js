@@ -3,7 +3,7 @@
 // the phone; this screen shows each phone as it fills (name, passport number, photo) every 2 s.
 // Online only: nothing here is stored on the computer.
 import { api } from './api.js';
-import { tokenFor } from './auth.js';
+import { tokenFor, logout } from './auth.js';
 import { cooling } from './rooms.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,8 +19,19 @@ export async function renderCheckin(root, d) {
   const { ui } = d;
   const ci = ui.ci = ui.ci || { arrivals: null, loading: false, error: '', sid: null, people: [], photos: {}, walkin: '' };
   const token = await tokenFor(d.user.username);
-  const call = (action, body = {}) => api(action, { token, ...body }, 30000);
-  const rerender = () => { if (root.isConnected) renderCheckin(root, d); };
+  // A new login (new session) starts the lists again: an error of the old session never stays on screen.
+  if (ci.token !== token) {
+    Object.assign(ci, { token, arrivals: null, error: '', errCode: '', hk: null, hkError: '', exRecent: null, exOff: false, exFailed: false });
+  }
+  const call = (action, body = {}) => api(action, { token, ...body }, 30000).catch(e => {
+    if (e.code === 'no_session') ci.errCode = 'no_session';
+    throw e;
+  });
+  // The answer may come after the whole app was drawn again (sync, clock): then the tab is drawn in its new place.
+  const rerender = () => {
+    if (root.isConnected) renderCheckin(root, d);
+    else if (d.ui.tab === 'checkin' && d.render) d.render();
+  };
 
   if (ci.sid) return renderSession(root, d, ci, call, rerender);
 
@@ -37,9 +48,9 @@ export async function renderCheckin(root, d) {
       .finally(() => { ci.hkLoading = false; rerender(); });
   }
   // Extensions (owner 01/12, 34.Extend.gs): made here or by the guest from the room QR; the last 24 h are listed.
-  if (!ci.exRecent && !ci.exLoading && !ci.exOff) {
+  if (!ci.exRecent && !ci.exLoading && !ci.exOff && !ci.exFailed) {
     ci.exLoading = true;
-    call('ex_recent').then(r => { ci.exRecent = r; }).catch(e => { if (e.code === 'unknown_action') ci.exOff = true; })
+    call('ex_recent').then(r => { ci.exRecent = r; }).catch(e => { if (e.code === 'unknown_action') ci.exOff = true; else ci.exFailed = true; })
       .finally(() => { ci.exLoading = false; rerender(); });
   }
   // a guest's answer (clean.html) shows by itself: looked for every minute while this list is on screen
@@ -122,8 +133,9 @@ export async function renderCheckin(root, d) {
       <button type="button" class="tool" id="ciReload">Refresh</button></span></div>
     <p class="muted">Pick the booking, then ask the guest to scan the QR code on the desk <b>with the phone camera</b>. Each person of the booking scans with their own phone.</p>
     ${ci.loading ? '<p class="muted">Loading the arrivals from Beds24…</p>' : ''}
-    ${ci.error ? `<p class="cinote">${esc(ci.error)} <button type="button" class="ghost small" id="ciRetry">Try again</button></p>` : ''}
-    ${ci.hkError && ci.hkError !== 'off' ? `<p class="cinote">In / Out: ${esc(ci.hkError)}</p>` : ''}
+    ${ci.errCode === 'no_session' ? `<p class="cinote">The connection to the sheet has ended on this computer. <button type="button" class="primary small" id="ciRelog">Log in again</button></p>`
+      : `${ci.error ? `<p class="cinote">${esc(ci.error)} <button type="button" class="ghost small" id="ciRetry">Try again</button></p>` : ''}
+    ${ci.hkError && ci.hkError !== 'off' ? `<p class="cinote">In / Out: ${esc(ci.hkError)}</p>` : ''}`}
     ${exPanel}
     ${exList}
     ${leaving}
@@ -147,7 +159,7 @@ export async function renderCheckin(root, d) {
       <button type="submit" class="ghost">Start check-in</button></form>
     ${ci.wkKind ? '<p class="muted">Not in Beds24: the check-in, the guest list (own bill) and the housekeeping (In / Out) know this person until the last day. Tap Check out when the person leaves, even earlier.</p>' : ''}
   </section>`;
-  root.querySelector('#ciReload').onclick = () => { ci.arrivals = null; ci.error = ''; ci.hk = null; ci.hkError = ''; ci.exRecent = null; rerender(); };
+  root.querySelector('#ciReload').onclick = () => { ci.arrivals = null; ci.error = ''; ci.errCode = ''; ci.hk = null; ci.hkError = ''; ci.exRecent = null; ci.exFailed = false; rerender(); };
   // Extend (34.Extend.gs)
   const exOpts = async n => {
     const e = ci.ex; e.nights = n; e.options = null; e.choice = ''; e.error = ''; e.busy = true; rerender();
@@ -216,7 +228,16 @@ export async function renderCheckin(root, d) {
     try { ci.hk = await call('hk_mark', { bookId: b.dataset.id, type, undo }); ci.hkError = ''; } catch (e) { ci.hkError = e.message; }
     rerender();
   });
-  const rt = root.querySelector('#ciRetry'); if (rt) rt.onclick = () => { ci.error = ''; rerender(); };
+  const rt = root.querySelector('#ciRetry'); if (rt) rt.onclick = () => { ci.error = ''; ci.hkError = ''; ci.hk = null; rerender(); };
+  // Same as "Log in again to send" (app.js): the person types the password, a new session follows.
+  const rl = root.querySelector('#ciRelog');
+  if (rl) rl.onclick = async () => {
+    const ui = d.ui, who = ui.user || d.user;
+    await logout(who); ui.user = null; ui.pickedUser = who.username; ui.typedUser = false;
+    ui.notice = 'Type your password to connect this computer to the sheet again.';
+    Object.assign(ci, { token: null, errCode: '', error: '' });
+    if (d.render) d.render(); else location.reload();
+  };
   const start = async (body, btn) => {
     if (btn) btn.disabled = true;
     try {
