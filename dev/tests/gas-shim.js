@@ -140,7 +140,7 @@ function makeEnv({ sheets = {}, tz = 'Asia/Singapore' } = {}) {
     ScriptApp: {
       getProjectTriggers: () => triggers.map(t => ({ getHandlerFunction: () => t.fn })),
       newTrigger: fn => { const t = { fn }; const b = { timeBased: () => b, atHour: h => (t.hour = h, b), nearMinute: m => (t.minute = m, b),
-        everyDays: d => (t.every = d, b), inTimezone: z => (t.tz = z, b), create: () => { triggers.push(t); return t; } }; return b; },
+        everyDays: d => (t.every = d, b), everyMinutes: m => (t.minutes = m, b), inTimezone: z => (t.tz = z, b), create: () => { triggers.push(t); return t; } }; return b; },
     },
     // Drive: a folder of files kept in memory (check-in passport photos).
     DriveApp: (() => {
@@ -167,6 +167,7 @@ function makeEnv({ sheets = {}, tz = 'Asia/Singapore' } = {}) {
   vm.runInContext(fs.readFileSync(__dirname + '/../server/34.Extend.gs', 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(__dirname + '/../server/35.Safe.gs', 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(__dirname + '/../server/36.MonthEnd.gs', 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(__dirname + '/../server/37.Messages.gs', 'utf8'), ctx);
   const call = body => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
   return { ctx, book, props, call, mails, mailFail, triggers, drive, cache, fetches };
 }

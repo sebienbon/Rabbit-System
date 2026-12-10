@@ -1,0 +1,107 @@
+// Guest messages of Booking.com / Airbnb / Expedia (owner 10/12): a banner at the TOP of the reception, an alert
+// (sound + notification) when a new one arrives, and the conversations to read. Read only for now: the desk answers
+// in Beds24. The list comes with every pull (kv messages, from 37.Messages.gs, which reads Beds24 every 5 minutes).
+// Hostelworld does not share its messages: they stay in the Hostelworld Inbox.
+import { db } from './db.js';
+import { api } from './api.js';
+import { tokenFor } from './auth.js';
+import { notifyOnce } from './gearcore.js';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CHANNELS = { booking: 'Booking.com', bookingcom: 'Booking.com', airbnb: 'Airbnb', expedia: 'Expedia', vrbo: 'Vrbo' };
+export const channelName = c => CHANNELS[String(c || '').toLowerCase().replace(/[^a-z]/g, '')] || (c ? String(c) : 'Beds24');
+const when = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const dm = ymd => /^\d{4}-\d\d-\d\d/.test(ymd || '') ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : '';
+const who = t => t.guest || `Booking ${t.bookingId}`;
+
+// ---------- the alert: once per new message on this computer ----------
+const ALERTED = 'rabbitMsgAlerted';
+function alerted() { try { return new Set(JSON.parse(localStorage.getItem(ALERTED) || '[]')); } catch { return new Set(); } }
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.22].forEach(at => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + at);
+      g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.18);
+      o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + 0.2);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 1000);
+  } catch { /* no sound on this browser */ }
+}
+function alertNew(st) {
+  const seen = alerted(), fresh = [];
+  for (const t of st.threads || []) for (const id of t.newIds || []) if (!seen.has(id)) { fresh.push(t); seen.add(id); }
+  if (!fresh.length) return false;
+  try { localStorage.setItem(ALERTED, JSON.stringify([...seen].slice(-300))); } catch { /* private mode */ }
+  beep();
+  for (const t of fresh) notifyOnce('msg:' + t.bookingId + ':' + t.last, `New message · ${channelName(t.channel)}`,
+    `${who(t)}: ${((t.messages || []).slice(-1)[0] || {}).text || ''}`.slice(0, 180), './');
+  return true;
+}
+
+/** The banner (top of the reception). Empty when the messages are not switched on. */
+export async function messagesBanner(ui) {
+  const st = await db.get('messages');
+  if (!st || !st.on) return '';
+  const isNewAlert = alertNew(st);
+  if (ui.msgOpen) return messagesPanel(ui, st);
+  const n = st.newCount || 0;
+  if (!n) return `<button type="button" class="msgbanner quiet" data-msg="open"><span class="msgtxt">Guest messages · no new message</span><span class="msggo">Open ›</span></button>`;
+  const from = [...new Set((st.threads || []).filter(t => t.isNew).map(t => channelName(t.channel)))].join(', ');
+  const ask = 'Notification' in window && Notification.permission === 'default'
+    ? '<button type="button" class="ghost small" data-notifyon>Turn on alerts</button>' : '';
+  return `<div class="msgwrap"><button type="button" class="msgbanner${isNewAlert ? ' ring' : ''}" data-msg="open"><span class="msgtxt">✉ ${n} new guest message${n > 1 ? 's' : ''} (${esc(from)})</span><span class="msggo">Read ›</span></button>${ask}</div>`;
+}
+
+function messagesPanel(ui, st) {
+  const threads = st.threads || [];
+  const list = threads.map(t => {
+    const open = ui.msgThread === t.bookingId;
+    const last = (t.messages || []).slice(-1)[0] || {};
+    const head = `<button type="button" class="msghead" data-msg="thread" data-book="${esc(t.bookingId)}" aria-expanded="${open}">
+      ${t.isNew ? '<span class="msgdot" aria-label="new"></span>' : ''}<span class="msgch">${esc(channelName(t.channel))}</span>
+      <b>${esc(who(t))}</b><span class="muted small">${t.arrival ? esc(dm(t.arrival)) + '–' + esc(dm(t.departure)) : ''}</span>
+      <span class="msgwhen">${esc(when(t.last))}</span></button>`;
+    const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree'} · ${esc(when(m.at))}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
+      <p class="muted small">Answer in Beds24 (booking ${esc(t.bookingId)}). ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>`
+      : `<p class="msgpeek">${last.from === 'guest' ? '' : '↩ '}${esc(String(last.text || '').slice(0, 140))}</p>`;
+    return `<li class="msgthread${t.isNew ? ' new' : ''}">${head}${body}</li>`;
+  }).join('');
+  return `<section class="card msgpanel">
+    <div class="mehdr"><h2>Guest messages <span class="muted small">Booking.com · Airbnb · Expedia</span></h2>
+      <button type="button" class="ghost small" data-msg="close">Close</button></div>
+    ${ui.msgError ? `<p class="error" role="alert">${esc(ui.msgError)}</p>` : ''}
+    <p class="muted small">Read in Beds24 every 5 minutes${st.lastPoll ? ` (last: ${esc(when(st.lastPoll))})` : ''}. Hostelworld messages are only in the Hostelworld Inbox.</p>
+    ${threads.length ? `<ul class="msgthreads">${list}</ul>` : '<p class="muted">No message in the last 14 days.</p>'}</section>`;
+}
+
+/** One listener for the banner and the panel (installed once by app.js). */
+export function bindMessages(getUi, render) {
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-msg]');
+    if (!b) return;
+    const ui = getUi();
+    if (!ui.user) return;
+    const a = b.dataset.msg;
+    if (a === 'open') { ui.msgOpen = true; ui.msgError = ''; render(); return; }
+    if (a === 'close') { ui.msgOpen = false; ui.msgThread = null; ui.msgError = ''; render(); return; }
+    if (a !== 'thread') return;
+    const id = b.dataset.book;
+    ui.msgThread = ui.msgThread === id ? null : id;
+    render();
+    const st = await db.get('messages');
+    const t = st && (st.threads || []).find(x => x.bookingId === id);
+    if (!t || !t.isNew || ui.msgThread !== id) return;
+    try {   // opened: not NEW any more, for everybody (name and time kept in the sheet)
+      const r = await api('msg_seen', { token: await tokenFor(ui.user.username), bookingId: id }, 20000);
+      if (r.messages) await db.set('messages', r.messages);
+      ui.msgError = '';
+    } catch (err) {
+      ui.msgError = err.network ? 'No Internet: it stays marked new until the connection is back.' : err.message;
+    }
+    render();
+  });
+}

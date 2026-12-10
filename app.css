@@ -837,6 +837,31 @@ textarea.ganote { font: inherit; }
 .sctip.big { font-size: 1.05rem; border-width: 2px; border-color: #C2520F; background: #FFE8D6; }
 .scbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
+/* ---------- guest messages of Booking / Airbnb / Expedia (owner 10/12): banner at the very top, conversations ---------- */
+.msgwrap { display: flex; gap: 10px; align-items: center; margin: 0 0 14px; }
+.msgwrap .msgbanner { margin: 0; }
+.msgbanner { display: flex; width: 100%; align-items: center; gap: 12px; border: 0; border-radius: var(--radius-lg); padding: 14px 18px; margin: 0 0 14px;
+  font: inherit; font-weight: 800; font-size: 1.05rem; text-align: left; cursor: pointer; color: #fff; background: #1F6FEB; box-shadow: 0 2px 0 rgba(0,0,0,.08); }
+.msgbanner.quiet { background: var(--paper); color: var(--ink-soft); font-weight: 600; font-size: .95rem; padding: 8px 14px; border: 1px solid var(--line); box-shadow: none; }
+.msgbanner.ring { animation: rt-pop .4s ease both, msgring 1.2s ease 3; }
+@keyframes msgring { 0%, 100% { box-shadow: 0 0 0 0 rgba(31,111,235,.6); } 50% { box-shadow: 0 0 0 10px rgba(31,111,235,0); } }
+.msgbanner .msgtxt { flex: 1; }
+.msgbanner .msggo { white-space: nowrap; text-decoration: underline; }
+.msgpanel { border: 3px solid #1F6FEB; }
+.msgthreads { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.msgthread { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); }
+.msgthread.new { border-color: #1F6FEB; }
+.msghead { display: flex; width: 100%; align-items: center; gap: 10px; flex-wrap: wrap; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; padding: 10px 12px; }
+.msgdot { width: 10px; height: 10px; border-radius: 50%; background: #1F6FEB; }
+.msgch { font-size: .8rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--line); }
+.msgwhen { margin-left: auto; color: var(--ink-soft); font-size: .9rem; }
+.msgpeek { margin: 0; padding: 0 12px 10px 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msgchat { list-style: none; margin: 0; padding: 4px 12px 8px; display: grid; gap: 8px; }
+.msgchat li { max-width: 80%; padding: 8px 12px; border-radius: 12px; background: var(--line); }
+.msgchat li.h { justify-self: end; background: var(--ok-bg); }
+.msgchat li p { margin: 2px 0 0; white-space: pre-wrap; line-height: 1.4; }
+.msgmeta { font-size: .8rem; color: var(--ink-soft); }
+.msgthread > .muted.small { padding: 0 12px 10px; margin: 0; }
 /* ---------- month-end tasks (owner 08/12): banner at the top, list to tick ---------- */
 .mebanner { display: flex; width: 100%; align-items: center; gap: 12px; border: 0; border-radius: var(--radius-lg); padding: 14px 18px; margin: 0 0 14px;
   font: inherit; font-weight: 800; font-size: 1.05rem; text-align: left; cursor: pointer; color: #fff; background: var(--orange); box-shadow: 0 2px 0 rgba(0,0,0,.08); }

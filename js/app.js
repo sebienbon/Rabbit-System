@@ -10,6 +10,7 @@ import { gearBusy, gearAlerts } from './gear.js';
 import { checkinBusy } from './checkindesk.js';
 import { safeBusy } from './safe.js';
 import { monthEndBanner, bindMonthEnd } from './monthend.js';
+import { messagesBanner, bindMessages } from './messages.js';
 import { gearView, checkDue, notifyOnce } from './gearcore.js';
 import { helpMenu, tourRunning } from './tour.js';
 import { startDeskTour, deskScreenName } from './tourdesk.js';
@@ -186,6 +187,8 @@ async function renderShift() {
   if (note) html += `<div class="notice" role="status">${esc(note)}</div>`;
   // Month-end tasks (owner 08/12): orange / red banner at the top for every account; a click opens the list here.
   ui.meShiftOpen = !!shift;
+  // Guest messages of Booking.com / Airbnb / Expedia (owner 10/12): at the very top, with an alert when a new one arrives.
+  html += await messagesBanner(ui);
   html += await monthEndBanner(ui);
 
   if (!shift) {
@@ -399,6 +402,7 @@ function gearBanner(g, ga) {
   return `<div class="notice gearnote" role="status">${due ? 'Gear evening check not done yet today. ' : ''}${ga.diffs ? `${ga.diffs} gear difference${ga.diffs > 1 ? 's' : ''} to solve. ` : ''}<button type="button" class="ghost small" data-tab="gear">Open Gear</button>${ask}</div>`;
 }
 bindMonthEnd(() => ui, () => render());
+bindMessages(() => ui, () => render());
 document.addEventListener('click', e => {
   if (e.target.closest('[data-notifyon]')) { try { Notification.requestPermission().then(() => render()); } catch { /* unsupported */ } }
 });

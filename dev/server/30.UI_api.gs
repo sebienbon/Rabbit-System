@@ -518,6 +518,7 @@ var UIAPI = (function () {
       activities: readActivities_(),
       features: FEATURES,
       monthEnd: typeof MONTHEND !== 'undefined' ? MONTHEND.summary() : null, // month-end tasks (36.MonthEnd.gs, owner 08/12)
+      messages: typeof MESSAGES !== 'undefined' && !deskless_(me.role) ? MESSAGES.summary() : null, // guest messages of Booking / Airbnb / Expedia (37.Messages.gs, owner 10/12)
       posUrl: PropertiesService.getScriptProperties().getProperty('UI_POS_URL') || '', // where the bar POS runs (pos_address)
       beds24: beds24
     };
@@ -2972,6 +2973,10 @@ var UIAPI = (function () {
       // Month-end tasks of the reception (36.MonthEnd.gs, owner 08/12): the banner and the list to tick.
       if (!fn && /^me_/.test(String(body.action)) && typeof MONTHEND !== 'undefined') {
         fn = function (b) { return MONTHEND.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); }, lock: withLock_ }); };
+      }
+      // Guest messages of Booking.com / Airbnb / Expedia, read in Beds24 (37.Messages.gs, owner 10/12).
+      if (!fn && /^msg_/.test(String(body.action)) && typeof MESSAGES !== 'undefined') {
+        fn = function (b) { return MESSAGES.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); }, lock: withLock_ }); };
       }
       if (!fn) throw apiError_('unknown_action', 'Unknown action');
       var out = fn(body);

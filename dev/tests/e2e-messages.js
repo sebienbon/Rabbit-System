@@ -1,0 +1,81 @@
+// End-to-end (owner 10/12): guest messages of Booking.com / Airbnb / Expedia at the TOP of the reception — banner with
+// the number of new messages, conversations to read, "seen" when opened, alert again when a new one arrives.
+// Run: node dev/tests/e2e-messages.js
+const { chromium } = (() => { try { return require('playwright-core'); } catch { return require('playwright'); } })();
+const assert = require('assert');
+const fs = require('fs');
+const { start } = require('./dev-server');
+
+const shots = __dirname + '/shots';
+fs.mkdirSync(shots, { recursive: true });
+const step = m => console.log('  ✓ ' + m);
+
+(async () => {
+  const srv = await start();
+  const M = srv.env.ctx.MESSAGES;
+  M._clock(() => new Date());
+  const b24 = { messages: [], bookings: {
+    111: { id: 111, firstName: 'Anna', lastName: 'Berg', channel: 'booking', roomId: 460592, arrival: '2026-12-12', departure: '2026-12-14' },
+    222: { id: 222, firstName: 'Tom', lastName: 'Lee', channel: 'airbnb', roomId: 460595, arrival: '2026-12-11', departure: '2026-12-13' } } };
+  const now = Date.now(), ago = min => new Date(now - min * 60000).toISOString();
+  b24.messages = [
+    { id: 1, bookingId: 111, time: ago(50), source: 'guest', message: 'Hi! Can we arrive at 23:00 with the last boat?', read: false },
+    { id: 2, bookingId: 222, time: ago(300), source: 'guest', message: 'Do you have towels?', read: false },
+    { id: 3, bookingId: 222, time: ago(290), source: 'host', message: 'Yes, towels are free.', read: true }];
+  M._fetch((url, opt) => {
+    const u = new URL(url); let body;
+    if (u.pathname.endsWith('/authentication/setup')) body = { refreshToken: 'RT' };
+    else if (u.pathname.endsWith('/authentication/token')) body = { token: 'AT', expiresIn: 86400 };
+    else if (u.pathname.endsWith('/bookings/messages')) body = { success: true, data: b24.messages, pages: { nextPageExists: false } };
+    else body = { success: true, data: u.searchParams.getAll('id').map(id => b24.bookings[id]).filter(Boolean) };
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify(body) };
+  });
+  srv.env.ctx.MSG_connect('CODE');
+  const base = `http://localhost:${srv.port}/`;
+  const browser = await chromium.launch(fs.existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] } : {});
+  const errors = [];
+  try {
+    const p = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base);
+    await p.fill('#u', 'boss'); await p.fill('#p', 'boss123'); await p.check('#reg'); await p.click('button.primary'); await p.click('button.primary');
+    await p.waitForSelector('#openForm');
+    await p.click('#logout');
+    await p.click('[data-user="ayu"]'); await p.fill('#p', 'ayu123'); await p.click('button.primary');
+    await p.waitForSelector('.msgbanner');
+    assert.match(await p.innerText('.msgbanner'), /1 new guest message \(Booking\.com\)/);
+    const firstBox = await p.$eval('.msgbanner', el => el.getBoundingClientRect().top);
+    const openBox = await p.$eval('#openForm', el => el.getBoundingClientRect().top);
+    assert.ok(firstBox < openBox, 'the banner is above the screen of the shift');
+    assert.ok(await p.evaluate(() => JSON.parse(localStorage.getItem('rabbitMsgAlerted') || '[]').includes('1')), 'alert given once for message 1');
+    await p.screenshot({ path: shots + '/messages-banner.png' });
+    step('new Booking.com message: blue banner at the top, alert given');
+
+    await p.click('.msgbanner');
+    await p.waitForSelector('.msgpanel');
+    const panel = await p.innerText('.msgpanel');
+    assert.match(panel, /Anna Berg/); assert.match(panel, /Tom Lee/); assert.match(panel, /Airbnb/);
+    await p.click('.msgthread.new .msghead');
+    await p.waitForSelector('.msgchat');
+    assert.match(await p.innerText('.msgchat'), /arrive at 23:00/);
+    await p.waitForFunction(() => !document.querySelector('.msgthread.new'));
+    assert.match(await p.innerText('.msgpanel'), /Opened here by Ayu/);
+    await p.screenshot({ path: shots + '/messages-panel.png' });
+    step('the list: both conversations; opened → not new any more, "Opened here by Ayu"');
+
+    await p.click('[data-msg="close"]');
+    await p.waitForSelector('.msgbanner.quiet');
+    step('nothing new: a quiet line at the top');
+
+    b24.messages.push({ id: 4, bookingId: 222, time: new Date().toISOString(), source: 'guest', message: 'Thanks! And the ferry time?', read: false });
+    srv.env.ctx.MSG_poll();
+    await p.click('#refreshBtn');
+    await p.waitForSelector('.msgbanner:not(.quiet)');
+    assert.match(await p.innerText('.msgbanner'), /1 new guest message \(Airbnb\)/);
+    assert.ok(await p.evaluate(() => JSON.parse(localStorage.getItem('rabbitMsgAlerted') || '[]').includes('4')));
+    await p.screenshot({ path: shots + '/messages-new-again.png' });
+    step('a new Airbnb message after the refresh: the banner comes back with an alert');
+    assert.deepStrictEqual(errors, []);
+    console.log('e2e-messages: all good');
+  } finally { await browser.close(); srv.server.close(); }
+})().catch(e => { console.error(e); process.exit(1); });
