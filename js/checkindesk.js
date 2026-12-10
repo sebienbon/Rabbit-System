@@ -4,6 +4,7 @@
 // Online only: nothing here is stored on the computer.
 import { api } from './api.js';
 import { tokenFor } from './auth.js';
+import { cooling } from './rooms.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const day = ymd => { if (!ymd) return ''; const [y, m, d] = ymd.split('-'); return `${d}/${m}`; };
@@ -84,6 +85,9 @@ export async function renderCheckin(root, d) {
       <ul class="cilist">${houseArr.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · arrived today · until ${day(x.departure)}</span></div>
         <span>${untilBtn(x)} ${markBtn(x, 'in')}</span></li>`).join('')}${houseStays.map(houseRow).join('')}</ul>` : '');
   const ex = ci.ex;
+  const coolTag = roomId => { const c = cooling(roomId); return c === 'fan' ? ' <span class="badge noshow">🌀 fan only</span>' : c === 'ac' ? ' <span class="muted">· AC</span>' : ''; };
+  const exSel = ex && ex.options && ex.options.choices.find(c => c.id === ex.choice);
+  const exMove = exSel && exSel.kind === 'other_room';
   const exPanel = ex ? `<div class="ciex"><b>Extend · ${esc(ex.name)}</b> <span class="muted">· ${where(ex)} · leaving ${day(ex.departure)}</span>
       ${ex.done ? `<div class="cidone">✓ ${ex.done.live ? `Booked in Beds24 (booking ${esc(ex.done.bookId)})` : 'TEST MODE: nothing booked in Beds24'} ·
           ${esc(ex.done.room)}${ex.done.unit ? ' · ' + esc(ex.done.unit) : ''} · ${ex.done.nights} night${ex.done.nights > 1 ? 's' : ''} · until ${day(ex.done.departure)} · ${rp(ex.done.total)}
@@ -92,12 +96,13 @@ export async function renderCheckin(root, d) {
       : `<div>Nights: ${[1, 2, 3, 4, 5, 6, 7].map(n => `<button type="button" class="${ex.nights === n ? 'primary' : 'ghost'} small" data-exn="${n}">${n}</button>`).join(' ')}
           <button type="button" class="tool" data-exclose="1">Cancel</button></div>
         ${ex.busy && !ex.options ? '<p class="muted">Looking in Beds24…</p>' : ''}
-        ${ex.options ? (ex.options.choices.length ? `<div>${ex.options.choices[0].kind === 'other_room' ? '<p>The bed is taken for these nights. Free rooms:</p>' : ''}
+        ${ex.options ? (ex.options.choices.length ? `<div>${ex.options.choices[0].kind === 'other_room' ? '<p class="cinote"><b>⚠️ The bed is taken for these nights: the guest must change room.</b> Free rooms:</p>' : ''}
             ${ex.options.choices.map(c => `<label class="exchoice"><input type="radio" name="exch" value="${esc(c.id)}" ${ex.choice === c.id ? 'checked' : ''}>
-              <span><b>${c.kind === 'same' ? 'Same bed / room' + (c.unit ? ' (' + esc(c.unit) + ')' : '') : c.kind === 'same_room_other_bed' ? 'Same room, another bed (Beds24 chooses)' : esc(c.room)}</b>
+              <span><b>${c.kind === 'same' ? 'Same bed / room' + (c.unit ? ' (' + esc(c.unit) + ')' : '') : c.kind === 'same_room_other_bed' ? 'Same room, another bed (Beds24 chooses)' : esc(c.room)}</b>${coolTag(c.roomId)}
               · ${rp(c.total)} <span class="muted">(${rp(c.perNight)} / night, direct price)</span></span></label>`).join('')}
             <div class="muted">${day(ex.options.firstNight)} → ${day(ex.options.departure)} · a new booking in Beds24, Unpaid at the reception on its day</div>
-            <button type="button" class="primary small" data-exgo="1" ${ex.choice && !ex.busy ? '' : 'disabled'}>${ex.busy ? 'Booking…' : 'Book the extension'}</button></div>`
+            ${exMove ? `<p class="cinote"><b>⚠️ Room change: ${esc(ex.options.room)}${cooling(ex.options.roomId) === 'ac' ? ' (AC)' : ''} → ${esc(exSel.room)}${cooling(exSel.roomId) === 'fan' ? ' (FAN ONLY, no AC)' : cooling(exSel.roomId) === 'ac' ? ' (AC)' : ''}.</b> Tell the guest.</p>` : ''}
+            <button type="button" class="primary small" data-exgo="1" ${ex.choice && !ex.busy ? '' : 'disabled'}>${ex.busy ? 'Booking…' : exMove ? 'Book the extension in ' + esc(exSel.room) : 'Book the extension'}</button></div>`
           : `<p>${ex.options.why === 'group' ? 'Several people on a dorm booking: extend in Beds24 (one booking per bed).' : ex.options.why === 'already' ? 'These nights are already booked for this guest in Beds24.' : 'No free bed for these nights: see Beds24.'}</p>`) : ''}`}
       ${ex.error ? `<p class="cinote">${esc(ex.error)}</p>` : ''}</div>` : '';
   const exList = ci.exRecent && ci.exRecent.extensions.length ? `<h3>Extensions · last 24 h ${ci.exRecent.live ? '' : '<span class="badge noshow">Test mode</span>'}</h3>
@@ -147,7 +152,7 @@ export async function renderCheckin(root, d) {
     try {
       const r = await call('ex_options', { bookId: e.bookId, nights: n });
       if (ci.ex !== e || e.nights !== n) return;
-      e.options = r.options; e.choice = r.options.choices.length === 1 ? r.options.choices[0].id : '';
+      e.options = r.options; e.choice = r.options.choices.length === 1 && r.options.choices[0].kind !== 'other_room' ? r.options.choices[0].id : ''; // another room is chosen by hand
     } catch (err) { e.error = err.message; }
     e.busy = false; rerender();
   };
@@ -162,7 +167,7 @@ export async function renderCheckin(root, d) {
   const exGo = root.querySelector('[data-exgo]');
   if (exGo) exGo.onclick = async () => {
     const e = ci.ex, c = e.options.choices.find(x => x.id === e.choice);
-    if (!c || !confirm(`Book ${e.nights} more night${e.nights > 1 ? 's' : ''} for ${e.name}: ${c.kind === 'other_room' ? c.room : e.room}, ${rp(c.total)}?`)) return;
+    if (!c || !confirm(`Book ${e.nights} more night${e.nights > 1 ? 's' : ''} for ${e.name}: ${c.kind === 'other_room' ? `ROOM CHANGE to ${c.room}${cooling(c.roomId) === 'fan' ? ' (fan only, no AC)' : ''}` : e.room}, ${rp(c.total)}?`)) return;
     e.busy = true; e.error = ''; e.rid = e.rid || (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)); rerender();
     try { const r = await call('ex_book', { bookId: e.bookId, nights: e.nights, choice: c.id, rid: e.rid }); e.done = r.booked; e.rid = ''; ci.exRecent = null; ci.hk = null; }
     catch (err) { e.error = err.message; if (!err.network) e.rid = ''; }

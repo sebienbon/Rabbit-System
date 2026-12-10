@@ -13,7 +13,7 @@ const step = m => console.log('  ✓ ' + m);
 const DAY = 86400000;
 const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 const TODAY = ymd(Date.now()), TOMORROW = ymd(Date.now() + DAY), AGO2 = ymd(Date.now() - 2 * DAY);
-const KEY = 'c'.repeat(64);
+const KEY = 'c'.repeat(64), KEY2 = 'd'.repeat(64);
 
 (async () => {
   const srv = await start();
@@ -22,11 +22,12 @@ const KEY = 'c'.repeat(64);
   env.props.EX_LIVE = 'yes';
   const db = {
     '200': { bookId: '200', propId: '160163', roomId: '460592', unitId: '2', firstNight: AGO2, lastNight: TODAY, numAdult: 1, guestFirstName: 'Ana', guestName: 'Lopez', guestEmail: 'ana@x.com', status: '1' },
+    '400': { bookId: '400', propId: '160163', roomId: '460593', unitId: '1', firstNight: AGO2, lastNight: TODAY, numAdult: 1, guestFirstName: 'Lea', guestName: 'Moss', guestEmail: 'l@x.com', status: '1' },
     '300': { bookId: '300', propId: '160163', roomId: '353330', unitId: '1', firstNight: AGO2, lastNight: ymd(Date.now() + 2 * DAY), numAdult: 1, guestFirstName: 'Tom', guestName: 'Berg', guestEmail: 't@x.com', status: '1' },
   };
   const created = [];
   const units = [{ roomId: '460592', room: 'Bola Bola', unitId: '2', unit: '2' }, { roomId: '353330', room: 'Double inside building', unitId: '1', unit: 'Passion' },
-    { roomId: '460595', room: 'Tree House', unitId: '1', unit: '1' }];
+    { roomId: '460595', room: 'Tree House', unitId: '1', unit: '1' }, { roomId: '460593', room: 'Pillow Room', unitId: '1', unit: '1' }];
   env.ctx.B24 = {
     house: () => [
       { bookId: '200', name: 'Ana Lopez', room: 'Bola Bola', roomId: '460592', unitId: '2', kind: 'departure', arrival: AGO2, departure: TOMORROW, guests: 1, phone: '' },
@@ -44,6 +45,10 @@ const KEY = 'c'.repeat(64);
   // Ana's phone was checked in at the desk
   env.book['CI_Guests'].appendRow([new Date(), 'CI1', '200', 'Ana Lopez', 'Ana Lopez', 'Bola Bola', AGO2, TOMORROW,
     crypto.createHash('sha256').update('ci:' + KEY, 'utf8').digest('hex'), 'X1', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P1', '']);
+
+  // Lea's phone (Pillow Room, AC): her room is full after today (owner 10/12: a guest moved to a fan room without seeing it)
+  env.book['CI_Guests'].appendRow([new Date(), 'CI2', '400', 'Lea Moss', 'Lea Moss', 'Pillow Room', AGO2, TOMORROW,
+    crypto.createHash('sha256').update('ci:' + KEY2, 'utf8').digest('hex'), 'X2', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P2', '']);
 
   const base = `http://localhost:${srv.port}/`;
   const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -79,6 +84,32 @@ const KEY = 'c'.repeat(64);
     assert.deepStrictEqual([created[0].roomId, created[0].unitId, created[0].firstNight, created[0].price], ['460592', '2', TOMORROW, '288000']);
     step('Ana extends 2 nights from her phone: same bed, Rp 288.000, booking created');
 
+    // 2b. Lea: her room is full → other rooms; nothing chosen for her, the move and the fan are said plainly
+    const p2 = await phone(KEY2);
+    p2.on('pageerror', e => errors.push('p2: ' + e.message));
+    await p2.goto(base + 'extend.html');
+    await p2.waitForSelector('text=Hello Lea!');
+    await p2.click('[data-n="1"]');
+    await p2.waitForSelector('text=Your bed is not free for these nights.');
+    assert.strictEqual(await p2.$eval('#go', b => b.disabled), true, 'another room must not be chosen for the guest');
+    assert.match(await p2.textContent('#go'), /Choose a room to continue/);
+    assert.match(await p2.textContent('label.choice:has(input[value="room460595"])'), /Fan only, no air con/);
+    assert.match(await p2.textContent('label.choice:has(input[value="room460592"])'), /Air conditioning/);
+    await p2.check('input[value="room460595"]');
+    await p2.waitForSelector('#move');
+    const mv = await p2.textContent('#move');
+    assert.match(mv, /You will change room/); assert.match(mv, /From Pillow Room \(Air conditioning\) to Tree House \(Fan only, no air con\)/);
+    assert.match(mv, /Tree House has a fan only: no air conditioning/);
+    assert.match(await p2.textContent('#go'), /Move to Tree House · 1 night · Rp 117\.000/);
+    await p2.screenshot({ path: shots + '/extend-phone-move.png', fullPage: true });
+    await p2.check('input[value="room460592"]');
+    await p2.waitForFunction(() => !/fan only/i.test(document.querySelector('#move')?.textContent || ''));
+    await p2.check('input[value="room460595"]');
+    await p2.click('#go');
+    await p2.waitForSelector('text=New room: Tree House.');
+    assert.strictEqual(created[1].roomId, '460595');
+    step('Lea (Pillow, full): nothing pre-chosen, "You will change room" + fan warning, button names the room; booked in Tree House');
+
     // 3. desk: Tom (Double) — his room is taken, another room is offered with its price
     const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     desk.on('pageerror', e => errors.push('desk: ' + e.message));
@@ -97,15 +128,18 @@ const KEY = 'c'.repeat(64);
     await desk.click('#ciStays summary').catch(() => {});
     await desk.click('[data-ex="300"]');
     await desk.click('[data-exn="1"]');
-    await desk.waitForSelector('text=The bed is taken for these nights');
+    await desk.waitForSelector('text=the guest must change room');
     const txt = await desk.textContent('.ciex');
-    assert.match(txt, /Tree House/); assert.match(txt, /Double inside building/);
+    assert.match(txt, /Tree House/); assert.match(txt, /fan only/);
+    assert.strictEqual(await desk.$eval('[data-exgo]', b => b.disabled), true, 'another room is chosen by hand at the desk');
     await desk.check('input[name=exch][value="room460595"]');
+    await desk.waitForSelector('text=Room change: Double inside building (AC) → Tree House (FAN ONLY, no AC).');
+    assert.match(await desk.textContent('[data-exgo]'), /Book the extension in Tree House/);
     await desk.screenshot({ path: shots + '/extend-desk-1.png' });
     await desk.click('[data-exgo]');
-    await desk.waitForSelector('text=Booked in Beds24 (booking 9002)');
-    assert.strictEqual(created[1].roomId, '460595');
-    assert.match(created[1].notes, /reception, Ayu/);
+    await desk.waitForSelector('text=Booked in Beds24 (booking 9003)');
+    assert.strictEqual(created[2].roomId, '460595');
+    assert.match(created[2].notes, /reception, Ayu/);
     await desk.screenshot({ path: shots + '/extend-desk-2.png' });
     step('desk: Tom\'s room taken, Tree House chosen with its price, booked by Ayu');
     assert.deepStrictEqual(errors, []);
