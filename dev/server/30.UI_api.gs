@@ -2978,6 +2978,10 @@ var UIAPI = (function () {
       if (!fn && /^msg_/.test(String(body.action)) && typeof MESSAGES !== 'undefined') {
         fn = function (b) { return MESSAGES.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); }, lock: withLock_ }); };
       }
+      // Food orders nobody took yet, from the Staff App (38.Orders.gs, owner 10/12): the red band and the sound at the desk.
+      if (!fn && /^ord_/.test(String(body.action)) && typeof ORDERS !== 'undefined') {
+        fn = function (b) { return ORDERS.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); } }); };
+      }
       if (!fn) throw apiError_('unknown_action', 'Unknown action');
       var out = fn(body);
       out.ok = true;

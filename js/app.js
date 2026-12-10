@@ -11,6 +11,7 @@ import { checkinBusy } from './checkindesk.js';
 import { safeBusy } from './safe.js';
 import { monthEndBanner, bindMonthEnd } from './monthend.js';
 import { messagesBanner, bindMessages } from './messages.js';
+import { startOrders } from './orders.js';
 import { gearView, checkDue, notifyOnce } from './gearcore.js';
 import { helpMenu, tourRunning } from './tour.js';
 import { startDeskTour, deskScreenName } from './tourdesk.js';
@@ -403,6 +404,8 @@ function gearBanner(g, ga) {
 }
 bindMonthEnd(() => ui, () => render());
 bindMessages(() => ui, () => render());
+// Food orders nobody took yet (owner 10/12): the red band at the top and the sound that rings faster (js/orders.js).
+startOrders(() => ui);
 document.addEventListener('click', e => {
   if (e.target.closest('[data-notifyon]')) { try { Notification.requestPermission().then(() => render()); } catch { /* unsupported */ } }
 });
