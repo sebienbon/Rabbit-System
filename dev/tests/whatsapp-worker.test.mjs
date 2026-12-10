@@ -50,3 +50,28 @@ test('full flow: sheet asked with the secret, answer sent from the reception num
   assert.deepStrictEqual([calls[1].body.from, calls[1].body.to, calls[1].body.type], ['+6281234567890', '+33612345678', 'text']);
   assert.match(calls[1].body.text.body, /^Hi Giulia,.*chat\.whatsapp\.com\/x/s);
 });
+
+test('cleaning question (owner 10/12): a tap on Yes / No goes to the sheet, the guest is thanked in his language', async () => {
+  const { cleanTap, cleanText } = await import('../../bridge/whatsapp-worker.js');
+  const tapEvent = payload => ({ id: 'evt_2', type: 'whatsapp.inbound_message.received', apiVersion: 'v2',
+    whatsappInboundMessage: { id: 'w2', from: '+33611111111', to: '+6288103709285', type: 'button', button: { payload, text: 'Oui, merci' }, context: { id: 'wamid.x' } } });
+  assert.deepStrictEqual(cleanTap(tapEvent('HKC.31.2026-12-10.' + 'a'.repeat(24) + '.y')), { payload: 'HKC.31.2026-12-10.' + 'a'.repeat(24) + '.y', from: '+33611111111', to: '+6288103709285' });
+  assert.strictEqual(cleanTap(tapEvent('other_button')), null);
+  assert.strictEqual(cleanTap(inbound('Yes')), null, 'a typed "yes" is for the staff');
+  assert.match(cleanText({ answer: 'yes', lang: 'fr' }), /^Merci !.*10 h.*clé/s);
+  assert.match(cleanText({ answer: 'no', lang: 'xx' }), /won't come in/);
+  assert.match(cleanText({ expired: true, answer: 'yes', lang: 'id' }), /hari lain/);
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    if (/script\.google/.test(url)) return new Response(JSON.stringify({ ok: true, answer: 'yes', lang: 'fr', first: 'Eva' }));
+    return new Response('{}', { status: 200 });
+  };
+  const env = { YCLOUD_API_KEY: 'k', GAS_URL: 'https://script.google.com/macros/s/X/exec', GAS_SECRET: 'gs' };
+  const raw = JSON.stringify(tapEvent('HKC.31.2026-12-10.' + 'a'.repeat(24) + '.y'));
+  const res = await worker.fetch(new Request('https://w', { method: 'POST', body: raw }), env);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual([calls[0].body.action, calls[0].body.secret, calls[0].body.payload.slice(0, 7)], ['hk_wa_answer', 'gs', 'HKC.31.']);
+  assert.deepStrictEqual([calls[1].body.from, calls[1].body.to, calls[1].body.type], ['+6288103709285', '+33611111111', 'text']);
+  assert.match(calls[1].body.text.body, /^Merci/);
+});

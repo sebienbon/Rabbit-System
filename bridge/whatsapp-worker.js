@@ -6,6 +6,9 @@
  * webhook brings every incoming message here. When a message holds a check-in code, this robot:
  *   1. asks the reception sheet (Apps Script, action ci_wa_link) to write the sender's number on that guest;
  *   2. answers the guest on WhatsApp with a welcome and the hostel's group link.
+ * Cleaning of a stay (owner 10/12): every morning the reception script sends the question by the API (a template with
+ * two buttons). When the guest taps Yes / No, this robot passes the button's payload to the script (action
+ * hk_wa_answer, same GAS_SECRET), which writes the answer for the housekeeping, and thanks the guest.
  * Every other message is left alone: the staff answer it on the phone as usual.
  *
  * Settings of the Worker (Cloudflare › the Worker › Settings › Variables and secrets), never in this file:
@@ -24,6 +27,24 @@ const REPLY = {
   es: (n, g) => `¡Hola${n ? ' ' + n : ''}, bienvenido a The Rabbit Tree! 🐰 Tu WhatsApp ya está vinculado a tu check-in.` + (g ? `\n\nÚnete al grupo de huéspedes para eventos, Family Dinner y salidas en barco: ${g}` : ''),
   zh: (n, g) => `你好${n ? ' ' + n : ''}，欢迎来到 The Rabbit Tree！🐰 您的 WhatsApp 已与入住信息关联。` + (g ? `\n\n欢迎加入住客群，获取活动、Family Dinner 和乘船信息：${g}` : ''),
 };
+// Thanks after a tap on the cleaning question (answer: yes | no; expired: a button of another day).
+const CLEAN = {
+  en: { yes: 'Thank you! 🐰 We will clean your room today from 10:00. If you have a room key, please leave it at the reception.', no: "Thank you! 🐰 We won't come in today. Have a lovely day!", expired: 'Thank you! This question was for another day: please tell the reception. 🐰' },
+  id: { yes: 'Terima kasih! 🐰 Kami akan membersihkan kamar Anda hari ini mulai pukul 10:00. Jika Anda membawa kunci kamar, mohon titipkan di resepsionis.', no: 'Terima kasih! 🐰 Kami tidak akan masuk hari ini. Selamat menikmati hari Anda!', expired: 'Terima kasih! Pertanyaan ini untuk hari lain: silakan beri tahu resepsionis. 🐰' },
+  fr: { yes: 'Merci ! 🐰 Nous ferons le ménage de votre chambre aujourd’hui à partir de 10 h. Si vous avez une clé de chambre, merci de la laisser à la réception.', no: 'Merci ! 🐰 Nous n’entrerons pas aujourd’hui. Belle journée !', expired: 'Merci ! Cette question était pour un autre jour : dites-le à la réception. 🐰' },
+  es: { yes: '¡Gracias! 🐰 Limpiaremos tu habitación hoy a partir de las 10:00. Si tienes una llave de la habitación, déjala en recepción, por favor.', no: '¡Gracias! 🐰 Hoy no entraremos. ¡Que tengas un buen día!', expired: '¡Gracias! Esta pregunta era para otro día: díselo a recepción. 🐰' },
+  zh: { yes: '谢谢！🐰 我们今天 10:00 以后为您打扫房间。如果您有房间钥匙，请交到前台。', no: '谢谢！🐰 我们今天不会进入您的房间。祝您愉快！', expired: '谢谢！这个问题是另一天的，请告诉前台。🐰' },
+};
+export function cleanTap(event) {
+  if (!event || event.type !== 'whatsapp.inbound_message.received') return null;
+  const m = event.whatsappInboundMessage || {};
+  const payload = m.type === 'button' && m.button ? String(m.button.payload || '') : '';
+  return /^HKC\./.test(payload) && m.from && m.to ? { payload, from: m.from, to: m.to } : null;
+}
+export function cleanText(r) {
+  const t = CLEAN[r && r.lang] || CLEAN.en;
+  return !r ? '' : r.expired ? t.expired : r.answer === 'yes' ? t.yes : t.no;
+}
 const NOT_FOUND = "Hi! We couldn't find this check-in code. Please show this message at the reception, we'll help you. 🐰";
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -58,6 +79,26 @@ export function replyText(link) {
   return (REPLY[link.lang] || REPLY.en)(first, link.group || '');
 }
 
+async function say(env, from, to, body) {
+  const s = await fetch('https://api.ycloud.com/v2/whatsapp/messages/sendDirectly', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': env.YCLOUD_API_KEY },
+    body: JSON.stringify({ from, to, type: 'text', text: { body, preview_url: true } }),
+  });
+  if (!s.ok) console.log('reply not sent', s.status, await s.text());
+}
+/** Yes / No tapped under the cleaning question: the sheet writes it, the guest is thanked. */
+async function cleaning(tap, env) {
+  const res = await fetch(env.GAS_URL, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+    body: JSON.stringify({ action: 'hk_wa_answer', secret: env.GAS_SECRET, payload: tap.payload, from: tap.from }),
+  });
+  const r = await res.json().catch(() => null);
+  if (!r || r.ok === false) { console.log('sheet refused', JSON.stringify(r)); return new Response('sheet error', { status: 502 }); } // YCloud tries again
+  const text = cleanText(r);
+  if (text) await say(env, tap.to, tap.from, text);
+  return new Response('ok');
+}
+
 async function handle(request, env) {
   if (request.method !== 'POST') return new Response('Rabbit Tree WhatsApp robot', { status: 200 });
   const raw = await request.text();
@@ -66,6 +107,8 @@ async function handle(request, env) {
     return new Response('bad signature', { status: 401 });
   }
   let event; try { event = JSON.parse(raw); } catch { return new Response('ok'); }
+  const tap = cleanTap(event);
+  if (tap) return cleaning(tap, env);
   const msg = codeMessage(event);
   if (!msg) return new Response('ok'); // a normal message: for the staff, on the phone
   const res = await fetch(env.GAS_URL, {
@@ -76,13 +119,7 @@ async function handle(request, env) {
   if (!link || link.ok === false) { console.log('sheet refused', JSON.stringify(link)); return new Response('sheet error', { status: 502 }); } // YCloud tries again
   if (link.already) return new Response('ok'); // a second delivery of the same message: answered already
   const text = replyText(link);
-  if (text) {
-    const s = await fetch('https://api.ycloud.com/v2/whatsapp/messages/sendDirectly', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': env.YCLOUD_API_KEY },
-      body: JSON.stringify({ from: msg.to, to: msg.from, type: 'text', text: { body: text, preview_url: true } }),
-    });
-    if (!s.ok) console.log('reply not sent', s.status, await s.text());
-  }
+  if (text) await say(env, msg.to, msg.from, text);
   return new Response('ok');
 }
 

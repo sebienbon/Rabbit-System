@@ -18,6 +18,13 @@
  *   {action:"hk_clean", token, bookId, answer}     → the receptionist notes the answer himself: yes | no | none (undo)
  *   {action:"hk_answer", b, d, t, answer}          → the guest's own tap (no login: t proves the link; today only)
  * The answer goes to the Staff App in stays[].cleaning: yes | no | asked.
+ * Automatic question (owner 10/12): every morning around 9:30 (trigger HK_waMorning, HK_waSetup installs it) the stays
+ * the Staff App says are due get the question by the WhatsApp API (YCloud, from the reception's number): a template
+ * approved by Meta (a guest has not written for days, so free text is refused; each message is paid, accepted by the
+ * owner), in the guest's language, with two buttons Yes / No. The robot (bridge/whatsapp-worker.js) brings the tap:
+ *   {action:"hk_wa_answer", secret, payload, from}  → clean_yes / clean_no written as "guest"; secret = CI_WA_SECRET
+ * Sent = line "ask" by "WhatsApp (auto)"; refused by the API = line "wa_fail" (the desk sends it by hand, as before).
+ * Script Properties: WA_YCLOUD_KEY (YCloud API key), CI_WA_NUMBER (the reception's number), WA_CLEAN_LIVE = yes to send.
  *
  * A departure nobody tapped is given as "checked_out_auto" from 14:00 (check-out hour; nothing is written).
  * A guest checked in on the phone (32.Checkin.gs) counts as In. A booking that only extends a stay in the same
@@ -33,6 +40,8 @@ var HK = (function () {
   var MOVES_HEAD = ['At', 'Type', 'Booking id', 'Guest', 'Room', 'Unit', 'By', 'Day'];
   var UNITS_HEAD = ['Room id', 'Unit id', 'Beds24 room', 'Beds24 unit', 'Staff App room', 'Note'];
   var CHECKOUT_HOUR = 14;
+  var WA_TEMPLATE = 'rt_stay_cleaning', WA_LANG = { en: 'en', id: 'id', fr: 'fr', es: 'es', zh: 'zh_CN' };
+  var WA_AUTO = 'WhatsApp (auto)';
   var CACHE_S = 120;
 
   function err_(code, message) { var e = new Error(message || code); e.apiCode = code; return e; }
@@ -153,13 +162,13 @@ var HK = (function () {
   /** The WhatsApp numbers known for a booking: the people checked in on their phone first, then Beds24's. */
   function phones_(b, guests) {
     var out = [], seen = {};
-    function add(label, raw) {
+    function add(label, raw, lang) {
       var d = typeof CHECKIN !== 'undefined' && CHECKIN.phone ? CHECKIN.phone(raw) : String(raw || '').replace(/[^0-9]/g, '');
-      if (d && !seen[d]) { seen[d] = true; out.push({ label: label, number: d }); }
+      if (d && !seen[d]) { seen[d] = true; out.push({ label: label, number: d, lang: WA_LANG[String(lang || '')] ? String(lang) : 'en' }); }
     }
     var mine = guests.filter(function (r) { return String(r[2]) === b.bookId && String(r[12]) === 'checked in'; });
     mine.sort(function (x, y) { return (String(y[4]) === String(y[3])) - (String(x[4]) === String(x[3])); }); // the booking's own name first
-    mine.forEach(function (r) { add(String(r[4]), '+' + String(r[17] || '').replace(/[^0-9]/g, '')); });
+    mine.forEach(function (r) { add(String(r[4]), '+' + String(r[17] || '').replace(/[^0-9]/g, ''), r[15]); });
     add(b.name + ' (Beds24)', b.phone);
     return out;
   }
@@ -176,6 +185,7 @@ var HK = (function () {
       else if (type === 'ask') m[id + '|ask'] = { at: r[0] instanceof Date ? r[0] : new Date(r[0]), by: String(r[6]) };
       else if (type === 'clean_yes' || type === 'clean_no') m[id + '|clean'] = { answer: type === 'clean_yes' ? 'yes' : 'no', at: r[0] instanceof Date ? r[0] : new Date(r[0]), by: String(r[6]) };
       else if (type === 'clean_undo') delete m[id + '|clean'];
+      else if (type === 'wa_fail') m[id + '|wafail'] = { at: r[0] instanceof Date ? r[0] : new Date(r[0]), by: String(r[6]) };
     });
     // Checked in on the phone (32.Checkin.gs) = In.
     values_(GUESTS, 18).forEach(function (r) {
@@ -204,7 +214,8 @@ var HK = (function () {
     var stays = list.filter(function (b) { return b.kind === 'stay'; }).map(function (b) {
       var p = place_(b, map), a = marks[b.bookId + '|ask'], c = marks[b.bookId + '|clean'];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure,
-        due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, answer: c ? c.answer : null,
+        due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, askedBy: a ? a.by : '', answer: c ? c.answer : null,
+        waFail: marks[b.bookId + '|wafail'] && !a ? marks[b.bookId + '|wafail'].by : '',
         answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '' };
     }).sort(function (a, b) { return (b.due === true) - (a.due === true) || byName(a, b); });
     return { today: today, checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due,
@@ -283,6 +294,115 @@ var HK = (function () {
     return { first: String(b.name).split(' ')[0], room: /[a-z]/i.test(String(p.unit)) ? String(p.unit) : p.room, answer: c ? c.answer : null };
   }
 
+  // ---------- cleaning of a stay: the question by the WhatsApp API (owner 10/12) ----------
+  function waFrom_() { return String(props_().getProperty('CI_WA_NUMBER') || '').replace(/[^0-9]/g, ''); }
+  function yc_(method, path, body) {
+    var key = props_().getProperty('WA_YCLOUD_KEY');
+    if (!key) throw err_('not_set_up', 'Script property WA_YCLOUD_KEY is missing');
+    var opt = { method: method, contentType: 'application/json', headers: { 'X-API-Key': key }, muteHttpExceptions: true };
+    if (body) opt.payload = JSON.stringify(body);
+    var res = UrlFetchApp.fetch('https://api.ycloud.com/v2' + path, opt), json = null;
+    try { json = JSON.parse(res.getContentText() || 'null'); } catch (e) { json = null; }
+    return { code: res.getResponseCode(), json: json || {} };
+  }
+  /** One question to one number; the guest's language, else English (a template not approved in a language). */
+  function waSend_(to, lang, first, room, bookId, day) {
+    var pay = 'HKC.' + bookId + '.' + day + '.' + signed_(bookId, day);
+    function send(code) {
+      return yc_('post', '/whatsapp/messages/sendDirectly', { from: '+' + waFrom_(), to: '+' + to, type: 'template',
+        template: { name: WA_TEMPLATE, language: { code: code, policy: 'deterministic' }, components: [
+          { type: 'body', parameters: [{ type: 'text', text: text_(first, 40) || 'guest' }, { type: 'text', text: text_(room, 40) || 'room' }] },
+          { type: 'button', sub_type: 'quick_reply', index: 0, parameters: [{ type: 'payload', payload: pay + '.y' }] },
+          { type: 'button', sub_type: 'quick_reply', index: 1, parameters: [{ type: 'payload', payload: pay + '.n' }] }] } });
+    }
+    var code = WA_LANG[lang] || 'en', r = send(code);
+    if ((r.code === 404 || r.code === 422) && code !== 'en') r = send('en');
+    var ok = r.code >= 200 && r.code < 300 && r.json.status !== 'failed';
+    var why = ok ? '' : String((r.json.error && (r.json.error.message || r.json.error.code)) || r.json.errorMessage || ('HTTP ' + r.code));
+    return { ok: ok, error: why };
+  }
+  /** Trigger, every morning ~9:30: the stays due today that were not asked nor answered get the question. */
+  function waMorning() {
+    var p = props_();
+    if (!p.getProperty('WA_YCLOUD_KEY') || !waFrom_()) return 'Not set up: WA_YCLOUD_KEY and CI_WA_NUMBER are needed';
+    var live = p.getProperty('WA_CLEAN_LIVE') === 'yes';
+    var today = ymd_(new Date()), due = due_(today);
+    if (!due) return 'The Staff App has not sent the rooms due today: nothing sent (the desk asks by hand)';
+    var marks = marks_(today), guests = values_(GUESTS, 18), map = unitMap_(), report = [];
+    house_(today, true).filter(function (b) { return b.kind === 'stay' && due.indexOf(b.bookId) >= 0; }).forEach(function (b) {
+      if (marks[b.bookId + '|ask'] || marks[b.bookId + '|clean'] || marks[b.bookId + '|wafail']) return report.push(b.bookId + ': already asked or answered');
+      var ph = phones_(b, guests)[0];
+      if (!ph) return report.push(b.bookId + ': no WhatsApp number (the desk asks)');
+      var pl = place_(b, map), room = /[a-z]/i.test(String(pl.unit)) ? String(pl.unit) : pl.room;
+      if (!live) return report.push(b.bookId + ': TEST MODE, would send to +' + ph.number + ' (' + ph.lang + ')');
+      var r = waSend_(ph.number, ph.lang, String(ph.label || b.name).split(' ')[0], room, b.bookId, today);
+      note_(r.ok ? 'ask' : 'wa_fail', b, r.ok ? WA_AUTO : ('WhatsApp failed: ' + r.error).slice(0, 120), today);
+      report.push(b.bookId + ': ' + (r.ok ? 'sent' : 'FAILED ' + r.error));
+    });
+    return report.join('\n') || 'No room due today';
+  }
+  /** The guest tapped Yes / No under the question (the robot passes the button's payload). */
+  function waAnswer(body) {
+    var secret = props_().getProperty('CI_WA_SECRET');
+    if (!secret || !sameKey_(body.secret, secret)) { Utilities.sleep(500); throw err_('forbidden', 'Not allowed'); }
+    var m = /^HKC\.([A-Za-z0-9]{1,20})\.(\d{4}-\d\d-\d\d)\.([a-f0-9]{24})\.([yn])$/.exec(String(body.payload || ''));
+    if (!m || !sameKey_(m[3], signed_(m[1], m[2]))) throw err_('bad_link', 'Unknown button');
+    var answer = m[4] === 'y' ? 'yes' : 'no', today = ymd_(new Date());
+    if (m[1] === 'TEST') return { test: true, answer: answer, lang: 'en', first: '' }; // HK_waTest
+    var lang = 'en', first = '';
+    values_(GUESTS, 18).forEach(function (r) { if (String(r[2]) === m[1] && String(r[12]) === 'checked in' && !first) { first = String(r[4]).split(' ')[0]; lang = WA_LANG[String(r[15])] ? String(r[15]) : 'en'; } });
+    if (m[2] !== today) return { expired: true, answer: answer, lang: lang, first: first };
+    var b = stay_(m[1], today);
+    if (!b) return { expired: true, answer: answer, lang: lang, first: first };
+    var c = marks_(today)[m[1] + '|clean'];
+    if (!c || c.answer !== answer) note_('clean_' + answer, b, 'guest', today); // a webhook sent twice writes once
+    return { answer: answer, lang: lang, first: first || String(b.name).split(' ')[0] };
+  }
+  /** Editor: makes the template in the 5 languages (Meta approves it, up to 24 h) and tells each one's status. */
+  function waTemplates() {
+    var from = waFrom_(), nums = yc_('get', '/whatsapp/phoneNumbers?limit=100').json.items || [];
+    var mine = nums.filter(function (n) { return String(n.phoneNumber || '').replace(/[^0-9]/g, '') === from; })[0];
+    if (!mine) throw err_('not_found', 'The number of CI_WA_NUMBER is not in YCloud');
+    var have = {}, out = [];
+    (yc_('get', '/whatsapp/templates?filter.wabaId=' + encodeURIComponent(mine.wabaId) + '&filter.name=' + WA_TEMPLATE + '&limit=100').json.items || [])
+      .forEach(function (t) { have[t.language] = t.status + (t.reason ? ' (' + t.reason + ')' : ''); });
+    Object.keys(WA_TEXT).forEach(function (l) {
+      var code = WA_LANG[l], t = WA_TEXT[l];
+      if (have[code]) return out.push(code + ': ' + have[code]);
+      var r = yc_('post', '/whatsapp/templates', { wabaId: mine.wabaId, name: WA_TEMPLATE, language: code, category: 'UTILITY', components: [
+        { type: 'BODY', text: t.body, example: { body_text: [[t.exName, t.exRoom]] } },
+        { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: t.yes }, { type: 'QUICK_REPLY', text: t.no }] }] });
+      out.push(code + ': ' + (r.code < 300 ? 'sent to Meta, ' + (r.json.status || 'PENDING') : 'REFUSED ' + JSON.stringify(r.json.error || r.json).slice(0, 300)));
+    });
+    return out.join('\n');
+  }
+  /** Editor: the question sent to one number (yours), for a fake booking: nothing is written when you tap. */
+  function waTest(number, lang) {
+    var to = String(number || '').replace(/[^0-9]/g, '');
+    if (to.length < 8) throw err_('bad_payload', 'HK_waTest("+33612345678")');
+    var r = waSend_(to, lang || 'en', 'Seb', 'Test room', 'TEST', ymd_(new Date()));
+    return r.ok ? 'Sent: tap Yes or No on the phone, the robot should answer' : 'FAILED: ' + r.error;
+  }
+  function waSetup() {
+    var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'HK_waMorning'; });
+    if (!has) ScriptApp.newTrigger('HK_waMorning').timeBased().atHour(9).nearMinute(30).everyDays(1).inTimezone(tz_()).create();
+    return (has ? 'The 9:30 trigger was already there. ' : 'Trigger HK_waMorning installed (every day around 9:30). ') +
+      (props_().getProperty('WA_CLEAN_LIVE') === 'yes' ? 'LIVE: messages are sent.' : 'TEST MODE until the script property WA_CLEAN_LIVE = yes.');
+  }
+  // The template, as sent to Meta (a variable may not start or end the text). {{1}} first name, {{2}} room.
+  var WA_TEXT = {
+    en: { body: 'Hello {{1}}! 🐰 Today is the cleaning day of your room ({{2}}) at The Rabbit Tree. Would you like us to clean it? We come from 10:00. If you have a room key, please leave it at the reception. With no answer, we will knock before coming in, after 14:00.',
+      yes: 'Yes, please', no: 'No, thanks', exName: 'Anna', exRoom: 'Pillow Room' },
+    id: { body: 'Halo {{1}}! 🐰 Hari ini jadwal bersih-bersih kamar Anda ({{2}}) di The Rabbit Tree. Apakah kamar Anda mau dibersihkan? Kami datang mulai pukul 10:00. Jika Anda membawa kunci kamar, mohon titipkan di resepsionis. Jika tidak ada jawaban, kami akan mengetuk pintu dulu setelah pukul 14:00.',
+      yes: 'Ya, silakan', no: 'Tidak, terima kasih', exName: 'Anna', exRoom: 'Pillow Room' },
+    fr: { body: "Bonjour {{1}} ! 🐰 Aujourd'hui, c'est le jour du ménage de votre chambre ({{2}}) au Rabbit Tree. Voulez-vous que nous la nettoyions ? Nous passons à partir de 10 h. Si vous avez une clé de chambre, merci de la laisser à la réception. Sans réponse, nous frapperons avant d'entrer, après 14 h.",
+      yes: 'Oui, merci', no: 'Non, merci', exName: 'Anna', exRoom: 'Pillow Room' },
+    es: { body: '¡Hola {{1}}! 🐰 Hoy toca la limpieza de tu habitación ({{2}}) en The Rabbit Tree. ¿Quieres que la limpiemos? Pasamos a partir de las 10:00. Si tienes una llave de la habitación, déjala en recepción, por favor. Si no hay respuesta, llamaremos a la puerta antes de entrar, después de las 14:00.',
+      yes: 'Sí, por favor', no: 'No, gracias', exName: 'Anna', exRoom: 'Pillow Room' },
+    zh: { body: '您好，{{1}}！🐰 今天是您在 The Rabbit Tree 的房间（{{2}}）打扫日。需要我们为您打扫吗？我们 10:00 以后过来。如果您有房间钥匙，请交到前台。如未收到回复，我们会在 14:00 以后先敲门再进入。',
+      yes: '好的，请打扫', no: '不用，谢谢', exName: 'Anna', exRoom: 'Pillow Room' },
+  };
+
   // ---------- Staff App ----------
   function feed_(dayStr) {
     var now = new Date(), today = ymd_(now), list = house_(dayStr, false), marks = marks_(dayStr), map = unitMap_();
@@ -349,6 +469,7 @@ var HK = (function () {
     if (a === 'hk_asked') return asked(body, ui);
     if (a === 'hk_clean') return clean(body, ui);
     if (a === 'hk_answer') return answer(body);
+    if (a === 'hk_wa_answer') return waAnswer(body);
     throw err_('unknown_action', 'Unknown action');
   }
   /** From the editor: what the Staff App would get for today, without the guests' names (rooms and statuses only). */
@@ -362,10 +483,19 @@ var HK = (function () {
   }
   /** Something changed outside an In / Out (a volunteer's last day): the Staff App is told at once. */
   function changed() { push_(ymd_(new Date())); }
-  return { handle: handle, setup: setup, check: check, changed: changed };
+  return { handle: handle, setup: setup, check: check, changed: changed, waMorning: waMorning, waTemplates: waTemplates, waTest: waTest, waSetup: waSetup };
 })();
 
 /** Run once from the editor: tabs CI_Moves and Units, and the key the Staff App reads with (HK_FEED_KEY). */
 function HK_setup() { var r = HK.setup(); Logger.log(r); return r; }
 /** Run from the editor to see today's rooms as the Staff App gets them (no names). */
 function HK_check() { var r = HK.check(); Logger.log(r); return r; }
+
+/** Run once from the editor: the trigger that asks the guests by WhatsApp every morning around 9:30 (owner 10/12). */
+function HK_waSetup() { var r = HK.waSetup(); Logger.log(r); return r; }
+/** Trigger (and editor, to see what it would do): the cleaning question to the stays due today. */
+function HK_waMorning() { var r = HK.waMorning(); Logger.log(r); return r; }
+/** Editor: makes the WhatsApp template (5 languages) and shows whether Meta approved it. Run again to see the status. */
+function HK_waTemplates() { var r = HK.waTemplates(); Logger.log(r); return r; }
+/** Editor: HK_waTest('+33…') sends the question to your own phone for a fake booking (nothing written). */
+function HK_waTest(number, lang) { var r = HK.waTest(number, lang); Logger.log(r); return r; }

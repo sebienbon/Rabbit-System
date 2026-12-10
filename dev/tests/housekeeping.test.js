@@ -156,7 +156,7 @@ test('stays at the desk: due ones first (said by the Staff App), WhatsApp number
   d = env.call({ action: 'hk_day', token });
   assert.deepStrictEqual(d.stays.map(s => [s.name, s.due]), [['Dan Couple', true], ['Cleo Stay', false]]);
   assert.deepStrictEqual(d.stays[0].phones.map(p => p.number), ['33622222222', '33611111111'], 'the booking\'s own name first');
-  assert.deepStrictEqual(d.stays[1].phones, [{ label: 'Cleo Stay (Beds24)', number: '628123456789' }], 'a local number gets the country code');
+  assert.deepStrictEqual(d.stays[1].phones, [{ label: 'Cleo Stay (Beds24)', number: '628123456789', lang: 'en' }], 'a local number gets the country code');
   const f = env.call({ action: 'hk_moves', key, date: TODAY });
   assert.doesNotMatch(JSON.stringify(f), /3361|6281|phone/, 'no phone number ever goes to the Staff App');
 });
@@ -282,4 +282,54 @@ test('a guest with no booking in a real room (other) and a place typed', () => {
   assert.deepStrictEqual([o.session.room, o.session.kind], ['Bola Bola', 'other']);
   const plain = env.call({ action: 'ci_open', token, name: 'Walk In', replace: true });
   assert.ok(!/^H/.test(plain.session.bookId) && plain.session.kind === '', 'without a kind: as before');
+});
+
+test('cleaning question by the WhatsApp API every morning (owner 10/12): test mode, sent, refused, the guest taps', () => {
+  const env = env0(STAYS), token = login(env, 'ayu'), key = env.props.HK_FEED_KEY;
+  const row = new Array(18).fill('');
+  row[2] = '31'; row[3] = 'Dan Couple'; row[4] = 'Eva Partner'; row[12] = 'checked in'; row[13] = 'Ayu'; row[14] = new Date(Date.now() - 3 * 86400000); row[15] = 'fr'; row[17] = '+33611111111';
+  env.book['CI_Guests'].appendRow(row);
+  Object.assign(env.props, { WA_YCLOUD_KEY: 'k', CI_WA_NUMBER: '+62 881-0370-92855', CI_WA_SECRET: 'gs' });
+  const sent = [];
+  env.ctx.UrlFetchApp = { fetch: (url, opt) => {
+    const b = JSON.parse(opt.payload); sent.push({ url, b, key: opt.headers['X-API-Key'] });
+    const refuse = b.to !== '+33611111111';
+    return { getResponseCode: () => (refuse ? 422 : 200), getContentText: () => JSON.stringify(refuse ? { error: { message: 'Recipient not on WhatsApp' } } : { id: 'm1', status: 'accepted' }) };
+  } };
+  assert.match(env.ctx.HK_waMorning(), /Staff App has not sent/, 'no due list: nothing sent');
+  env.call({ action: 'hk_moves', key, date: TODAY, due: ['30', '31'] });
+  assert.match(env.ctx.HK_waMorning(), /TEST MODE, would send to \+33611111111 \(fr\)/);
+  assert.strictEqual(sent.length, 0); assert.strictEqual(env.book['CI_Moves'].data.length, 1);
+  env.props.WA_CLEAN_LIVE = 'yes';
+  const rep = env.ctx.HK_waMorning();
+  assert.match(rep, /31: sent/); assert.match(rep, /30: FAILED Recipient not on WhatsApp/);
+  const q = sent.find(x => x.b.to === '+33611111111');
+  assert.strictEqual(q.url, 'https://api.ycloud.com/v2/whatsapp/messages/sendDirectly'); assert.strictEqual(q.key, 'k');
+  assert.deepStrictEqual([q.b.from, q.b.type, q.b.template.name, q.b.template.language.code], ['+6288103709285' + '5', 'template', 'rt_stay_cleaning', 'fr']);
+  assert.deepStrictEqual(q.b.template.components[0].parameters.map(p => p.text), ['Eva', 'Passion']);
+  const yes = q.b.template.components[1].parameters[0].payload, no = q.b.template.components[2].parameters[0].payload;
+  assert.match(yes, new RegExp('^HKC\\.31\\.' + TODAY + '\\.[a-f0-9]{24}\\.y$')); assert.ok(no.endsWith('.n'));
+  let d = env.call({ action: 'hk_day', token });
+  const st = id => d.stays.find(s => s.bookId === id);
+  assert.deepStrictEqual([!!st('31').askedAt, st('31').askedBy, st('31').waFail], [true, 'WhatsApp (auto)', '']);
+  assert.match(st('30').waFail, /WhatsApp failed: Recipient not on WhatsApp/); assert.strictEqual(st('30').askedAt, null);
+  assert.strictEqual(env.call({ action: 'hk_moves', key, date: TODAY }).stays.find(s => s.bookId === '31').cleaning, 'asked');
+  const n = sent.length;
+  assert.match(env.ctx.HK_waMorning(), /31: already asked/); assert.strictEqual(sent.length, n, 'never asked twice the same day');
+  // the guest taps under the message: the robot passes the payload
+  assert.strictEqual(env.call({ action: 'hk_wa_answer', secret: 'nope', payload: yes }).error, 'forbidden');
+  assert.strictEqual(env.call({ action: 'hk_wa_answer', secret: 'gs', payload: yes.replace(/\.[a-f0-9]{24}\./, '.' + 'f'.repeat(24) + '.') }).error, 'bad_link');
+  let a = env.call({ action: 'hk_wa_answer', secret: 'gs', payload: yes });
+  assert.deepStrictEqual([a.ok, a.answer, a.lang, a.first, !!a.expired], [true, 'yes', 'fr', 'Eva', false]);
+  const lines = env.book['CI_Moves'].data.length;
+  env.call({ action: 'hk_wa_answer', secret: 'gs', payload: yes });
+  assert.strictEqual(env.book['CI_Moves'].data.length, lines, 'the same tap delivered twice writes once');
+  assert.strictEqual(env.call({ action: 'hk_moves', key, date: TODAY }).stays.find(s => s.bookId === '31').cleaning, 'yes');
+  d = env.call({ action: 'hk_day', token });
+  assert.deepStrictEqual([st('31').answer, st('31').answerBy], ['yes', 'guest']);
+  a = env.call({ action: 'hk_wa_answer', secret: 'gs', payload: no });
+  assert.strictEqual(env.call({ action: 'hk_moves', key, date: TODAY }).stays.find(s => s.bookId === '31').cleaning, 'no', 'he may change his mind');
+  // the trigger around 9:30
+  env.ctx.HK_waSetup(); env.ctx.HK_waSetup();
+  assert.deepStrictEqual(env.triggers.filter(t => t.fn === 'HK_waMorning').map(t => [t.hour, t.minute, t.every]), [[9, 30, 1]]);
 });

@@ -59,11 +59,13 @@ export async function renderCheckin(root, d) {
     : `<button type="button" class="${type === 'out' ? 'primary' : 'ghost'} small" data-hk="${type}" data-id="${esc(x.bookId)}">${type === 'in' ? 'In' : 'Out'}</button>`;
   // Guests who stay: the cleaning of every 3 days is offered first (owner 24/11). The message leaves from the hostel's
   // own WhatsApp (wa.me link); the guest answers on his page (clean.html) or in WhatsApp, then the desk notes it.
+  // Since 10/12 the question leaves by itself around 9:30 (WhatsApp API, 33.Housekeeping.gs): the button stays for the rest.
   const stays = hk.stays || [];
   const waText = (x, link) => `Hello ${x.name.split(' ')[0]}! 🐇 This is The Rabbit Tree. Today we can clean your room (${/[a-z]/i.test(String(x.unit)) ? x.unit : x.room}). Would you like that? Please tap to answer: ${link}`;
   const stayState = x => x.answer === 'yes' ? `<span class="cidone">✓ Yes, clean${x.answerBy === 'guest' ? ' · the guest answered' : x.answerBy ? ' · ' + esc(x.answerBy) : ''}</span>`
     : x.answer === 'no' ? `<span class="badge noshow">No cleaning${x.answerBy === 'guest' ? ' · the guest answered' : ''}</span>`
-    : x.askedAt ? `<span class="muted">Asked ${hm(x.askedAt)} · no answer yet</span>` : '';
+    : x.askedAt ? `<span class="muted">Asked ${hm(x.askedAt)}${x.askedBy ? ' · ' + esc(x.askedBy) : ''} · no answer yet</span>`
+    : x.waFail ? `<span class="badge noshow" title="${esc(x.waFail)}">Automatic WhatsApp failed: send it by hand</span>` : '';
   const houseRow = x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}</span></div>
     <span>${untilBtn(x)} <button type="button" class="ghost small" data-hk="out" data-id="${esc(x.bookId)}" data-early="1">Check out</button></span></li>`;
   const stayRow = x => x.house ? houseRow(x) : `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${where(x)} · until ${day(x.departure)}</span>
