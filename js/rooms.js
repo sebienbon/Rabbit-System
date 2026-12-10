@@ -1,8 +1,9 @@
 // Cooling of each Beds24 room type (roomId), read on the hostel's room pages (owner 10/12): a guest who changes
-// room on an extension must see that the new room has only a fan. Bird Nest (460596): not written on the site → unknown.
+// room on an extension must see that the new room has only a fan. Bird Nest (460596): fan only (owner 10/12).
 export const COOLING = {
   '460595': 'fan', // Tree House
   '353329': 'fan', // Flying Boat
+  '460596': 'fan', // Bird Nest
   '353054': 'ac',  // Familly Rabbit Cave
   '460594': 'ac',  // Twin Room
   '353950': 'ac',  // Single Room
