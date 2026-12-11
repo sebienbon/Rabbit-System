@@ -49,7 +49,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.click('[data-tab="bills"]');
         await desk.waitForSelector('text=Guests in the hostel');
         const groups = await desk.$$eval('#billList h3', hs => hs.map(h => h.textContent.replace(/\s+/g, ' ').trim()));
-        assert.deepStrictEqual(groups.map(g => g.replace(/ \(\d+\)/, '')), ['Guests in the hostel', 'Outside guests', 'Staff', 'Old bills'], JSON.stringify(groups));
+        assert.deepStrictEqual(groups.map(g => g.replace(/ \(\d+\).*$/, '')), ['Guests in the hostel', 'Outside guests', 'Staff', 'Old bills'], JSON.stringify(groups));
         const here = await desk.$$eval('#billList ul.glist:first-of-type li', ls => ls.map(l => [l.className, l.textContent.replace(/\s+/g, ' ').trim()]));
         assert.ok(/co-today/.test(here[0][0]) && /Sophie James/.test(here[0][1]) && /Check-out today/.test(here[0][1]), JSON.stringify(here));
         assert.ok(/co-tomorrow/.test(here[1][0]) && /Giulia Varcasia/.test(here[1][1]) && /Check-out tomorrow/.test(here[1][1]), JSON.stringify(here));

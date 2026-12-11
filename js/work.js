@@ -639,11 +639,11 @@ function billList(d) {
           <h3 class="sub">Open bills</h3><ul class="glist">${list.map(u => billRow(u)).join('')}</ul>`;
       } else {
         const g = groupBills(list, billInfo.data, new Date().toISOString().slice(0, 10));
-        const sec = (title, note, rows) => rows.length ? `<h3 class="sub bgroup">${title} <span class="muted">(${rows.length})</span></h3>${note ? `<p class="muted small">${note}</p>` : ''}<ul class="glist">${rows.join('')}</ul>` : '';
-        body = sec('Guests in the hostel', 'Leaving soonest first: collect before they go.', g.here.map(x => billRow(x.u, x)))
-          + sec('Outside guests', 'Not sleeping here (walk-ins, food, boat…), or a name not found in Beds24: they should pay before leaving.', g.others.map(u => billRow(u, { outside: true })))
+        const sec = (title, note, rows) => rows.length ? `<h3 class="sub bgroup">${title} <span class="muted">(${rows.length})</span>${note ? `<span class="bnote"> · ${note}</span>` : ''}</h3><ul class="glist">${rows.join('')}</ul>` : '';
+        body = sec('Guests in the hostel', 'leaving soonest first', g.here.map(x => billRow(x.u, x)))
+          + sec('Outside guests', 'not sleeping here, or name not found in the check-ins: pay before leaving', g.others.map(u => billRow(u, { outside: true })))
           + sec('Staff', '', g.staff.map(u => billRow(u)))
-          + sec('Old bills', 'Already left (or no booking found for days): to settle.', g.old.map(u => billRow(u)));
+          + sec('Old bills', 'already left: to settle', g.old.map(u => billRow(u)));
       }
     }
     return body;
