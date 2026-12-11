@@ -62,6 +62,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.click('[data-tab="bills"]'); await desk.waitForSelector('#billList');
         assert.match(await desk.textContent('#billList'), /Guests in the hostel[\s\S]*Outside guests/, 'the list is empty after a redraw');
         step('Guest bills: the groups stay after the page is redrawn');
+        assert.ok(Array.isArray(JSON.parse(await desk.evaluate(() => localStorage.getItem('billInfo'))).stays), 'the groups are kept on the computer for the next reload');
         await desk.click('[data-tab="checkin"]');
         await desk.waitForSelector('text=Leaving today');
         assert.match(await desk.textContent('li:has([data-id="95817014"])'), /Owes Rp 40[.,]000/);

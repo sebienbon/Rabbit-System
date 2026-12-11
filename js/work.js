@@ -598,12 +598,15 @@ function renderBills(root, d) {
 
 // Who sleeps here and leaves when, who is staff (owner 11/12): asked to the sheet, kept 1 minute.
 const billInfo = { data: null, at: 0, loading: false, failed: '' };
+// The last answer is kept on this computer: the groups show at once after a reload, then the fresh answer replaces them.
+try { const kept = JSON.parse(localStorage.getItem('billInfo') || 'null'); if (kept && Array.isArray(kept.stays)) billInfo.data = kept; } catch { /* no storage */ }
 async function loadBillInfo(d, redraw) {
   if (billInfo.loading || (billInfo.at && Date.now() - billInfo.at < (billInfo.failed ? 15000 : 60000)) || billInfo.failed === 'off') return;
   billInfo.loading = true;
   try {
     const token = await tokenFor(d.user.username);
     billInfo.data = await api('hk_bills', { token }, 30000); billInfo.at = Date.now(); billInfo.failed = '';
+    try { localStorage.setItem('billInfo', JSON.stringify(billInfo.data)); } catch { /* full or blocked */ }
   } catch (e) { billInfo.failed = e.code === 'unknown_action' ? 'off' : (e.message || 'offline'); billInfo.at = Date.now(); }
   finally { billInfo.loading = false; redraw(); }
 }
