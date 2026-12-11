@@ -143,7 +143,13 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     srv.env.book['UI_Users'].appendRow(['bar-pos', 'Bar POS', 'manager', 'pos@x', 'pos123', '', '', '']);
     const posTok = srv.env.call({ action: 'login', username: 'bar-pos', password: 'pos123', deviceId: 'pos' }).token;
     srv.env.call({ action: 'pos_address', token: posTok, url: `http://127.0.0.1:${srv.port}` });
+    // a phone that does not say it is on Wi-Fi (an iPhone, or mobile data); a desktop browser says "ethernet" and goes straight
+    for (const pg of [p1, p0]) await pg.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { type: 'cellular' }, configurable: true }));
     await p1.goto(base + 'menu.html?t=5');
+    // owner 11/12: said before leaving (off the Wi-Fi the phone only showed the browser's error page)
+    await p1.waitForSelector('#openMenu');   // in the language the guest chose at check-in
+    await p1.screenshot({ path: shots + '/menu-wifi.png' });
+    await p1.click('#openMenu');
     await p1.waitForURL(/127\.0\.0\.1:\d+\/guest\?/, { timeout: 15000, waitUntil: "commit" });
     const u = new URL(p1.url());
     assert.strictEqual(u.searchParams.get('table'), '5');
@@ -153,6 +159,18 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     await p0.goto(base + 'menu.html?t=2');
     await p0.waitForSelector('text=Your phone is not registered yet');
     step('a phone that never checked in is sent to the reception');
+    // someone from outside (no check-in key) with the POS address on the sticker: the same Wi-Fi screen; an address that
+    // does not answer (not on the Wi-Fi) brings the screen back saying it is still not opening
+    await p0.goto(base + 'menu.html?t=2&pos=http://10.255.255.1:9&k=abc');
+    await p0.waitForSelector('text=You need to be connected to the Wi-Fi of The Rabbit Tree');
+    await p0.click('#openMenu').catch(() => {});
+    await p0.waitForTimeout(6500);
+    // the address answers nothing: either the phone waits (this page says "Still not opening") or the browser shows its
+    // own error page at once, and Back brings this screen again
+    const failedFast = !/menu\.html/.test(p0.url());
+    if (failedFast) await p0.goBack().catch(() => {});
+    await p0.waitForSelector(failedFast ? '#openMenu' : 'text=Still not opening', { timeout: 15000 });
+    step(`table QR off the Wi-Fi: "You need to be connected to the Wi-Fi" before leaving; after a failed try ${failedFast ? 'Back shows it again' : '"Still not opening"'}`);
     // the QR page
     const q = await desk.context().newPage();
     await q.goto(base + 'checkin-qr.html');
