@@ -17,7 +17,15 @@ function env0() {
   env.ctx.MESSAGES._clock(() => new Date('2026-12-10T12:00:00Z'));
   // A fake Beds24
   env.b24 = { messages: [], bookings: {}, calls: [], posts: [], postReply: null };
+  // A fake Claude (api.anthropic.com): env.ai.reply = the JSON drafts, or env.ai.status / env.ai.stop to fail
+  env.ai = { calls: [], reply: { suggestions: [{ label: 'Late arrival OK', text: 'Hi Anna, no problem, we will wait for you!' }] }, status: 200, stop: 'end_turn' };
+  env.ctx.MESSAGES._doc(() => 'Check-in is guaranteed from 2pm.');
   env.ctx.MESSAGES._fetch((url, opt) => {
+    if (url.startsWith('https://api.anthropic.com/')) {
+      env.ai.calls.push({ headers: opt.headers, body: JSON.parse(opt.payload) });
+      const body = { stop_reason: env.ai.stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(env.ai.reply) }] };
+      return { getResponseCode: () => env.ai.status, getContentText: () => JSON.stringify(env.ai.status === 200 ? body : { error: { type: 'authentication_error' } }) };
+    }
     env.b24.calls.push(url);
     const u = new URL(url); let body;
     if (u.pathname.endsWith('/authentication/setup')) body = opt.headers.code === 'GOOD' ? { refreshToken: 'RT' } : { error: 'bad' };
@@ -154,7 +162,7 @@ test('Booking.com rules checked before sending; a refusal of Beds24 is shown; no
   assert.strictEqual(env.book['UI_Messages'].getLastRow(), 2, 'a refused answer is not written');
 });
 
-test('quick replies of the tab UI_Replies come with the messages; suggestions: none yet', () => {
+test('quick replies of the tab UI_Replies come with the messages; no AI key: no suggestion, no call', () => {
   const env = env0();
   env.b24.bookings['111'] = { id: 111, firstName: 'Anna', channel: 'airbnb' };
   env.b24.messages = [{ id: 1, bookingId: 111, time: '2026-12-10T10:00:00Z', source: 'guest', message: 'Hi', read: false }];
@@ -164,4 +172,92 @@ test('quick replies of the tab UI_Replies come with the messages; suggestions: n
   const st = env.call({ action: 'msg_state', token: login(env, 'ayu') }).messages;
   assert.deepStrictEqual(JSON.parse(JSON.stringify(st.replies)), [{ label: 'Late arrival', text: 'No problem, the night staff will welcome you.' }]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(st.threads[0].suggestions)), []);
+  assert.strictEqual(env.ai.calls.length, 0);
+});
+
+// ---------- automatic suggestions (Claude Haiku 5.5, owner 11/12) ----------
+function aiEnv() {
+  const env = env0();
+  env.props.AI_KEY = 'sk-test';
+  env.b24.bookings['111'] = { id: 111, firstName: 'Anna', lastName: 'Berg', channel: 'booking', arrival: '2026-12-12', departure: '2026-12-14' };
+  env.b24.messages = [{ id: 1, bookingId: 111, time: '2026-12-10T10:00:00Z', source: 'guest', message: 'Can we arrive at 23:00?', read: false }];
+  return env;
+}
+
+test('AI: a new guest message gets drafts at the poll, built from the Doc, shown until someone answers', () => {
+  const env = aiEnv();
+  assert.match(env.ctx.MSG_connect('GOOD'), /AI: 1 conversation/);
+  assert.strictEqual(env.ai.calls.length, 1);
+  const c = env.ai.calls[0];
+  assert.deepStrictEqual([c.headers['x-api-key'], c.headers['anthropic-version'], c.body.model], ['sk-test', '2026-10-21', 'claude-haiku-5-5']);
+  assert.match(c.body.system, /Check-in is guaranteed from 2pm/);
+  assert.match(c.body.messages[0].content, /GUEST .*Can we arrive at 23:00\?/);
+  assert.match(c.body.messages[0].content, /first name: Anna\n/, 'first name only');
+  assert.doesNotMatch(JSON.stringify(c.body), /Berg/, 'the last name is not sent');
+  assert.strictEqual(c.body.temperature, undefined);
+  const ayu = login(env, 'ayu');
+  let t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.suggestions)), [{ label: 'Late arrival OK', text: 'Hi Anna, no problem, we will wait for you!' }]);
+  // asked once: the next polls do not ask again
+  env.ctx.MSG_poll(); env.ctx.MSG_poll();
+  assert.strictEqual(env.ai.calls.length, 1);
+  // answered → the drafts disappear
+  t = env.call({ action: 'msg_send', token: ayu, bookingId: '111', text: 'Yes, see you!' }).messages.threads[0];
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.suggestions)), []);
+  // the guest writes again → new drafts for the new message
+  env.b24.messages.push({ id: 5, bookingId: 111, time: '2026-12-10T12:30:00Z', source: 'guest', message: 'And towels?', read: false });
+  env.ctx.MSG_poll();
+  assert.strictEqual(env.ai.calls.length, 2);
+  assert.match(env.ai.calls[1].body.messages[0].content, /HOSTEL .*Yes, see you![\s\S]*GUEST .*And towels\?/);
+});
+
+test('AI: drafts with a link, @ or * are dropped; max 2; a refusal gives no draft and is not asked again', () => {
+  const env = aiEnv();
+  env.ai.reply = { suggestions: [
+    { label: 'Link', text: 'Book on therabbittree.com' }, { label: 'Mail', text: 'write to us @ the desk' },
+    { label: 'Good', text: 'We wait for you!' }, { label: 'Extra', text: 'A third one' }] };
+  env.ctx.MSG_connect('GOOD');
+  let s = env.call({ action: 'msg_state', token: login(env, 'ayu') }).messages.threads[0].suggestions;
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(s)).map(x => x.label), ['Good', 'Extra']);
+  const env2 = aiEnv(); env2.ai.stop = 'refusal';
+  env2.ctx.MSG_connect('GOOD'); env2.ctx.MSG_poll();
+  assert.strictEqual(env2.ai.calls.length, 1);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(env2.call({ action: 'msg_state', token: login(env2, 'ayu') }).messages.threads[0].suggestions)), []);
+});
+
+test('AI: a wrong key is tried again at the next poll; at most 60 calls a day; no Doc → no call', () => {
+  const env = aiEnv(); env.ai.status = 401;
+  assert.match(env.ctx.MSG_connect('GOOD'), /Claude answered 401/);
+  env.ctx.MSG_poll();
+  assert.strictEqual(env.ai.calls.length, 2, 'tried again');
+  env.props.AI_USED = '60';
+  assert.match(env.ctx.MSG_poll(), /daily limit/);
+  assert.strictEqual(env.ai.calls.length, 2);
+  const env2 = aiEnv();
+  env2.ctx.MESSAGES._doc(() => { throw new Error('Authorization is required'); });
+  assert.match(env2.ctx.MSG_connect('GOOD'), /cannot read the info document/);
+  assert.strictEqual(env2.ai.calls.length, 0);
+});
+
+test('AI_test: says when the key is missing, otherwise shows the drafts', () => {
+  const env = env0();
+  assert.match(env.ctx.AI_test(), /No AI_KEY/);
+  env.props.AI_KEY = 'sk-test';
+  assert.match(env.ctx.AI_test(), /Info document read \(32 characters\)[\s\S]*\[Late arrival OK\]/);
+});
+
+test('cleanup: once a day, messages older than 90 days leave UI_Messages; recent ones stay', () => {
+  const env = env0();
+  env.b24.bookings['1'] = { id: 1, firstName: 'Old', channel: 'airbnb' };
+  env.b24.bookings['2'] = { id: 2, firstName: 'New', channel: 'airbnb' };
+  env.b24.messages = [{ id: 1, bookingId: 1, time: '2026-08-01T10:00:00Z', source: 'guest', message: 'old', read: true },
+    { id: 2, bookingId: 2, time: '2026-12-09T10:00:00Z', source: 'guest', message: 'new', read: true },
+    { id: 3, bookingId: 1, time: '2026-08-02T10:00:00Z', source: 'host', message: 'old answer', read: true }];
+  assert.match(env.ctx.MSG_connect('GOOD'), /2 old message\(s\) deleted/);
+  const sh = env.book['UI_Messages'];
+  assert.deepStrictEqual(sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0])), ['2']);
+  assert.strictEqual(sh.getRange(1, 15).getValue(), 'AI suggestions');
+  // the same day: no second cleanup (Beds24 still gives them back within 7 days in real life; here they come back)
+  env.ctx.MSG_poll();
+  assert.strictEqual(sh.getLastRow(), 4);
 });
