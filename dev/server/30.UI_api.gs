@@ -449,7 +449,11 @@ var UIAPI = (function () {
     var caller = auth_(session_(body.token));
     if (caller.role !== 'manager' && caller.role !== 'admin') throw apiError_('forbidden', 'Only the POS account reads the guests');
     // owner 12/11: the BAR Cash-out rows written from the reception app count in the bar till too (the POS skips its own: `me`)
-    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username };
+    // owner 11/12: who sleeps here, until when, who is staff → the POS shows its open bills in the same groups as
+    // Guest bills. Never a reason to fail: without it the POS keeps its plain list.
+    var stays = null;
+    try { if (typeof HK !== 'undefined' && HK.billsInfo) stays = HK.billsInfo(); } catch (e) { stays = null; }
+    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username, stays: stays };
   }
   // One staff list (owner 09/11): the POS (its session, account bar-pos) reads who works here; no passwords leave.
   // Owner 28/11: one PIN per person for the till and the staff app, set in this sheet: its hash goes with the list

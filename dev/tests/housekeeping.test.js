@@ -348,4 +348,10 @@ test('owner 11/12: hk_bills gives every booking here with its names, last day an
   assert.ok(Array.isArray(r.staff));
   assert.deepStrictEqual(env.call({ action: 'hk_day', token }).departures[0].names, ['Anna Out'], 'hk_day lines carry the names too (Out warning)');
   assert.strictEqual(env.call({ action: 'hk_bills', token: login(env, 'gear1') }).error, 'forbidden');
+  // the bar POS gets the same with the guest names (pos_guests): its open bills in the same groups
+  env.book['UI_Users'].appendRow(['bar-pos', 'Bar POS', 'manager', 'bar@x', 'pw', '', '', '']);
+  const pg = env.call({ action: 'pos_guests', token: login(env, 'bar-pos') });
+  assert.ok(pg.ok && Array.isArray(pg.guests), JSON.stringify(pg).slice(0, 200));
+  assert.deepStrictEqual(pg.stays.stays.map(s => [s.names[0], s.departure, s.out]).sort(), [['Anna Out', TODAY, true], ['Ben In', TOMORROW, false], ['Cleo Stay', TOMORROW, false]]);
+  assert.ok(Array.isArray(pg.stays.staff) && pg.stays.today === TODAY);
 });

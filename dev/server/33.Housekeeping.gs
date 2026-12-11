@@ -240,6 +240,10 @@ var HK = (function () {
    */
   function bills(body, ui) {
     deskUser_(body, ui);
+    return billsInfo();
+  }
+  /** The same for the bar POS (30.UI_api.gs pos_guests, owner 11/12): its open bills in the same groups. */
+  function billsInfo() {
     var today = ymd_(new Date()), list = house_(today, false), marks = marks_(today), map = unitMap_(), guests = values_(GUESTS, 18);
     var stays = list.map(function (b) {
       return { bookId: b.bookId, names: namesOf_(b, guests), room: place_(b, map).room, departure: b.departure, out: !!marks[b.bookId + '|out'], house: b.house || '' }; // house: 'Volunteer' | 'No booking' (no Beds24 booking)
@@ -512,7 +516,7 @@ var HK = (function () {
   }
   /** Something changed outside an In / Out (a volunteer's last day): the Staff App is told at once. */
   function changed() { push_(ymd_(new Date())); }
-  return { handle: handle, setup: setup, check: check, changed: changed, waMorning: waMorning, waTemplates: waTemplates, waTest: waTest, waSetup: waSetup };
+  return { handle: handle, setup: setup, check: check, changed: changed, billsInfo: billsInfo, waMorning: waMorning, waTemplates: waTemplates, waTest: waTest, waSetup: waSetup };
 })();
 
 /** Run once from the editor: tabs CI_Moves and Units, and the key the Staff App reads with (HK_FEED_KEY). */
