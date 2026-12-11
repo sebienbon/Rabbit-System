@@ -10,7 +10,7 @@ import { gearBusy, gearAlerts } from './gear.js';
 import { checkinBusy } from './checkindesk.js';
 import { safeBusy } from './safe.js';
 import { monthEndBanner, bindMonthEnd } from './monthend.js';
-import { messagesBanner, bindMessages } from './messages.js';
+import { messagesBanner, messagesIcon, bindMessages } from './messages.js';
 import { startOrders } from './orders.js';
 import { gearView, checkDue, notifyOnce } from './gearcore.js';
 import { helpMenu, tourRunning } from './tour.js';
@@ -430,6 +430,7 @@ async function renderNow() {
   }
   $('#who').innerHTML = `<button type="button" class="refresh" id="refreshBtn" title="Refresh now: Beds24 and the sheet" aria-label="Refresh now">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span>Refresh</span></button>
+    ${await messagesIcon()}
     <span>${esc(ui.user.name)}${ui.user.role !== 'staff' ? ` <em>${esc(ui.user.role)}</em>` : ''}</span>
     ${posUrl() ? `<button class="ghost small" id="posBtn" title="Open the bar POS (${esc(posUrl())}), logged in as you">Bar POS</button>` : ''}
     <button class="ghost small" id="logout">Log out</button>

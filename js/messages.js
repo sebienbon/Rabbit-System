@@ -49,7 +49,7 @@ export async function messagesBanner(ui) {
   const isNewAlert = alertNew(st);
   if (ui.msgOpen) return messagesPanel(ui, st);
   const n = st.newCount || 0;
-  if (!n) return `<button type="button" class="msgbanner quiet" data-msg="open"><span class="msgtxt">Guest messages · no new message</span><span class="msggo">Open ›</span></button>`;
+  if (!n) return ''; // nothing new: only the ✉ icon in the top bar (owner 11/12)
   const from = [...new Set((st.threads || []).filter(t => t.isNew).map(t => channelName(t.channel)))].join(', ');
   const ask = 'Notification' in window && Notification.permission === 'default'
     ? '<button type="button" class="ghost small" data-notifyon>Turn on alerts</button>' : '';
@@ -78,6 +78,14 @@ function messagesPanel(ui, st) {
     ${threads.length ? `<ul class="msgthreads">${list}</ul>` : '<p class="muted">No message in the last 14 days.</p>'}</section>`;
 }
 
+/** The ✉ icon of the top bar with the number of unread conversations (owner 11/12). Empty when messages are off. */
+export async function messagesIcon() {
+  const st = await db.get('messages');
+  if (!st || !st.on) return '';
+  const n = st.newCount || 0;
+  return `<button type="button" class="msgicon${n ? ' has' : ''}" data-msg="open" title="Guest messages (Booking.com, Airbnb, Expedia)" aria-label="Guest messages${n ? `, ${n} unread` : ''}">✉${n ? `<span class="msgbadge">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
+}
+
 /** One listener for the banner and the panel (installed once by app.js). */
 export function bindMessages(getUi, render) {
   document.addEventListener('click', async e => {
@@ -86,7 +94,7 @@ export function bindMessages(getUi, render) {
     const ui = getUi();
     if (!ui.user) return;
     const a = b.dataset.msg;
-    if (a === 'open') { ui.msgOpen = true; ui.msgError = ''; render(); return; }
+    if (a === 'open') { ui.msgOpen = true; ui.msgError = ''; await render(); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* old browser */ } return; }
     if (a === 'close') { ui.msgOpen = false; ui.msgThread = null; ui.msgError = ''; render(); return; }
     if (a !== 'thread') return;
     const id = b.dataset.book;
