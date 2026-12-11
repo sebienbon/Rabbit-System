@@ -8,8 +8,8 @@
  * draft answers built ONLY from the Google Doc "Rabbit Tree – infos pour l'IA" (the owner keeps it up to date). They are
  * kept in the column 'AI suggestions' of the guest's message and shown as ✨ buttons above the quick replies: a click puts
  * the text in the answer box, someone at the desk reads it, edits it and sends it. Nothing is ever sent by the AI.
- * Needs the script property AI_KEY (Anthropic API key, typed by the owner in Project Settings › Script properties) and
- * one run of AI_test() from the editor (it asks the permission to read the Doc). At most 60 calls a day.
+ * Needs the script property AI_KEY (Anthropic API key, typed by the owner in Project Settings › Script properties); then
+ * one run of AI_test() from the editor shows two test drafts. At most 60 calls a day. No new Google permission needed.
  * The tab UI_Messages is cleaned once a day: messages older than 90 days are deleted.
  * Hostelworld does not share its messages with any channel manager: they stay in the Hostelworld Inbox.
  *
@@ -207,8 +207,14 @@ var MESSAGES = (function () {
   // ---------- automatic suggestions (Claude) ----------
   var AI = { url: 'https://api.anthropic.com/v1/messages', version: '2026-10-21', model: 'claude-haiku-5-5',
     doc: '1r90HtQLOQxvJsBzvP5A6UMIxymhlNw_5llheB4raZbA', perPoll: 3, perDay: 60, maxInfo: 30000 };
-  var doc_ = function () {   // tests replace it
-    return DocumentApp.openById(props_().getProperty('AI_DOC_ID') || AI.doc).getBody().getText();
+  // The Doc as plain text, read with the Drive permission the script already has (check-in photos): no new
+  // authorization, so the triggers keep running when this code is saved. Tests replace it.
+  var doc_ = function () {
+    var id = props_().getProperty('AI_DOC_ID') || AI.doc;
+    var res = UrlFetchApp.fetch('https://docs.google.com/document/d/' + encodeURIComponent(id) + '/export?format=txt',
+      { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) throw new Error('Google Docs answered ' + res.getResponseCode());
+    return res.getContentText();
   };
   var AI_SYSTEM = [
     'You help the reception team of The Rabbit Tree, a hostel on Gili Meno (Indonesia), answer the messages that guests send',
@@ -293,7 +299,7 @@ var MESSAGES = (function () {
     });
     return ' · AI: ' + done + ' conversation(s) with drafts' + failed;
   }
-  /** Run once by the owner from the editor: asks the permission to read the Doc, checks the key with one small question. */
+  /** Run once by the owner from the editor: reads the Doc, checks the key with one small question. */
   function aiTest() {
     if (!props_().getProperty('AI_KEY')) return 'No AI_KEY yet: add it in Project Settings › Script properties';
     var info = text_(doc_(), AI.maxInfo);
@@ -379,5 +385,5 @@ function MSG_connect(code) { var r = MESSAGES.connect(code); Logger.log(r); retu
 function MSG_setup() { var r = MESSAGES.setup(); Logger.log(r); return r; }
 /** Trigger, every 5 minutes: reads the new guest messages in Beds24. */
 function MSG_poll() { try { var r = MESSAGES.poll(); Logger.log(r); return r; } catch (e) { console.error(e); return String(e.message); } }
-/** Run once by the owner from the editor after adding AI_KEY: allows reading the Doc and shows two test drafts. */
+/** Run once by the owner from the editor after adding AI_KEY: reads the Doc and shows two test drafts. */
 function AI_test() { var r = MESSAGES.aiTest(); Logger.log(r); return r; }
