@@ -22,15 +22,19 @@ const step = m => console.log('  ✓ ' + m);
     { id: 1, bookingId: 111, time: ago(50), source: 'guest', message: 'Hi! Can we arrive at 23:00 with the last boat?', read: false },
     { id: 2, bookingId: 222, time: ago(300), source: 'guest', message: 'Do you have towels?', read: false },
     { id: 3, bookingId: 222, time: ago(290), source: 'host', message: 'Yes, towels are free.', read: true }];
+  const posts = [];
   M._fetch((url, opt) => {
     const u = new URL(url); let body;
     if (u.pathname.endsWith('/authentication/setup')) body = { refreshToken: 'RT' };
     else if (u.pathname.endsWith('/authentication/token')) body = { token: 'AT', expiresIn: 86400 };
+    else if (u.pathname.endsWith('/bookings/messages') && opt.method === 'POST') { posts.push(JSON.parse(opt.payload)); body = [{ success: true, new: { id: 500 + posts.length } }]; }
     else if (u.pathname.endsWith('/bookings/messages')) body = { success: true, data: b24.messages, pages: { nextPageExists: false } };
     else body = { success: true, data: u.searchParams.getAll('id').map(id => b24.bookings[id]).filter(Boolean) };
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(body) };
   });
   srv.env.ctx.MSG_connect('CODE');
+  const rep = srv.env.ctx.SpreadsheetApp.getActiveSpreadsheet().insertSheet('UI_Replies');
+  rep.appendRow(['Label', 'Text']); rep.appendRow(['Late arrival', 'No problem, the night staff will welcome you.']);
   const base = `http://localhost:${srv.port}/`;
   const browser = await chromium.launch(fs.existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] } : {});
   const errors = [];
@@ -63,6 +67,27 @@ const step = m => console.log('  ✓ ' + m);
     assert.match(await p.innerText('.msgpanel'), /Opened here by Ayu/);
     await p.screenshot({ path: shots + '/messages-panel.png' });
     step('the list: both conversations; opened → not new any more, "Opened here by Ayu"');
+
+    // answer Anna (Booking.com): a link is refused before sending, then a quick reply + a few words, Send
+    await p.fill('[data-msgtext="111"]', 'Yes! See www.therabbittree.com');
+    await p.click('[data-msg="send"]');
+    await p.waitForSelector('.msgpanel .error');
+    assert.match(await p.innerText('.msgpanel .error'), /does not accept links/);
+    assert.strictEqual(posts.length, 0);
+    assert.strictEqual(await p.inputValue('[data-msgtext="111"]'), 'Yes! See www.therabbittree.com', 'the text is kept');
+    await p.fill('[data-msgtext="111"]', '');
+    await p.click('[data-msg="chip"]');
+    await p.waitForFunction(() => document.querySelector('[data-msgtext="111"]').value.startsWith('No problem'));
+    await p.focus('[data-msgtext="111"]'); await p.keyboard.press('End');
+    await p.keyboard.type(' See you tonight!');
+    await p.click('[data-msg="send"]');
+    await p.waitForSelector('.msgpanel .note.ok');
+    assert.deepStrictEqual(posts, [[{ bookingId: 111, message: 'No problem, the night staff will welcome you. See you tonight!' }]]);
+    const chat = await p.innerText('.msgchat');
+    assert.match(chat, /Rabbit Tree \(Ayu\)/); assert.match(chat, /See you tonight!/);
+    assert.strictEqual(await p.inputValue('[data-msgtext="111"]'), '', 'box emptied after sending');
+    await p.screenshot({ path: shots + '/messages-answered.png' });
+    step('answer from the desk: link refused before sending, quick reply + text sent, shown with the name of the sender');
 
     await p.click('[data-msg="close"]');
     await p.waitForSelector('.msgpanel', { state: 'detached' });

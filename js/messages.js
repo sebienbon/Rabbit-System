@@ -1,6 +1,8 @@
 // Guest messages of Booking.com / Airbnb / Expedia (owner 10/12): a banner at the TOP of the reception, an alert
 // (sound + notification) when a new one arrives, and the conversations to read. Read only for now: the desk answers
-// in Beds24. The list comes with every pull (kv messages, from 37.Messages.gs, which reads Beds24 every 5 minutes).
+// in Beds24 until 11/12; since then every desk account answers from here (the name of the sender is kept).
+// The list comes with every pull (kv messages, from 37.Messages.gs, which reads Beds24 every 5 minutes).
+// Under the answer box: automatic suggestions (none yet, owner 11/12 "prévoir") then the quick replies of the tab UI_Replies.
 // Hostelworld does not share its messages: they stay in the Hostelworld Inbox.
 import { db } from './db.js';
 import { api } from './api.js';
@@ -56,6 +58,18 @@ export async function messagesBanner(ui) {
   return `<div class="msgwrap"><button type="button" class="msgbanner${isNewAlert ? ' ring' : ''}" data-msg="open"><span class="msgtxt">✉ ${n} new guest message${n > 1 ? 's' : ''} (${esc(from)})</span><span class="msggo">Read ›</span></button>${ask}</div>`;
 }
 
+const isBooking = t => /booking/i.test(String(t.channel || ''));
+/** The answer box of an open conversation: suggestions (later), quick replies, the text, Send. */
+function replyBox(ui, st, t) {
+  const draft = (ui.msgDraft || {})[t.bookingId] || '';
+  const chips = [...(t.suggestions || []).map(x => ({ label: '✨ ' + (x.label || 'Suggestion'), text: x.text || x })), ...(st.replies || [])];
+  return `<div class="msgreply">
+    ${chips.length ? `<div class="msgchips">${chips.map((c, i) => `<button type="button" class="ghost small" data-msg="chip" data-book="${esc(t.bookingId)}" data-i="${i}" title="${esc(c.text)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
+    <textarea rows="3" maxlength="2000" data-msgtext="${esc(t.bookingId)}" placeholder="Write an answer to ${esc(who(t))}…" aria-label="Answer">${esc(draft)}</textarea>
+    <div class="msgsend"><span class="muted small">${isBooking(t) ? 'Booking.com: no web links, no * or @.' : 'Sent in ' + esc(channelName(t.channel)) + ' through Beds24.'}</span>
+      <button type="button" class="primary small" data-msg="send" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>${ui.msgSending ? 'Sending…' : 'Send'}</button></div></div>`;
+}
+
 function messagesPanel(ui, st) {
   const threads = st.threads || [];
   const list = threads.map(t => {
@@ -65,8 +79,9 @@ function messagesPanel(ui, st) {
       ${t.isNew ? '<span class="msgdot" aria-label="new"></span>' : ''}<span class="msgch">${esc(channelName(t.channel))}</span>
       <b>${esc(who(t))}</b><span class="muted small">${t.arrival ? esc(dm(t.arrival)) + '–' + esc(dm(t.departure)) : ''}</span>
       <span class="msgwhen">${esc(when(t.last))}</span></button>`;
-    const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree'} · ${esc(when(m.at))}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
-      <p class="muted small">Answer in Beds24 (booking ${esc(t.bookingId)}). ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>`
+    const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree' + (m.by ? ' (' + esc(m.by) + ')' : '')} · ${esc(when(m.at))}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
+      ${replyBox(ui, st, t)}
+      <p class="muted small">Booking ${esc(t.bookingId)}. ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>`
       : `<p class="msgpeek">${last.from === 'guest' ? '' : '↩ '}${esc(String(last.text || '').slice(0, 140))}</p>`;
     return `<li class="msgthread${t.isNew ? ' new' : ''}">${head}${body}</li>`;
   }).join('');
@@ -74,6 +89,7 @@ function messagesPanel(ui, st) {
     <div class="mehdr"><h2>Guest messages <span class="muted small">Booking.com · Airbnb · Expedia</span></h2>
       <button type="button" class="ghost small" data-msg="close">Close</button></div>
     ${ui.msgError ? `<p class="error" role="alert">${esc(ui.msgError)}</p>` : ''}
+    ${ui.msgNotice && !ui.msgError ? `<p class="note ok" role="status">${esc(ui.msgNotice)}</p>` : ''}
     <p class="muted small">Read in Beds24 every 5 minutes${st.lastPoll ? ` (last: ${esc(when(st.lastPoll))})` : ''}. Hostelworld messages are only in the Hostelworld Inbox.</p>
     ${threads.length ? `<ul class="msgthreads">${list}</ul>` : '<p class="muted">No message in the last 14 days.</p>'}</section>`;
 }
@@ -86,8 +102,47 @@ export async function messagesIcon() {
   return `<button type="button" class="msgicon${n ? ' has' : ''}" data-msg="open" title="Guest messages (Booking.com, Airbnb, Expedia)" aria-label="Guest messages${n ? `, ${n} unread` : ''}">✉${n ? `<span class="msgbadge">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
 }
 
+/** A quick reply / suggestion into the box (editable before Send), or Send. */
+async function answer(ui, render, a, b) {
+  const id = b.dataset.book;
+  const box = document.querySelector(`[data-msgtext="${CSS.escape(id)}"]`);
+  ui.msgDraft = ui.msgDraft || {};
+  if (box) ui.msgDraft[id] = box.value;
+  const st = await db.get('messages');
+  const t = st && (st.threads || []).find(x => x.bookingId === id);
+  if (!t) return;
+  if (a === 'chip') {
+    const chips = [...(t.suggestions || []).map(x => ({ text: x.text || x })), ...(st.replies || [])];
+    const c = chips[Number(b.dataset.i)]; if (!c) return;
+    const cur = (ui.msgDraft[id] || '').trim();
+    ui.msgDraft[id] = cur ? cur + '\n' + c.text : c.text;
+    await render();
+    const nb = document.querySelector(`[data-msgtext="${CSS.escape(id)}"]`); if (nb) { nb.focus(); nb.setSelectionRange(nb.value.length, nb.value.length); }
+    return;
+  }
+  const text = (ui.msgDraft[id] || '').trim();
+  if (!text) { ui.msgError = 'Write an answer first.'; render(); return; }
+  ui.msgSending = true; ui.msgError = ''; await render();
+  try {
+    const r = await api('msg_send', { token: await tokenFor(ui.user.username), bookingId: id, text }, 30000);
+    if (r.messages) await db.set('messages', r.messages);
+    delete ui.msgDraft[id];
+    ui.msgNotice = 'Sent to ' + who(t) + '.';
+  } catch (err) {
+    ui.msgError = err.network ? 'No Internet: not sent. Your text is kept, try again.' : err.message;
+  }
+  ui.msgSending = false;
+  render();
+}
+
 /** One listener for the banner and the panel (installed once by app.js). */
 export function bindMessages(getUi, render) {
+  // keep what is typed: the screen is redrawn after every sync
+  document.addEventListener('input', e => {
+    const box = e.target.closest && e.target.closest('[data-msgtext]');
+    if (!box) return;
+    const ui = getUi(); ui.msgDraft = ui.msgDraft || {}; ui.msgDraft[box.dataset.msgtext] = box.value;
+  });
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-msg]');
     if (!b) return;
@@ -95,10 +150,11 @@ export function bindMessages(getUi, render) {
     if (!ui.user) return;
     const a = b.dataset.msg;
     if (a === 'open') { ui.msgOpen = true; ui.msgError = ''; await render(); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* old browser */ } return; }
-    if (a === 'close') { ui.msgOpen = false; ui.msgThread = null; ui.msgError = ''; render(); return; }
+    if (a === 'close') { ui.msgOpen = false; ui.msgThread = null; ui.msgError = ''; ui.msgNotice = ''; render(); return; }
+    if (a === 'chip' || a === 'send') { await answer(ui, render, a, b); return; }
     if (a !== 'thread') return;
     const id = b.dataset.book;
-    ui.msgThread = ui.msgThread === id ? null : id;
+    ui.msgThread = ui.msgThread === id ? null : id; ui.msgNotice = ''; ui.msgError = '';
     render();
     const st = await db.get('messages');
     const t = st && (st.threads || []).find(x => x.bookingId === id);

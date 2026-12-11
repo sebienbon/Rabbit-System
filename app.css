@@ -866,6 +866,10 @@ textarea.ganote { font: inherit; }
 .msgchat li p { margin: 2px 0 0; white-space: pre-wrap; line-height: 1.4; }
 .msgmeta { font-size: .8rem; color: var(--ink-soft); }
 .msgthread > .muted.small { padding: 0 12px 10px; margin: 0; }
+.msgreply { padding: 0 12px 8px; display: grid; gap: 8px; }
+.msgreply textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); resize: vertical; }
+.msgchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.msgsend { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 /* ---------- month-end tasks (owner 08/12): banner at the top, list to tick ---------- */
 .mebanner { display: flex; width: 100%; align-items: center; gap: 12px; border: 0; border-radius: var(--radius-lg); padding: 14px 18px; margin: 0 0 14px;
   font: inherit; font-weight: 800; font-size: 1.05rem; text-align: left; cursor: pointer; color: #fff; background: var(--orange); box-shadow: 0 2px 0 rgba(0,0,0,.08); }
