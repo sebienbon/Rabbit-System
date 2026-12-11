@@ -562,8 +562,10 @@ function renderBills(root, d) {
       <label class="field"><span>Find a guest</span><input id="billQ" type="search" autocomplete="off" placeholder="Name" value="${esc(ui.billQuery || '')}"></label>
       <div id="billList"></div></section>`;
     const listEl = root.querySelector('#billList');
-    const draw = () => { if (listEl.isConnected) listEl.innerHTML = billList(d); };
-    loadBillInfo(d, draw);
+    // The page is built off-screen (app.js), so the first drawing must not wait to be on the page (11/12: the list
+    // stayed empty at every redraw until the stays were asked again). A late answer redraws the list now on screen.
+    const draw = () => { listEl.innerHTML = billList(d); };
+    loadBillInfo(d, () => { const el = listEl.isConnected ? listEl : document.getElementById('billList'); if (el) el.innerHTML = billList(d); });
     root.querySelector('#billQ').addEventListener('input', e => { ui.billQuery = e.target.value; draw(); });
     root.addEventListener('click', e => {
       const b = e.target.closest('[data-open]');
@@ -597,7 +599,7 @@ function renderBills(root, d) {
 // Who sleeps here and leaves when, who is staff (owner 11/12): asked to the sheet, kept 1 minute.
 const billInfo = { data: null, at: 0, loading: false, failed: '' };
 async function loadBillInfo(d, redraw) {
-  if (billInfo.loading || (billInfo.data && Date.now() - billInfo.at < 60000) || billInfo.failed === 'off') return;
+  if (billInfo.loading || (billInfo.at && Date.now() - billInfo.at < (billInfo.failed ? 15000 : 60000)) || billInfo.failed === 'off') return;
   billInfo.loading = true;
   try {
     const token = await tokenFor(d.user.username);

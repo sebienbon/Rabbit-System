@@ -57,6 +57,11 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.screenshot({ path: shots + '/bills-groups.png', fullPage: true });
         assert.match(await desk.textContent('#billList li.co-outside'), /Walk In Pete.*Outside guest/);
         step('Guest bills in groups: leaving today (red) then tomorrow (orange), outside guests (purple), staff, old bills');
+        // 11/12: the page is redrawn off-screen (other tab and back, a sync): the groups must be there at once, not empty.
+        await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell');
+        await desk.click('[data-tab="bills"]'); await desk.waitForSelector('#billList');
+        assert.match(await desk.textContent('#billList'), /Guests in the hostel[\s\S]*Outside guests/, 'the list is empty after a redraw');
+        step('Guest bills: the groups stay after the page is redrawn');
         await desk.click('[data-tab="checkin"]');
         await desk.waitForSelector('text=Leaving today');
         assert.match(await desk.textContent('li:has([data-id="95817014"])'), /Owes Rp 40[.,]000/);
