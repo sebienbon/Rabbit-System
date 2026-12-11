@@ -607,10 +607,11 @@ async function loadBillInfo(d, redraw) {
 }
 const ddmm = ymd => ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : '';
 function billRow(u, opt = {}) {
-  const tag = opt.when === 'today' ? '<span class="cotag today">Check-out today · collect now</span>'
+  const tag = opt.outside ? '<span class="cotag outside">Outside guest · collect now</span>'
+    : opt.when === 'today' ? '<span class="cotag today">Check-out today · collect now</span>'
     : opt.when === 'tomorrow' ? '<span class="cotag tomorrow">Check-out tomorrow</span>'
     : opt.dep ? `<span class="muted small">until ${ddmm(opt.dep)}</span>` : '';
-  return `<li class="${opt.when ? 'co-' + opt.when : ''}"><button type="button" data-open="${esc(u.guest)}">
+  return `<li class="${opt.outside ? 'co-outside' : opt.when ? 'co-' + opt.when : ''}"><button type="button" data-open="${esc(u.guest)}">
     <span><b class="gname">${esc(u.guest)}</b>${u.noShow ? ' ' + NOSHOW_BADGE : ''} ${tag}<small>${opt.room ? esc(opt.room) + ' · ' : ''}${u.count} item${u.count > 1 ? 's' : ''} since ${lineDay(u.oldest)}</small></span>
     <span class="owes">Rp ${money(u.total)}</span></button></li>`;
 }
@@ -635,7 +636,7 @@ function billList(d) {
         const g = groupBills(list, billInfo.data, new Date().toISOString().slice(0, 10));
         const sec = (title, note, rows) => rows.length ? `<h3 class="sub bgroup">${title} <span class="muted">(${rows.length})</span></h3>${note ? `<p class="muted small">${note}</p>` : ''}<ul class="glist">${rows.join('')}</ul>` : '';
         body = sec('Guests in the hostel', 'Leaving soonest first: collect before they go.', g.here.map(x => billRow(x.u, x)))
-          + sec('No booking found', 'Walk-ins, food or boat guests, new names: something bought in the last 2 days.', g.others.map(u => billRow(u)))
+          + sec('Outside guests', 'Not sleeping here (walk-ins, food, boat…), or a name not found in Beds24: they should pay before leaving.', g.others.map(u => billRow(u, { outside: true })))
           + sec('Staff', '', g.staff.map(u => billRow(u)))
           + sec('Old bills', 'Already left (or no booking found for days): to settle.', g.old.map(u => billRow(u)));
       }

@@ -905,3 +905,5 @@ textarea.ganote { font: inherit; }
 .glist li.co-today .gname { color: #b3261e; }
 .glist li.co-tomorrow button { background: #fef3e0; border-left: 4px solid #f29900; padding-left: 8px; }
 .glist li.co-tomorrow .gname { color: #a15c00; }
+.cotag.outside { background: #6b3fa0; color: #fff; }
+.glist li.co-outside button { background: #f3ecfb; border-left: 4px solid #6b3fa0; padding-left: 8px; }
