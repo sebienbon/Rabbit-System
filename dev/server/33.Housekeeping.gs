@@ -242,7 +242,7 @@ var HK = (function () {
     deskUser_(body, ui);
     var today = ymd_(new Date()), list = house_(today, false), marks = marks_(today), map = unitMap_(), guests = values_(GUESTS, 18);
     var stays = list.map(function (b) {
-      return { bookId: b.bookId, names: namesOf_(b, guests), room: place_(b, map).room, departure: b.departure, out: !!marks[b.bookId + '|out'] };
+      return { bookId: b.bookId, names: namesOf_(b, guests), room: place_(b, map).room, departure: b.departure, out: !!marks[b.bookId + '|out'], house: b.house || '' }; // house: 'Volunteer' | 'No booking' (no Beds24 booking)
     });
     var staff = [], da = ss_().getSheetByName('Data activities');
     if (da) da.getRange(2, 11, 29, 1).getValues().forEach(function (r, i) {

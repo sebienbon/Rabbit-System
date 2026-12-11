@@ -28,7 +28,7 @@ export function groupBills(bills, info, todayYmd) {
   for (const u of bills) {
     const k = nameKey(u.guest), s = stays.get(k);
     if (staff.has(k)) out.staff.push(u);
-    else if (s && !s.out) out.here.push({ u, dep: s.departure, room: s.room, when: s.departure <= today ? 'today' : s.departure === addDays(today, 1) ? 'tomorrow' : '' });
+    else if (s && !s.out) out.here.push({ u, dep: s.departure, room: s.room, house: s.house || (/^H/.test(String(s.bookId || '')) && /volunteer/i.test(s.room || '') ? 'Volunteer' : ''), when: s.departure <= today ? 'today' : s.departure === addDays(today, 1) ? 'tomorrow' : '' });
     else if (!s && tsDay(u.newest || u.oldest) >= recent) out.others.push(u);
     else out.old.push(u);
   }

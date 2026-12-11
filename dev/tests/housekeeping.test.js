@@ -244,6 +244,9 @@ test('volunteer: a last day is required; checked in, own bill, In today, then a 
   // the Staff App sees her arrival
   const f = env.call({ action: 'hk_moves', key: env.props.HK_FEED_KEY });
   assert.ok(f.arrivals.some(x => x.bookId === bookId && x.room === 'Volunteer centre' && x.status === 'checked_in'));
+  // Guest bills (owner 11/12): her stay says Volunteer, so her bill gets the tag by itself
+  const hb = env.call({ action: 'hk_bills', token });
+  assert.ok(hb.stays.some(x => x.bookId === bookId && x.house === 'Volunteer' && x.names.includes('Vera Volunteer')), JSON.stringify(hb.stays));
   // Extend refuses her (no Beds24 booking)
   assert.strictEqual(env.call({ action: 'ex_options', token, bookId, nights: 1 }).error, 'no_booking');
 });

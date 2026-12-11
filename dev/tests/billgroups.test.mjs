@@ -25,3 +25,13 @@ test('the Out warning finds the bill by any name of the booking', () => {
   assert.strictEqual(billOf(unpaid, ['Nobody']), null);
   assert.strictEqual(nameKey('Sébastien  LE goff'), nameKey('le Goff Sebastien'));
 });
+
+test('a volunteer checked in (no Beds24 booking) is a guest in the hostel, marked Volunteer', () => {
+  const info = { today: '2026-12-11', staff: [], stays: [
+    { bookId: 'HMX1', names: ['Amelia'], departure: '2026-12-15', room: 'Volunteer centre', out: false, house: 'Volunteer' },
+    { bookId: 'HMX2', names: ['Old Server'], departure: '2026-12-15', room: 'Volunteer centre', out: false },
+    { bookId: '123', names: ['Paying Guest'], departure: '2026-12-15', room: 'Dorm', out: false }] };
+  const g = groupBills([b('Amelia', '20261208'), b('Old Server', '20261208'), b('Paying Guest', '20261208'), b('emilia volunteer', '20261211')], info, '2026-12-11');
+  assert.deepStrictEqual(g.here.map(x => [x.u.guest, x.house]), [['Amelia', 'Volunteer'], ['Old Server', 'Volunteer'], ['Paying Guest', '']]);
+  assert.deepStrictEqual(g.others.map(u => u.guest), ['emilia volunteer'], 'another spelling is not joined');
+});

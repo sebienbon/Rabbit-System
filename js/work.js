@@ -617,7 +617,7 @@ function billRow(u, opt = {}) {
     : opt.when === 'tomorrow' ? '<span class="cotag tomorrow">Check-out tomorrow</span>'
     : opt.dep ? `<span class="muted small">until ${ddmm(opt.dep)}</span>` : '';
   return `<li class="${opt.outside ? 'co-outside' : opt.when ? 'co-' + opt.when : ''}"><button type="button" data-open="${esc(u.guest)}">
-    <span><b class="gname">${esc(u.guest)}</b>${u.noShow ? ' ' + NOSHOW_BADGE : ''} ${tag}<small>${opt.room ? esc(opt.room) + ' · ' : ''}${u.count} item${u.count > 1 ? 's' : ''} since ${lineDay(u.oldest)}</small></span>
+    <span><b class="gname">${esc(u.guest)}</b>${u.noShow ? ' ' + NOSHOW_BADGE : ''}${/volunteer/i.test(opt.house || '') ? ' <span class="cotag vol">Volunteer</span>' : ''} ${tag}<small>${opt.room ? esc(opt.room) + ' · ' : ''}${u.count} item${u.count > 1 ? 's' : ''} since ${lineDay(u.oldest)}</small></span>
     <span class="owes">Rp ${money(u.total)}</span></button></li>`;
 }
 
