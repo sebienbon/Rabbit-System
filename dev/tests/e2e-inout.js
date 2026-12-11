@@ -23,6 +23,13 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
   ] };
   srv.env.ctx.HK_setup();
   srv.env.book['Units'].appendRow(['353330', '1', 'Double inside building', '1', 'Passion', '']);
+  // owner 11/12: unpaid bills for the Guest bills groups and the Out warning
+  let seq = 0;
+  const row = (guest, obj, total, daysAgo) => { const ms = Date.now() - daysAgo * 86400000 - 60000 * ++seq; // each its own line id
+    srv.env.book['Entries'].appendRow([new Date(ms), 'Income', 'Service', obj, 1, total, total, total, 'r1@x', '', 0, 0, guest, 'Unpaid',
+      new Date(ms + 8 * 3600000).toISOString().replace(/\D/g, '').slice(0, 17), '', '']); };
+  row('Sophie James', 'Laundry', 40000, 1); row('Giulia Varcasia', 'Bar', 25000, 0); row('Walk In Pete', 'Restaurant', 30000, 0);
+  row('Boss', 'Bar', 15000, 2); // Boss = Data activities K2 (staff)
   const base = `http://localhost:${srv.port}/`;
   const browser = await chromium.launch(fs.existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] } : {});
   const errors = [];
@@ -39,8 +46,28 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.click('[data-user="ayu"]'); await desk.fill('#p', 'ayu123'); await desk.click('button.primary');
         await desk.fill('#cash', '1387750'); await desk.click('#openForm button.primary');
         await desk.waitForSelector('.sell');
+        await desk.click('[data-tab="bills"]');
+        await desk.waitForSelector('text=Guests in the hostel');
+        const groups = await desk.$$eval('#billList h3', hs => hs.map(h => h.textContent.replace(/\s+/g, ' ').trim()));
+        assert.deepStrictEqual(groups.map(g => g.replace(/ \(\d+\)/, '')), ['Guests in the hostel', 'No booking found', 'Staff', 'Old bills'], JSON.stringify(groups));
+        const here = await desk.$$eval('#billList ul.glist:first-of-type li', ls => ls.map(l => [l.className, l.textContent.replace(/\s+/g, ' ').trim()]));
+        assert.ok(/co-today/.test(here[0][0]) && /Sophie James/.test(here[0][1]) && /Check-out today/.test(here[0][1]), JSON.stringify(here));
+        assert.ok(/co-tomorrow/.test(here[1][0]) && /Giulia Varcasia/.test(here[1][1]) && /Check-out tomorrow/.test(here[1][1]), JSON.stringify(here));
+        assert.match(await desk.textContent('#billList'), /Walk In Pete[\s\S]*Boss[\s\S]*Alice Example/);
+        await desk.screenshot({ path: shots + '/bills-groups.png', fullPage: true });
+        step('Guest bills in groups: leaving today (red) then tomorrow (orange), no booking, staff, old bills');
         await desk.click('[data-tab="checkin"]');
         await desk.waitForSelector('text=Leaving today');
+        assert.match(await desk.textContent('li:has([data-id="95817014"])'), /Owes Rp 40[.,]000/);
+        let asked = '';
+        desk.removeAllListeners('dialog');
+        desk.once('dialog', dl => { asked = dl.message(); dl.dismiss(); });
+        await desk.click('[data-hk="out"][data-id="95817014"]');
+        await desk.waitForTimeout(500);
+        assert.match(asked, /Sophie James still owes Rp 40[.,]000/);
+        assert.strictEqual(srv.env.book['CI_Moves'].data.length, 1, 'cancelled: nothing written');
+        desk.on('dialog', d => d.accept());
+        step('Out with an unpaid bill: red "Owes", and Out asks first (cancel = nothing written)');
         assert.strictEqual(await desk.locator('[data-hk="out"]').count(), 2);
         assert.strictEqual(await desk.locator('[data-hk="in"]').count(), 1);
         await desk.waitForSelector('text=Passion');
@@ -67,7 +94,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
     }
     assert.deepStrictEqual(errors, []);
     console.log('IN / OUT OK');
-  } catch (e) { console.error('FAILED:', e.message, errors); process.exitCode = 1; }
+  } catch (e) { console.error('FAILED:', e.stack, errors); process.exitCode = 1; }
   await browser.close();
   srv.server.close();
 })();

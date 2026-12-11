@@ -5,6 +5,8 @@
 import { api } from './api.js';
 import { tokenFor, logout } from './auth.js';
 import { cooling } from './rooms.js';
+import { billOf } from './billgroups.js';
+import { money } from './shift.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const day = ymd => { if (!ymd) return ''; const [y, m, d] = ymd.split('-'); return `${d}/${m}`; };
@@ -65,9 +67,12 @@ export async function renderCheckin(root, d) {
   const tag = x => x.house ? ` <span class="badge">${esc(x.house)}</span>` : '';
   const untilBtn = x => x.house ? `<button type="button" class="ghost small" data-until="${esc(x.bookId)}" data-dep="${esc(x.departure)}">Change last day</button>` : '';
   const exBtn = x => ci.exOff || x.house ? '' : `<button type="button" class="ghost small" data-ex="${esc(x.bookId)}">Extend</button>`;
+  // owner 11/12: a guest leaving with something unpaid: red "owes" next to Out, and Out asks first
+  const owes = x => d.unpaid ? billOf(d.unpaid, x.names || [x.name]) : null;
+  const owesTag = x => { const o = owes(x); return o ? `<span class="badge bad" title="${esc(o.who.join(', '))}">Owes Rp ${money(o.total)}</span> ` : ''; };
   const markBtn = (x, type) => x.at
     ? `<span class="cidone">✓ ${type === 'in' ? 'In' : 'Out'} ${hm(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</span> <button type="button" class="tool" data-hk="${type}" data-id="${esc(x.bookId)}" data-undo="1">Undo</button>`
-    : `<button type="button" class="${type === 'out' ? 'primary' : 'ghost'} small" data-hk="${type}" data-id="${esc(x.bookId)}">${type === 'in' ? 'In' : 'Out'}</button>`;
+    : `${type === 'out' ? owesTag(x) : ''}<button type="button" class="${type === 'out' ? 'primary' : 'ghost'} small" data-hk="${type}" data-id="${esc(x.bookId)}">${type === 'in' ? 'In' : 'Out'}</button>`;
   // Guests who stay: the cleaning of every 3 days is offered first (owner 24/11). The message leaves from the hostel's
   // own WhatsApp (wa.me link); the guest answers on his page (clean.html) or in WhatsApp, then the desk notes it.
   // Since 10/12 the question leaves by itself around 9:30 (WhatsApp API, 33.Housekeeping.gs): the button stays for the rest.
@@ -223,6 +228,11 @@ export async function renderCheckin(root, d) {
   root.querySelectorAll('[data-hk]').forEach(b => b.onclick = async () => {
     const type = b.dataset.hk, undo = !!b.dataset.undo;
     if (undo && !confirm(`Undo this ${type === 'in' ? 'In' : 'Out'}?`)) return;
+    if (type === 'out' && !undo) {
+      const x = [...(hk.departures || []), ...(hk.stays || [])].find(y => y.bookId === b.dataset.id);
+      const o = x && owes(x);
+      if (o && !confirm(`⚠ ${o.who.join(', ')} still owe${o.who.length > 1 ? '' : 's'} Rp ${money(o.total)} (${o.count} item${o.count > 1 ? 's' : ''}).\n\nCollect it first in Guest bills.\n\nCheck out anyway?`)) return;
+    }
     if (b.dataset.early && !confirm('Check out now? The last day becomes today and the housekeeping is told to clean.')) return;
     b.disabled = true;
     try { ci.hk = await call('hk_mark', { bookId: b.dataset.id, type, undo }); ci.hkError = ''; } catch (e) { ci.hkError = e.message; }

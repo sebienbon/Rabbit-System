@@ -10,6 +10,9 @@ import { renderCheckin } from './checkindesk.js';
 import { renderKasbon, kasbonBusy } from './kasbon.js';
 import { sameExpenses, duplicateText } from './duplicate.js';
 import { renderSafe, safeBusy } from './safe.js';
+import { groupBills } from './billgroups.js';
+import { api } from './api.js';
+import { tokenFor } from './auth.js';
 
 // The work area while a shift is open: Sell, Guest bills, This shift.
 // Everything is written locally first (instant, works offline), then sent.
@@ -56,8 +59,8 @@ async function load(ctx) {
   for (const l of lines) if (l.guest && l.type === 'Income' && l.object !== 'Cash Supply' && !names.has(norm(l.guest))) names.set(norm(l.guest), l.guest);
   const unpaid = new Map();
   for (const l of lines) if (l.type === 'Income' && l.payment === 'Unpaid') {
-    const u = unpaid.get(l.guest) || { guest: l.guest, total: 0, count: 0, oldest: l.ts };
-    u.total += l.total || 0; u.count++; if (l.ts < u.oldest) u.oldest = l.ts;
+    const u = unpaid.get(l.guest) || { guest: l.guest, total: 0, count: 0, oldest: l.ts, newest: l.ts };
+    u.total += l.total || 0; u.count++; if (l.ts < u.oldest) u.oldest = l.ts; if (l.ts > u.newest) u.newest = l.ts;
     if (isNoShow(l)) u.noShow = true;
     unpaid.set(l.guest, u);
   }
@@ -559,7 +562,8 @@ function renderBills(root, d) {
       <label class="field"><span>Find a guest</span><input id="billQ" type="search" autocomplete="off" placeholder="Name" value="${esc(ui.billQuery || '')}"></label>
       <div id="billList"></div></section>`;
     const listEl = root.querySelector('#billList');
-    const draw = () => { listEl.innerHTML = billList(d); };
+    const draw = () => { if (listEl.isConnected) listEl.innerHTML = billList(d); };
+    loadBillInfo(d, draw);
     root.querySelector('#billQ').addEventListener('input', e => { ui.billQuery = e.target.value; draw(); });
     root.addEventListener('click', e => {
       const b = e.target.closest('[data-open]');
@@ -590,6 +594,27 @@ function renderBills(root, d) {
   renderBill(root, d, guest);
 }
 
+// Who sleeps here and leaves when, who is staff (owner 11/12): asked to the sheet, kept 1 minute.
+const billInfo = { data: null, at: 0, loading: false, failed: '' };
+async function loadBillInfo(d, redraw) {
+  if (billInfo.loading || (billInfo.data && Date.now() - billInfo.at < 60000) || billInfo.failed === 'off') return;
+  billInfo.loading = true;
+  try {
+    const token = await tokenFor(d.user.username);
+    billInfo.data = await api('hk_bills', { token }, 30000); billInfo.at = Date.now(); billInfo.failed = '';
+  } catch (e) { billInfo.failed = e.code === 'unknown_action' ? 'off' : (e.message || 'offline'); billInfo.at = Date.now(); }
+  finally { billInfo.loading = false; redraw(); }
+}
+const ddmm = ymd => ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : '';
+function billRow(u, opt = {}) {
+  const tag = opt.when === 'today' ? '<span class="cotag today">Check-out today · collect now</span>'
+    : opt.when === 'tomorrow' ? '<span class="cotag tomorrow">Check-out tomorrow</span>'
+    : opt.dep ? `<span class="muted small">until ${ddmm(opt.dep)}</span>` : '';
+  return `<li class="${opt.when ? 'co-' + opt.when : ''}"><button type="button" data-open="${esc(u.guest)}">
+    <span><b class="gname">${esc(u.guest)}</b>${u.noShow ? ' ' + NOSHOW_BADGE : ''} ${tag}<small>${opt.room ? esc(opt.room) + ' · ' : ''}${u.count} item${u.count > 1 ? 's' : ''} since ${lineDay(u.oldest)}</small></span>
+    <span class="owes">Rp ${money(u.total)}</span></button></li>`;
+}
+
 function billList(d) {
   {
     const q = norm(d.ui.billQuery);
@@ -602,9 +627,18 @@ function billList(d) {
       }).join('')}</ul>` : '<p class="muted">No guest with that name.</p>';
     } else {
       const list = [...d.unpaid.values()].sort((a, b) => (a.oldest < b.oldest ? -1 : 1));
-      body = list.length ? `<h3 class="sub">Open bills</h3><ul class="glist">${list.map(u => `<li><button type="button" data-open="${esc(u.guest)}">
-          <span>${esc(u.guest)}${u.noShow ? ' ' + NOSHOW_BADGE : ''}<small>${u.count} item${u.count > 1 ? 's' : ''} since ${lineDay(u.oldest)}</small></span><span class="owes">Rp ${money(u.total)}</span></button></li>`).join('')}</ul>`
-        : '<p class="muted">No open bills. Every sale is paid.</p>';
+      if (!list.length) body = '<p class="muted">No open bills. Every sale is paid.</p>';
+      else if (!billInfo.data) { // the stays are not known (loading, offline, old script): one list as before
+        body = `${billInfo.loading || !billInfo.at ? '<p class="muted small">Looking who is in the hostel…</p>' : `<p class="muted small">Could not group the bills (${esc(billInfo.failed)}).</p>`}
+          <h3 class="sub">Open bills</h3><ul class="glist">${list.map(u => billRow(u)).join('')}</ul>`;
+      } else {
+        const g = groupBills(list, billInfo.data, new Date().toISOString().slice(0, 10));
+        const sec = (title, note, rows) => rows.length ? `<h3 class="sub bgroup">${title} <span class="muted">(${rows.length})</span></h3>${note ? `<p class="muted small">${note}</p>` : ''}<ul class="glist">${rows.join('')}</ul>` : '';
+        body = sec('Guests in the hostel', 'Leaving soonest first: collect before they go.', g.here.map(x => billRow(x.u, x)))
+          + sec('No booking found', 'Walk-ins, food or boat guests, new names: something bought in the last 2 days.', g.others.map(u => billRow(u)))
+          + sec('Staff', '', g.staff.map(u => billRow(u)))
+          + sec('Old bills', 'Already left (or no booking found for days): to settle.', g.old.map(u => billRow(u)));
+      }
     }
     return body;
   }

@@ -6,6 +6,8 @@
  *
  * Desk (a reception session token), Check-in tab:
  *   {action:"hk_day", token, fresh}                → {today, hour, arrivals:[…], departures:[…]} with who is In / Out
+ *   {action:"hk_bills", token}                     → {today, stays:[{bookId, names, room, departure, out}], staff:[names]}: for the
+ *                                                    Guest bills groups (owner 11/12): who sleeps here and leaves when, who is staff
  *   {action:"hk_mark", token, bookId, type:"in"|"out", undo}  → the receptionist taps In (guest arrived) or Out
  *                                                    (guest left, bags out); one line in the tab CI_Moves, never changed
  * Staff App (its own key, Script Property HK_FEED_KEY; read only, no personal data: no passport, email, phone, amounts):
@@ -204,16 +206,17 @@ var HK = (function () {
   function day(body, ui) {
     deskUser_(body, ui);
     var now = new Date(), today = ymd_(now), list = house_(today, !!body.fresh), marks = marks_(today), map = unitMap_();
+    var everyone = values_(GUESTS, 18);
     function line(b, type) {
       var p = place_(b, map), k = marks[b.bookId + '|' + type];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, guests: b.guests, arrival: b.arrival, departure: b.departure,
-        at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '' };
+        at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '', names: namesOf_(b, everyone) };
     }
     var byName = function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; };
     var due = due_(today), guests = values_(GUESTS, 18);
     var stays = list.filter(function (b) { return b.kind === 'stay'; }).map(function (b) {
       var p = place_(b, map), a = marks[b.bookId + '|ask'], c = marks[b.bookId + '|clean'];
-      return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure,
+      return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure, names: namesOf_(b, guests),
         due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, askedBy: a ? a.by : '', answer: c ? c.answer : null,
         waFail: marks[b.bookId + '|wafail'] && !a ? marks[b.bookId + '|wafail'].by : '',
         answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '' };
@@ -221,6 +224,31 @@ var HK = (function () {
     return { today: today, checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due,
       arrivals: list.filter(function (b) { return b.kind === 'arrival'; }).map(function (b) { return line(b, 'in'); }).sort(byName),
       departures: list.filter(function (b) { return b.kind === 'departure'; }).map(function (b) { return line(b, 'out'); }).sort(byName) };
+  }
+  /** The names that can carry a bill for a booking (owner 11/12): its own + the people checked in on it. */
+  function namesOf_(b, guests) {
+    var names = [b.name];
+    guests.forEach(function (r) {
+      if (String(r[2]) === b.bookId && ['removed', 'cancelled', 'expired'].indexOf(String(r[12])) < 0) [String(r[3]), String(r[4])].forEach(function (n) { if (n && names.indexOf(n) < 0) names.push(n); });
+    });
+    return names;
+  }
+  /**
+   * Guest bills in groups (owner 11/12): every booking here today (arriving, staying, leaving) with the names that can
+   * carry a bill (the booking's name + the people checked in on it, companions included), its last day and whether it is
+   * already Out; and the staff (Data activities, column K: K2 and K5:K30, like the guests list).
+   */
+  function bills(body, ui) {
+    deskUser_(body, ui);
+    var today = ymd_(new Date()), list = house_(today, false), marks = marks_(today), map = unitMap_(), guests = values_(GUESTS, 18);
+    var stays = list.map(function (b) {
+      return { bookId: b.bookId, names: namesOf_(b, guests), room: place_(b, map).room, departure: b.departure, out: !!marks[b.bookId + '|out'] };
+    });
+    var staff = [], da = ss_().getSheetByName('Data activities');
+    if (da) da.getRange(2, 11, 29, 1).getValues().forEach(function (r, i) {
+      var n = String(r[0]).trim(); if (n && i !== 1 && i !== 2) staff.push(n); // i 1, 2 = K3 Food, K4 Kos kosan
+    });
+    return { today: today, stays: stays, staff: staff };
   }
   function mark(body, ui) {
     var u = deskUser_(body, ui);
@@ -464,6 +492,7 @@ var HK = (function () {
     var a = String(body.action);
     if (a === 'hk_moves') return moves(body);
     if (a === 'hk_day') return day(body, ui);
+    if (a === 'hk_bills') return bills(body, ui);
     if (a === 'hk_mark') return mark(body, ui);
     if (a === 'hk_ask') return ask(body, ui);
     if (a === 'hk_asked') return asked(body, ui);

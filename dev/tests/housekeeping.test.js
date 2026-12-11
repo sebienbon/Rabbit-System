@@ -333,3 +333,16 @@ test('cleaning question by the WhatsApp API every morning (owner 10/12): test mo
   env.ctx.HK_waSetup(); env.ctx.HK_waSetup();
   assert.deepStrictEqual(env.triggers.filter(t => t.fn === 'HK_waMorning').map(t => [t.hour, t.minute, t.every]), [[9, 30, 1]]);
 });
+
+test('owner 11/12: hk_bills gives every booking here with its names, last day and Out, plus the staff', () => {
+  const env = env0(HOUSE), token = login(env, 'ayu');
+  let r = env.call({ action: 'hk_bills', token });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual(r.stays.map(s => [s.names[0], s.departure, s.out]).sort(), [['Anna Out', TODAY, false], ['Ben In', TOMORROW, false], ['Cleo Stay', TOMORROW, false]]);
+  env.call({ action: 'hk_mark', token, bookId: '1', type: 'out' });
+  r = env.call({ action: 'hk_bills', token });
+  assert.strictEqual(r.stays.find(s => s.bookId === '1').out, true);
+  assert.ok(Array.isArray(r.staff));
+  assert.deepStrictEqual(env.call({ action: 'hk_day', token }).departures[0].names, ['Anna Out'], 'hk_day lines carry the names too (Out warning)');
+  assert.strictEqual(env.call({ action: 'hk_bills', token: login(env, 'gear1') }).error, 'forbidden');
+});

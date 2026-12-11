@@ -896,3 +896,12 @@ textarea.ganote { font: inherit; }
 .metick input { flex: 1; min-width: 200px; }
 .meunpaid { border-collapse: collapse; margin: 8px 0; width: 100%; }
 .meunpaid td { padding: 4px 8px; border-bottom: 1px solid var(--line); }
+/* Guest bills in groups (owner 11/12): leaving today red, tomorrow orange */
+.bgroup { margin-top: 18px; }
+.cotag { display: inline-block; font-size: .78rem; font-weight: 800; padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; }
+.cotag.today { background: #d93025; color: #fff; }
+.cotag.tomorrow { background: #f29900; color: #fff; }
+.glist li.co-today button { background: #fdecea; border-left: 4px solid #d93025; padding-left: 8px; }
+.glist li.co-today .gname { color: #b3261e; }
+.glist li.co-tomorrow button { background: #fef3e0; border-left: 4px solid #f29900; padding-left: 8px; }
+.glist li.co-tomorrow .gname { color: #a15c00; }
