@@ -465,6 +465,74 @@ test('email asking for dates: Beds24 failing or dates in the past → no availab
   assert.match(String(env.book['UI_Messages'].getRange(3, 15).getValue()), /We check/);
 });
 
+test('monthly review: team answers of last month → mail to the owner; his reply by the hostel mailbox → UI_AIUpdates, read before the Doc', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  const kind = b => Object.keys(b.output_config.format.schema.properties).join();
+  sync(env);   // creates the tab
+  const msgs = env.book['UI_Messages'];
+  // November: a guest question, an answer typed at the desk, an AI draft sent unchanged, an automatic message
+  msgs.appendRow(['1', '700', '2026-11-05T02:00:00Z', 'guest', 'Is there a dryer?', false, 'Anna', 'booking', '', '', '', '', '', '', '[{"label":"x","text":"Same text"}]', '']);
+  msgs.appendRow(['2', '700', '2026-11-05T03:00:00Z', 'host', 'No dryer, but laundry is ready in 12 hours now.', true, 'Anna', 'booking', '', '', '', '', '', 'Ayu', '', '']);
+  msgs.appendRow(['3', '701', '2026-11-06T02:00:00Z', 'guest', 'Towels?', false, 'Bob', 'booking', '', '', '', '', '', '', '[{"label":"x","text":"Same text"}]', '']);
+  msgs.appendRow(['4', '701', '2026-11-06T03:00:00Z', 'host', 'Same text', true, 'Bob', 'booking', '', '', '', '', '', 'Ayu', '', '']);
+  msgs.appendRow(['5', '702', '2026-11-07T03:00:00Z', 'host', 'Welcome to the Rabbit Tree!', true, 'Cy', 'booking', '', '', '', '', '', '', '', '']);
+  msgs.appendRow(['6', '703', '2026-10-07T03:00:00Z', 'host', 'October answer', true, 'Di', 'booking', '', '', '', '', '', 'Ayu', '', '']);
+  env.ai.reply = b => kind(b) === 'items' ? { items: [{ fact: 'Laundry is ready in about 12 hours.', docSays: 'Ready in about 24 hours.' }, { fact: 'Bikes have baskets.', docSays: '' }] }
+    : kind(b) === 'updates' ? { updates: [{ n: 1, text: 'Laundry is ready in about 12 hours.' }, { n: 9, text: 'bad number' }] }
+    : { suggestions: [{ label: 'Laundry', text: 'Ready in 12 hours.' }] };
+  // not before 9am on the 1st, then once
+  env.ctx.MESSAGES._clock(() => new Date('2026-12-01T00:30:00Z'));   // 8.30am hostel time
+  env.props.MSG_REFRESH = 'RT';
+  env.ctx.MSG_poll();
+  assert.strictEqual(env.mails.length, 0);
+  env.ctx.MESSAGES._clock(() => new Date('2026-12-01T02:00:00Z'));
+  assert.match(env.ctx.MSG_poll(), /review: 2 item\(s\) mailed to the owner \(1 answer\(s\) read\)/);
+  const q = env.ai.calls.filter(c => kind(c.body) === 'items')[0].body.messages[0].content;
+  assert.match(q, /TEAM: No dryer, but laundry is ready in 12 hours now/);
+  assert.doesNotMatch(q, /Same text|Welcome to|October answer/, 'AI draft sent as it was, automatic message, other month: left out');
+  const m = env.mails[0];
+  assert.deepStrictEqual([m.to, m.replyTo], ['sebien.legoff@gmail.com', 'therabbittreegilimeno@gmail.com']);
+  assert.match(m.subject, /2026-11 \[RT-REVIEW [0-9a-f]{8}\]$/);
+  assert.match(m.body, /1\. Laundry is ready in about 12 hours\.\n   \(Le Doc dit : Ready in about 24 hours\.\)/);
+  env.ctx.MSG_poll();
+  assert.strictEqual(env.mails.length, 1, 'once a month');
+  const code = /RT-REVIEW (\w+)/.exec(m.subject)[1];
+  // a stranger using the subject: ignored, not a guest mail either
+  let r = sync(env, { mails: [mail('e1e2e3e4e5', { thread: 'cc00cc00cc00', email: 'x@evil.com', subject: 'Re: ' + m.subject, text: '1 oui' })] });
+  assert.strictEqual(r.added, 0); assert.strictEqual(r.review, 'ignored');
+  assert.strictEqual(env.book['UI_AIUpdates'], undefined);
+  // the owner's reply
+  r = sync(env, { mails: [mail('e1e2e3e4e6', { thread: 'cc00cc00cc01', email: 'sebien.legoff@gmail.com', name: 'Seb', subject: 'Re: ' + m.subject, text: '1 oui, 2 non' })] });
+  assert.strictEqual(r.added, 0, 'not shown as a guest mail');
+  assert.strictEqual(r.review, '1 update(s)');
+  const a = env.ai.calls.filter(c => kind(c.body) === 'updates')[0].body.messages[0].content;
+  assert.match(a, /1\. Laundry[\s\S]*2\. Bikes have baskets[\s\S]*<owner_reply>\n1 oui, 2 non/);
+  const up = env.book['UI_AIUpdates'];
+  assert.strictEqual(up.getLastRow(), 2);
+  assert.deepStrictEqual(up.getRange(2, 2, 1, 3).getValues()[0], ['2026-11', 1, 'Laundry is ready in about 12 hours.']);
+  assert.match(env.mails[1].subject, /1 ajout/);
+  // answered once only
+  sync(env, { mails: [mail('e1e2e3e4e7', { thread: 'cc00cc00cc01', email: 'sebien.legoff@gmail.com', subject: 'Re: ' + m.subject, text: '2 oui' })] });
+  assert.strictEqual(up.getLastRow(), 2);
+  // the drafts read the updates before the Doc
+  msgs.appendRow(['9', '704', '2026-12-01T01:00:00Z', 'guest', 'When is my laundry ready?', false, 'Eve', 'booking', '', '', '', '', '', '', '', '']);
+  env.ctx.MSG_poll();
+  const d = env.ai.calls[env.ai.calls.length - 1].body.system;
+  assert.match(d, /Updates validated by the owner[^\n]*\n- Laundry is ready in about 12 hours\.\n\nCheck-in is guaranteed from 2pm/);
+});
+
+test('Flying Boat is a dorm: priced by the bed for an email', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  const kind = b => Object.keys(b.output_config.format.schema.properties).join();
+  env.ai.reply = b => kind(b) === 'guest' ? { guest: true } : kind(b).startsWith('asks') ? { asks: true, checkIn: '2026-12-20', checkOut: '2026-12-22', people: 2 }
+    : { suggestions: [{ label: 'x', text: 'y' }] };
+  env.ctx.MESSAGES._offer((f, l, people) => people === 1 ? { 353329: { avail: 4, price: 210600 } } : {});
+  sync(env, { mails: [mail('a1b2c3d4e5')] });
+  assert.match(env.ai.calls[2].body.messages[0].content, /Room 353329 \(dorm\): 4 bed\(s\) free, 210600 IDR in total per bed/);
+});
+
 test('email not from a guest (Claude says no): not kept; without AI key everything is kept', () => {
   const env = mailEnv();
   env.props.AI_KEY = 'k';
