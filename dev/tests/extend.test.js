@@ -120,6 +120,8 @@ test('nothing free → full; two people on a dorm booking or nights already book
   assert.strictEqual(env.call({ action: 'ex_book', key: KEY, nights: 1, choice: 'same' }).error, 'gone');
   env = env0({ booking: { numAdult: 2 } });
   assert.strictEqual(env.call({ action: 'ex_options', key: KEY, nights: 1 }).options.why, 'group');
+  env = env0({ booking: { numAdult: 2, roomId: 353329 } });   // Flying Boat is a dorm too (owner 12/12)
+  assert.strictEqual(env.call({ action: 'ex_options', key: KEY, nights: 1 }).options.why, 'group');
   env = env0({ others: [{ roomId: '460592', bookId: '777', unitId: '2', firstNight: TOMORROW, lastNight: plus(TOMORROW, 3), email: 'ana@x.com', name: 'Ana Lopez' }] });
   assert.strictEqual(env.call({ action: 'ex_options', key: KEY, nights: 1 }).options.why, 'already');
 });

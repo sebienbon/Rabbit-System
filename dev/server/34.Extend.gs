@@ -26,7 +26,7 @@ var EXTEND = (function () {
     'Nights', 'Total (direct price)', 'Mode'];
   var TZ = 'Asia/Singapore';
   // Beds24 room types (roomId) — see dev/notes/systeme-reception-beds24.md §2.3 and §6.1
-  var DORMS = ['353054', '460594', '460592', '460593', '353328', '460595']; // sold by the bed: another bed = same room
+  var DORMS = ['353054', '460594', '460592', '460593', '353328', '460595', '353329']; // sold by the bed: another bed = same room (Flying Boat 353329 added 12/12)
   var FEMALE = ['353054', '353328'];                                         // Familly Rabbit Cave, Gd Ma Female Dorm
 
   function err_(code, message) { var e = new Error(message || code); e.apiCode = code; return e; }
