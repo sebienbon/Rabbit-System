@@ -329,3 +329,16 @@ test('price: the 5-minute poll does it once a day, only when PRICE_ON = yes', ()
   env.ctx.MESSAGES._clock(() => new Date('2026-12-11T12:00:00Z'));
   assert.match(env.ctx.MSG_poll(), /475\.000rp written/);
 });
+
+test('AI: the room booked is given by name (Data activities S/U), "unknown" when not found', () => {
+  let env = aiEnv();
+  env.book['Data activities'].getRange(2, 19, 2, 3).setValues([['Tree House', 'Card', '460595'], ['Bola Bola', 'Wise', '460592']]);
+  env.b24.bookings['111'].roomId = 460595;
+  env.ctx.MSG_connect('GOOD');
+  assert.match(env.ai.calls[0].body.messages[0].content, /\nRoom booked: Tree House\n/);
+  assert.match(env.ai.calls[0].body.system, /give both cases/);
+  env = aiEnv();
+  env.b24.bookings['111'].roomId = 999;
+  env.ctx.MSG_connect('GOOD');
+  assert.match(env.ai.calls[0].body.messages[0].content, /\nRoom booked: unknown\n/);
+});
