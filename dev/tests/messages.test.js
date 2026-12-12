@@ -531,6 +531,7 @@ test('Flying Boat is a dorm: priced by the bed for an email', () => {
   env.ctx.MESSAGES._offer((f, l, people) => people === 1 ? { 353329: { avail: 4, price: 210600 } } : {});
   sync(env, { mails: [mail('a1b2c3d4e5')] });
   assert.match(env.ai.calls[2].body.messages[0].content, /Room 353329 \(dorm\): 4 bed\(s\) free, 210600 IDR in total per bed/);
+  assert.match(env.ai.calls[2].body.system, /greeting alone on the first line[\s\S]*one item per line[\s\S]*"The Rabbit Tree team" alone on the last line/, 'drafts laid out with line breaks (owner 12/12)');
 });
 
 test('email not from a guest (Claude says no): not kept; without AI key everything is kept', () => {

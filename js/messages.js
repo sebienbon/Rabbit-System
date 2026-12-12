@@ -62,13 +62,15 @@ export async function messagesBanner(ui) {
 }
 
 const isBooking = t => /booking/i.test(String(t.channel || ''));
+/** Height of the answer box: the whole text visible once a suggestion is chosen (3 to 18 lines, owner 12/12). */
+const rowsFor = text => Math.min(18, Math.max(3, String(text || '').split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 70)), 0) + 1));
 /** The answer box of an open conversation: suggestions (later), quick replies, the text, Send. */
 function replyBox(ui, st, t) {
   const draft = (ui.msgDraft || {})[t.bookingId] || '';
   const chips = [...(t.suggestions || []).map(x => ({ label: '✨ ' + (x.label || 'Suggestion'), text: x.text || x })), ...(st.replies || [])];
   return `<div class="msgreply">
     ${chips.length ? `<div class="msgchips">${chips.map((c, i) => `<button type="button" class="ghost small" data-msg="chip" data-book="${esc(t.bookingId)}" data-i="${i}" title="${esc(c.text)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
-    <textarea rows="3" maxlength="2000" data-msgtext="${esc(t.bookingId)}" placeholder="Write an answer to ${esc(who(t))}…" aria-label="Answer">${esc(draft)}</textarea>
+    <textarea rows="${rowsFor(draft)}" maxlength="2000" data-msgtext="${esc(t.bookingId)}" placeholder="Write an answer to ${esc(who(t))}…" aria-label="Answer">${esc(draft)}</textarea>
     <div class="msgsend"><span class="muted small">${isBooking(t) ? 'Booking.com: no web links, no * or @.' : t.mail ? 'Sent by email from the hostel address (within 5 minutes).' : 'Sent in ' + esc(channelName(t.channel)) + ' through Beds24.'}</span>
       <button type="button" class="primary small" data-msg="send" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>${ui.msgSending ? 'Sending…' : 'Send'}</button></div></div>`;
 }
@@ -120,7 +122,7 @@ async function answer(ui, render, a, b) {
     const chips = [...(t.suggestions || []).map(x => ({ text: x.text || x })), ...(st.replies || [])];
     const c = chips[Number(b.dataset.i)]; if (!c) return;
     const cur = (ui.msgDraft[id] || '').trim();
-    ui.msgDraft[id] = cur ? cur + '\n' + c.text : c.text;
+    ui.msgDraft[id] = cur ? cur + '\n\n' + c.text : c.text;
     await render();
     const nb = document.querySelector(`[data-msgtext="${CSS.escape(id)}"]`); if (nb) { nb.focus(); nb.setSelectionRange(nb.value.length, nb.value.length); }
     return;
@@ -168,6 +170,7 @@ export function bindMessages(getUi, render) {
     const box = e.target.closest && e.target.closest('[data-msgtext]');
     if (!box) return;
     const ui = getUi(); ui.msgDraft = ui.msgDraft || {}; ui.msgDraft[box.dataset.msgtext] = box.value;
+    const r = rowsFor(box.value); if (r > box.rows) box.rows = r;   // grows while typing, never jumps smaller
   });
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-msg]');
