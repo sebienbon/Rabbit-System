@@ -302,17 +302,17 @@ var MESSAGES = (function () {
   // Short card of each room sold in Beds24 (website + the owner's room cards, scores out of 5, checked by the owner 12/12).
   // Shown next to each free room of an availability, and for the room a guest booked.
   var ROOM_CARD = {
-    '460595': 'Tree House: fan dorm, 5 single beds, a fan for each bed, lockers, shared bathroom; access by a ladder staircase.',
+    '460595': 'Tree House: fan dorm, 5 single beds, a fan for each bed, lockers, shared bathroom; access by a ladder staircase. Less comfortable (fan only), quite fun. Accessibility 1/5, fun 4/5.',
     '353329': 'Flying Boat: bamboo boat-shaped room hanging above the common area, in the heart of the hostel life; 2 single beds, a big fan for each bed, no window, shared bathroom. Accessibility 1/5, space 2/5, privacy 1/5, fun 2/5.',
     '353328': 'Grandma Room: female dorm, 2 single beds, AC, window on the courtyard, retro decor, shared bathroom. Accessibility 3/5, space 3/5, privacy 2/5, fun 4/5.',
     '353054': 'Family Rabbit Cave: female dorm, 3 single beds, AC, window, lots of storage, very quiet, next to the shared bathrooms. Accessibility 4/5, space 3/5, privacy 2/5, fun 2/5.',
     '460594': 'Twin Rabbit Cave: dorm for 2, 2 single beds, AC, no window, opens onto the courtyard, sand-and-stone walls keep it cool, shared bathroom. Accessibility 4/5, space 1/5, privacy 2/5, fun 2/5.',
     '460592': 'Bola Bola: dorm, beds for 3 over a giant ball pit, AC, no window, shared bathroom. Accessibility 1/5, space 1/5, privacy 1/5, fun 4/5.',
-    '460593': 'Pillow Room: dorm, 3 beds, AC, escape-game room (the pillows are locked in a net), shared bathroom.',
+    '460593': 'Pillow Room: dorm, 3 beds, AC, comfortable, shared bathroom; escape-game room, very fun when the game works, but the game is not active at the moment (never promise it). Accessibility 3/5.',
     '460596': 'Bird Nest: private room, queen bed or 2 single beds, fans and mosquito nets, window with the best view of the hostel (Lombok mountains), access by a ladder, shared bathroom. Accessibility 1/5, space 2/5, privacy 3/5, fun 3/5.',
     '353330': 'Private double room in the main building (Passion Room or Bamboo Forest 1, first floor above the garden): double bed, AC, window, private bathroom. Accessibility 4/5, space 4/5, privacy 4/5, fun 3/5.',
     '460597': 'Private double room in a separate building, 40-45 m from the main building (Rabbit Dream with its small terrace, or Bamboo Forest 2): double bed, AC, window, private bathroom. Accessibility 5/5, space 5/5, privacy 4/5, fun 2/5.',
-    '353950': 'Monk: private single room, 1 single bed, AC shared through a vent, no window, very dark and quiet, shared bathroom, no towel provided.'
+    '353950': 'Monk: private single room, 1 single bed, AC, small but comfortable, no window, shared bathroom, no towel provided; the best sleep of the hostel, pitch black and very little noise from outside. Accessibility 5/5, space 1/5.'
   };
   function card_(rid) { return ROOM_CARD[String(rid)] || ''; }
   var offer_ = function (first, last, people) { return B24.offer(props_().getProperty('B24_PROP_ID') || PROP_ID, first, last, people, 0).rooms; };

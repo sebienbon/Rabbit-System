@@ -335,7 +335,7 @@ test('AI: the room booked is given by name (Data activities S/U), "unknown" when
   env.book['Data activities'].getRange(2, 19, 2, 3).setValues([['Tree House', 'Card', '460595'], ['Bola Bola', 'Wise', '460592']]);
   env.b24.bookings['111'].roomId = 460595;
   env.ctx.MSG_connect('GOOD');
-  assert.match(env.ai.calls[0].body.messages[0].content, /\nRoom booked: Tree House \(Tree House: fan dorm, 5 single beds[^\n]*ladder staircase\.\)\n/);
+  assert.match(env.ai.calls[0].body.messages[0].content, /\nRoom booked: Tree House \(Tree House: fan dorm, 5 single beds[^\n]*ladder staircase\. Less comfortable \(fan only\)[^\n]*\)\n/);
   assert.match(env.ai.calls[0].body.system, /give both cases/);
   env = aiEnv();
   env.b24.bookings['111'].roomId = 999;
