@@ -4,17 +4,20 @@
 // The list comes with every pull (kv messages, from 37.Messages.gs, which reads Beds24 every 5 minutes).
 // Under the answer box: automatic suggestions (none yet, owner 11/12 "prévoir") then the quick replies of the tab UI_Replies.
 // Hostelworld does not share its messages: they stay in the Hostelworld Inbox.
+// Emails of the hostel mailbox (owner 12/12): same list, channel 'email'; an answer is sent from the hostel address
+// by the mailbox script within 5 minutes ("waiting to be sent" until then). WhatsApp: on the reception phone (a line
+// at the top of the window says it, owner 12/12).
 import { db } from './db.js';
 import { api } from './api.js';
 import { tokenFor } from './auth.js';
 import { notifyOnce } from './gearcore.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const CHANNELS = { booking: 'Booking.com', bookingcom: 'Booking.com', airbnb: 'Airbnb', expedia: 'Expedia', vrbo: 'Vrbo' };
+const CHANNELS = { booking: 'Booking.com', bookingcom: 'Booking.com', airbnb: 'Airbnb', expedia: 'Expedia', vrbo: 'Vrbo', email: 'Email' };
 export const channelName = c => CHANNELS[String(c || '').toLowerCase().replace(/[^a-z]/g, '')] || (c ? String(c) : 'Beds24');
 const when = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const dm = ymd => /^\d{4}-\d\d-\d\d/.test(ymd || '') ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : '';
-const who = t => t.guest || `Booking ${t.bookingId}`;
+const who = t => t.guest || (t.mail ? 'Email' : `Booking ${t.bookingId}`);
 
 // ---------- the alert: once per new message on this computer ----------
 const ALERTED = 'rabbitMsgAlerted';
@@ -66,7 +69,7 @@ function replyBox(ui, st, t) {
   return `<div class="msgreply">
     ${chips.length ? `<div class="msgchips">${chips.map((c, i) => `<button type="button" class="ghost small" data-msg="chip" data-book="${esc(t.bookingId)}" data-i="${i}" title="${esc(c.text)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
     <textarea rows="3" maxlength="2000" data-msgtext="${esc(t.bookingId)}" placeholder="Write an answer to ${esc(who(t))}…" aria-label="Answer">${esc(draft)}</textarea>
-    <div class="msgsend"><span class="muted small">${isBooking(t) ? 'Booking.com: no web links, no * or @.' : 'Sent in ' + esc(channelName(t.channel)) + ' through Beds24.'}</span>
+    <div class="msgsend"><span class="muted small">${isBooking(t) ? 'Booking.com: no web links, no * or @.' : t.mail ? 'Sent by email from the hostel address (within 5 minutes).' : 'Sent in ' + esc(channelName(t.channel)) + ' through Beds24.'}</span>
       <button type="button" class="primary small" data-msg="send" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>${ui.msgSending ? 'Sending…' : 'Send'}</button></div></div>`;
 }
 
@@ -79,18 +82,19 @@ function messagesPanel(ui, st) {
       ${t.isNew ? '<span class="msgdot" aria-label="new"></span>' : ''}<span class="msgch">${esc(channelName(t.channel))}</span>
       <b>${esc(who(t))}</b><span class="muted small">${t.arrival ? esc(dm(t.arrival)) + '–' + esc(dm(t.departure)) : ''}</span>
       <span class="msgwhen">${esc(when(t.last))}</span></button>`;
-    const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree' + (m.by ? ' (' + esc(m.by) + ')' : '')} · ${esc(when(m.at))}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
+    const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree' + (m.by ? ' (' + esc(m.by) + ')' : '')} · ${esc(when(m.at))}${m.pending ? ' · waiting to be sent…' : ''}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
       ${replyBox(ui, st, t)}
-      <p class="muted small">Booking ${esc(t.bookingId)}. ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>`
+      <p class="muted small">${t.mail ? 'Email conversation.' : 'Booking ' + esc(t.bookingId) + '.'} ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>`
       : `<p class="msgpeek">${last.from === 'guest' ? '' : '↩ '}${esc(String(last.text || '').slice(0, 140))}</p>`;
     return `<li class="msgthread${t.isNew ? ' new' : ''}">${head}${body}</li>`;
   }).join('');
   return `<section class="card msgpanel">
-    <div class="mehdr"><h2>Guest messages <span class="muted small">Booking.com · Airbnb · Expedia</span></h2>
+    <div class="mehdr"><h2>Guest messages <span class="muted small">Booking.com · Airbnb · Expedia${st.mailOn ? ' · Email' : ''}</span></h2>
       <button type="button" class="ghost small" data-msg="close">Close</button></div>
+    <p class="msgwa small">WhatsApp messages are not here: answer them on the reception phone.</p>
     ${ui.msgError ? `<p class="error" role="alert">${esc(ui.msgError)}</p>` : ''}
     ${ui.msgNotice && !ui.msgError ? `<p class="note ok" role="status">${esc(ui.msgNotice)}</p>` : ''}
-    <p class="muted small">Read in Beds24 every 5 minutes${st.lastPoll ? ` (last: ${esc(when(st.lastPoll))})` : ''}. Hostelworld messages are only in the Hostelworld Inbox.</p>
+    <p class="muted small">Read in Beds24 every 5 minutes${st.lastPoll ? ` (last: ${esc(when(st.lastPoll))})` : ''}. ${st.mailOn ? ` Emails every 5 minutes${st.mailLastSync ? ` (last: ${esc(when(st.mailLastSync))})` : ' (the mailbox has not called yet)'}.` : ''} Hostelworld messages are only in the Hostelworld Inbox.</p>
     ${threads.length ? `<ul class="msgthreads">${list}</ul>` : '<p class="muted">No message in the last 14 days.</p>'}</section>`;
 }
 
@@ -99,7 +103,7 @@ export async function messagesIcon() {
   const st = await db.get('messages');
   if (!st || !st.on) return '';
   const n = st.newCount || 0;
-  return `<button type="button" class="msgicon${n ? ' has' : ''}" data-msg="open" title="Guest messages (Booking.com, Airbnb, Expedia)" aria-label="Guest messages${n ? `, ${n} unread` : ''}">✉${n ? `<span class="msgbadge">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
+  return `<button type="button" class="msgicon${n ? ' has' : ''}" data-msg="open" title="Guest messages (Booking.com, Airbnb, Expedia, email)" aria-label="Guest messages${n ? `, ${n} unread` : ''}">✉${n ? `<span class="msgbadge">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
 }
 
 /** A quick reply / suggestion into the box (editable before Send), or Send. */

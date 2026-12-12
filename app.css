@@ -865,6 +865,7 @@ textarea.ganote { font: inherit; }
 .msgchat li.h { justify-self: end; background: var(--ok-bg); }
 .msgchat li p { margin: 2px 0 0; white-space: pre-wrap; line-height: 1.4; }
 .msgmeta { font-size: .8rem; color: var(--ink-soft); }
+.msgwa { margin: 0 0 6px; color: var(--ink-soft); font-style: italic; }
 .msgthread > .muted.small { padding: 0 12px 10px; margin: 0; }
 .msgreply { padding: 0 12px 8px; display: grid; gap: 8px; }
 .msgreply textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); resize: vertical; }

@@ -354,3 +354,98 @@ test('AI_examples: one call per example, with its room; AI_test still works with
   assert.match(env.ai.calls[4].body.messages[0].content, /nous arrivons vers minuit/);
   assert.match(env.ctx.AI_test(), /Info document read/);
 });
+
+// ---------- Emails of the hostel mailbox (owner 12/12) ----------
+const mail = (id, over) => Object.assign({ id: id, thread: 'aa11bb22cc33', at: '2026-12-10T09:00:00Z', fromMe: false, name: 'Julia Paz',
+  subject: 'Room for 2 nights?', text: 'Hello, do you have a room on 20 December?' }, over || {});
+function mailEnv() {
+  const env = env0();
+  env.props.MAIL_SECRET = 'S3CRET-phrase';
+  return env;
+}
+const sync = (env, over) => env.call(Object.assign({ action: 'msg_mail_sync', secret: 'S3CRET-phrase', mails: [], sent: [] }, over || {}));
+
+test('email: a wrong secret is refused; no secret set → refused too', () => {
+  const env = env0();
+  assert.strictEqual(sync(env).error, 'forbidden');
+  env.props.MAIL_SECRET = 'S3CRET-phrase';
+  assert.strictEqual(sync(env, { secret: 'S3CRET-phrasX' }).error, 'forbidden');
+  assert.strictEqual(sync(env).ok, true);
+});
+
+test('email from a guest: shown NEW with subject, sorted by Claude; not twice; drafts like the other channels', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  env.ai.reply = { guest: true };
+  const r = sync(env, { mails: [mail('a1b2c3d4e5')] });
+  assert.strictEqual(r.added, 1);
+  assert.strictEqual(env.ai.calls.length, 1, 'one question: is it a guest?');
+  assert.match(env.ai.calls[0].body.messages[0].content, /Room for 2 nights/);
+  sync(env, { mails: [mail('a1b2c3d4e5')] });
+  assert.strictEqual(env.book['UI_Messages'].getLastRow(), 2, 'not twice');
+  assert.strictEqual(env.ai.calls.length, 1, 'not asked again');
+  const st = env.call({ action: 'msg_state', token: login(env, 'ayu') }).messages;
+  assert.strictEqual(st.on, true); assert.strictEqual(st.mailOn, true); assert.ok(st.mailLastSync);
+  const t = st.threads[0];
+  assert.deepStrictEqual([t.bookingId, t.channel, t.guest, t.mail, t.isNew], ['maa11bb22cc33', 'email', 'Julia Paz', true, true]);
+  assert.match(t.messages[0].text, /^Subject: Room for 2 nights\?\n\nHello/);
+  // the 5-minute poll writes drafts for it too
+  env.ai.reply = { suggestions: [{ label: 'Room free', text: 'Hi Julia, yes we have a room!' }] };
+  env.ctx.MESSAGES.summary();
+  const msgs = env.book['UI_Messages'];
+  env.props.MSG_REFRESH = 'RT';
+  env.ctx.MSG_poll();
+  assert.match(String(msgs.getRange(2, 15).getValue()), /Room free/);
+});
+
+test('email not from a guest (Claude says no): not kept; without AI key everything is kept', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  env.ai.reply = { guest: false };
+  const r = sync(env, { mails: [mail('a1b2c3d4e5', { name: 'Supplier', subject: 'Invoice' })] });
+  assert.strictEqual(r.added, 0); assert.strictEqual(r.skipped, 1);
+  delete env.props.AI_KEY;
+  assert.strictEqual(sync(env, { mails: [mail('b1b2c3d4e5', { thread: 'ff00ff00ff00' })] }).added, 1);
+});
+
+test('email: our own mail outside a guest conversation is not kept; inside one it is shown as an answer', () => {
+  const env = mailEnv();
+  assert.strictEqual(sync(env, { mails: [mail('c1c2c3c4c5', { fromMe: true, thread: '0123456789ab' })] }).added, 0);
+  sync(env, { mails: [mail('a1b2c3d4e5'), mail('a1b2c3d4e6', { fromMe: true, at: '2026-12-10T10:00:00Z', text: 'Yes we have!' })] });
+  const t = env.call({ action: 'msg_state', token: login(env, 'ayu') }).messages.threads[0];
+  assert.deepStrictEqual(t.messages.map(m => [m.from, m.by]), [['guest', ''], ['host', 'Gmail']]);
+  assert.strictEqual(t.isNew, false, 'answered in Gmail');
+});
+
+test('email answer from the desk: waits in the outbox, the mailbox takes it, sends it, gives the Gmail id back', () => {
+  const env = mailEnv();
+  sync(env, { mails: [mail('a1b2c3d4e5')] });
+  const ayu = login(env, 'ayu');
+  let st = env.call({ action: 'msg_send', token: ayu, bookingId: 'maa11bb22cc33', text: 'Hi Julia, see therabbittree.page/rooms' }).messages;
+  assert.strictEqual(env.b24.posts.length, 0, 'nothing to Beds24');
+  let t = st.threads[0];
+  assert.deepStrictEqual([t.isNew, t.messages[1].pending, t.messages[1].by], [false, true, 'Ayu']);
+  const r = sync(env);
+  assert.strictEqual(r.outbox.length, 1);
+  assert.deepStrictEqual([r.outbox[0].thread, r.outbox[0].text], ['aa11bb22cc33', 'Hi Julia, see therabbittree.page/rooms']);
+  // the mailbox sent it: next call gives the id; the same mail comes back from the Sent folder → not twice
+  const r2 = sync(env, { sent: [{ out: r.outbox[0].out, id: 'd1d2d3d4d5' }], mails: [mail('d1d2d3d4d5', { fromMe: true, at: '2026-12-10T12:00:00Z', text: 'Hi Julia' })] });
+  assert.strictEqual(r2.outbox.length, 0);
+  assert.strictEqual(env.book['UI_Messages'].getLastRow(), 3);
+  t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.strictEqual(t.messages[1].pending, undefined);
+  assert.strictEqual(t.messages[1].id, 'mail-d1d2d3d4d5');
+});
+
+test('email answer the mailbox could not send: shown NOT SENT, out of the outbox; bad ids refused', () => {
+  const env = mailEnv();
+  sync(env, { mails: [mail('a1b2c3d4e5')] });
+  const ayu = login(env, 'ayu');
+  env.call({ action: 'msg_send', token: ayu, bookingId: 'maa11bb22cc33', text: 'Hello' });
+  const out = sync(env).outbox[0].out;
+  assert.strictEqual(sync(env, { sent: [{ out, error: 'conversation not found' }] }).outbox.length, 0);
+  const t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.match(t.messages[1].by, /NOT SENT: conversation not found/);
+  assert.strictEqual(sync(env, { mails: [mail('../x', {})] }).added, 0);
+  assert.strictEqual(env.call({ action: 'msg_send', token: ayu, bookingId: 'mZZ', text: 'x' }).error, 'bad_request');
+});
