@@ -23,7 +23,7 @@ function env0() {
   env.ctx.MESSAGES._fetch((url, opt) => {
     if (url.startsWith('https://api.anthropic.com/')) {
       env.ai.calls.push({ headers: opt.headers, body: JSON.parse(opt.payload) });
-      const body = { stop_reason: env.ai.stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(env.ai.reply) }] };
+      const body = { stop_reason: env.ai.stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(typeof env.ai.reply === 'function' ? env.ai.reply(JSON.parse(opt.payload)) : env.ai.reply) }] };
       return { getResponseCode: () => env.ai.status, getContentText: () => JSON.stringify(env.ai.status === 200 ? body : { error: { type: 'authentication_error' } }) };
     }
     env.b24.calls.push(url);
@@ -376,26 +376,37 @@ test('email: a wrong secret is refused; no secret set → refused too', () => {
 test('email from a guest: shown NEW with subject, sorted by Claude; not twice; drafts like the other channels', () => {
   const env = mailEnv();
   env.props.AI_KEY = 'k';
-  env.ai.reply = { guest: true };
+  const isGuestQ = b => 'guest' in b.output_config.format.schema.properties;
+  env.ai.reply = b => isGuestQ(b) ? { guest: true } : { suggestions: [{ label: 'Room free', text: 'Hi Julia, yes we have a room!' }] };
   const r = sync(env, { mails: [mail('a1b2c3d4e5')] });
   assert.strictEqual(r.added, 1);
-  assert.strictEqual(env.ai.calls.length, 1, 'one question: is it a guest?');
+  assert.strictEqual(env.ai.calls.length, 2, 'is it a guest? then the drafts at once (owner 12/12)');
+  assert.ok(isGuestQ(env.ai.calls[0].body)); assert.ok(!isGuestQ(env.ai.calls[1].body));
   assert.match(env.ai.calls[0].body.messages[0].content, /Room for 2 nights/);
+  assert.match(String(env.book['UI_Messages'].getRange(2, 15).getValue()), /Room free/, 'drafts written by the sync itself');
   sync(env, { mails: [mail('a1b2c3d4e5')] });
   assert.strictEqual(env.book['UI_Messages'].getLastRow(), 2, 'not twice');
-  assert.strictEqual(env.ai.calls.length, 1, 'not asked again');
+  assert.strictEqual(env.ai.calls.length, 2, 'not asked again');
   const st = env.call({ action: 'msg_state', token: login(env, 'ayu') }).messages;
   assert.strictEqual(st.on, true); assert.strictEqual(st.mailOn, true); assert.ok(st.mailLastSync);
   const t = st.threads[0];
   assert.deepStrictEqual([t.bookingId, t.channel, t.guest, t.mail, t.isNew], ['maa11bb22cc33', 'email', 'Julia Paz', true, true]);
   assert.match(t.messages[0].text, /^Subject: Room for 2 nights\?\n\nHello/);
-  // the 5-minute poll writes drafts for it too
-  env.ai.reply = { suggestions: [{ label: 'Room free', text: 'Hi Julia, yes we have a room!' }] };
-  env.ctx.MESSAGES.summary();
-  const msgs = env.book['UI_Messages'];
+  assert.deepStrictEqual(t.suggestions.map(x => x.label), ['Room free']);
+  // the 5-minute poll does not ask again (drafts already there)
   env.props.MSG_REFRESH = 'RT';
   env.ctx.MSG_poll();
-  assert.match(String(msgs.getRange(2, 15).getValue()), /Room free/);
+  assert.strictEqual(env.ai.calls.length, 2);
+});
+
+test('email: no drafts asked when nothing new from a guest; a failing Claude does not stop the sync', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  sync(env, { mails: [mail('c1c2c3c4c5', { fromMe: true, thread: '0123456789ab' })] });
+  assert.strictEqual(env.ai.calls.length, 0);
+  env.ai.status = 500;
+  const r = sync(env, { mails: [mail('a1b2c3d4e5')] });
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.added, 1, 'kept even if Claude fails (in doubt: a guest)');
 });
 
 test('email not from a guest (Claude says no): not kept; without AI key everything is kept', () => {

@@ -580,7 +580,7 @@ var MESSAGES = (function () {
       if (m.fromMe || known[b] || ids['mail-' + m.id] || b in verdict) return;
       verdict[b] = isGuestMail_(m);
     });
-    return ctx.lock(function () {
+    var res = ctx.lock(function () {
       var s = sheet_(), rows = rows_(), byId = {}, threads = {}, now = clock_().toISOString();
       rows.forEach(function (r) { byId[String(r[C.id])] = r; threads[String(r[C.book])] = r; });
       var box = outbox_();
@@ -606,8 +606,12 @@ var MESSAGES = (function () {
       if (add.length) s.getRange(s.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add);
       props_().setProperty('MAIL_OUTBOX', JSON.stringify(box));
       props_().setProperty('MAIL_LAST_SYNC', now);
-      return { outbox: box, added: add.length, skipped: skipped };
+      return { outbox: box, added: add.length, skipped: skipped, guests: add.filter(function (r) { return r[C.from] === 'guest'; }).length };
     });
+    // A new guest mail gets its drafts now, not at the next Beds24 poll (owner 12/12). After the lock: Claude takes a few seconds.
+    if (res.guests) { try { res.ai = suggestNew_(); } catch (e) { console.error(e); } }
+    delete res.guests;
+    return res;
   }
 
   var TRIGGER_FN = 'MSG_poll';
