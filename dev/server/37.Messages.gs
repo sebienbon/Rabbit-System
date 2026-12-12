@@ -318,14 +318,29 @@ var MESSAGES = (function () {
     return ' · AI: ' + done + ' conversation(s) with drafts' + failed;
   }
   /** Run once by the owner from the editor: reads the Doc, checks the key with one small question. */
-  function aiTest() {
+  function aiTest(question, roomId) {
     if (!props_().getProperty('AI_KEY')) return 'No AI_KEY yet: add it in Project Settings › Script properties';
     var info = text_(doc_(), AI.maxInfo);
     var now = clock_().toISOString();
-    var drafts = ask_(info, [['test', '0', now, 'guest', 'Hello! What time can we check in? We arrive by boat from Bali.', false,
-      'Test Guest', 'booking', '', '', '', '', '', '', '']], props_().getProperty('AI_KEY'));
+    var drafts = ask_(info, [['test', '0', now, 'guest', String(question || 'Hello! What time can we check in? We arrive by boat from Bali.'), false,
+      'Test Guest', 'booking', String(roomId || ''), '', '', '', '', '', '']], props_().getProperty('AI_KEY'));
     return 'Info document read (' + info.length + ' characters). Claude suggested:\n' +
       drafts.map(function (d) { return '[' + d.label + '] ' + d.text; }).join('\n\n');
+  }
+  /** Owner, from the editor: real kinds of guest messages, in several rooms, to read the drafts (about 6 calls). */
+  var AI_EXAMPLES = [
+    ['Quiet room preferred, No corner room, Smoke-free treatment required', '460593'],
+    ['Hi, do you provide towels?', '460595'],
+    ['Hi, do you provide towels?', '460596'],
+    ['Hello, we land in Bali tomorrow afternoon, what is the best way to come to you and how much?', ''],
+    ['Bonjour, nous arrivons vers minuit, est-ce un probl\u00e8me ?', '353054'],
+    ['Hola, viajo con mi hija de 10 a\u00f1os, \u00bfes posible?', '460592']
+  ];
+  function aiExamples() {
+    return AI_EXAMPLES.map(function (e) {
+      var r = roomName_(e[1]) || 'unknown room';
+      return '=== GUEST (' + r + '): ' + e[0] + '\n' + aiTest(e[0], e[1]).replace(/^Info document read[^\n]*\n/, '');
+    }).join('\n\n');
   }
 
   /** Once a day: the messages older than KEEP_DAYS leave UI_Messages (the conversations stay in Beds24). */
@@ -450,7 +465,7 @@ var MESSAGES = (function () {
     if (!fn) throw err_('unknown_action', 'Unknown action');
     return fn(body, ctx);
   }
-  return { handle: handle, summary: summary, poll: poll, connect: connect, setup: setup, aiTest: aiTest, priceSync: priceSync,
+  return { handle: handle, summary: summary, poll: poll, connect: connect, setup: setup, aiTest: aiTest, aiExamples: aiExamples, priceSync: priceSync,
     _clock: function (f) { clock_ = f; }, _fetch: function (f) { fetch_ = f; }, _doc: function (f) { doc_ = f; } };
 })();
 
@@ -462,6 +477,8 @@ function MSG_setup() { var r = MESSAGES.setup(); Logger.log(r); return r; }
 function MSG_poll() { try { var r = MESSAGES.poll(); Logger.log(r); return r; } catch (e) { console.error(e); return String(e.message); } }
 /** Run once by the owner from the editor after adding AI_KEY: reads the Doc and shows two test drafts. */
 function AI_test() { var r = MESSAGES.aiTest(); Logger.log(r); return r; }
+/** Run by the owner from the editor: drafts for 6 real kinds of guest messages (dorm, private room, other languages). */
+function AI_examples() { var r = MESSAGES.aiExamples(); Logger.log(r); return r; }
 /** Editor, owner: shows what would go into the Beds24 template (nothing written). */
 function PRICE_test() { var r = MESSAGES.priceSync(true); Logger.log(r); return r; }
 /** Editor, owner: writes the boat price into the Beds24 template now. Every day after that: script property PRICE_ON = yes. */

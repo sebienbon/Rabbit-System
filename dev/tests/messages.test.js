@@ -342,3 +342,15 @@ test('AI: the room booked is given by name (Data activities S/U), "unknown" when
   env.ctx.MSG_connect('GOOD');
   assert.match(env.ai.calls[0].body.messages[0].content, /\nRoom booked: unknown\n/);
 });
+
+test('AI_examples: one call per example, with its room; AI_test still works without arguments', () => {
+  const env = aiEnv();
+  env.book['Data activities'].getRange(2, 19, 2, 3).setValues([['Tree House', 'Card', '460595'], ['Bird Nest', 'Card', '460596']]);
+  const out = env.ctx.AI_examples();
+  assert.strictEqual(env.ai.calls.length, 6);
+  assert.match(out, /=== GUEST \(Tree House\): Hi, do you provide towels\?\n\[Late arrival OK\]/);
+  assert.match(env.ai.calls[1].body.messages[0].content, /Room booked: Tree House/);
+  assert.match(env.ai.calls[2].body.messages[0].content, /Room booked: Bird Nest/);
+  assert.match(env.ai.calls[4].body.messages[0].content, /nous arrivons vers minuit/);
+  assert.match(env.ctx.AI_test(), /Info document read/);
+});
