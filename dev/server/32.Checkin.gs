@@ -693,7 +693,8 @@ var CHECKIN = (function () {
   }
   function ownerMail_() { return String(props_().getProperty('ST_OWNER_MAIL') || 'sebien.legoff@gmail.com'); }
   /** WhatsApp to the owner (YCloud, from the reception's number): free text (works when he wrote in the last 24 h), else the template. */
-  var ST_TEMPLATE = 'rt_staff_limit_code';
+  // 12/12: 'rt_staff_limit_code' was refused by Meta (INCORRECT_CATEGORY: the word "code" reads as a login message).
+  var ST_TEMPLATE = 'rt_staff_bill_limit';
   function sendWa_(text, name) {
     var p = props_(), to = String(p.getProperty('ST_OWNER_WA') || '').replace(/[^0-9]/g, ''), key = p.getProperty('WA_YCLOUD_KEY'), from = waDesk_();
     if (!to || !key || !from || typeof UrlFetchApp === 'undefined') return false;
@@ -709,7 +710,7 @@ var CHECKIN = (function () {
     return post({ from: '+' + from, to: '+' + to, type: 'template', template: { name: ST_TEMPLATE, language: { code: 'en', policy: 'deterministic' },
       components: [{ type: 'body', parameters: [{ type: 'text', text: text_(name, 40) }] }] } });
   }
-  /** Editor, once: asks Meta to approve the WhatsApp template of the code (needed when the owner has not written for 24 h). */
+  /** Editor, once: asks Meta to approve the WhatsApp template of the staff limit alert (needed when the owner has not written for 24 h). */
   function staffTemplate() {
     var p = props_(), key = p.getProperty('WA_YCLOUD_KEY'), from = waDesk_();
     if (!key || !from) return 'WA_YCLOUD_KEY and CI_WA_NUMBER are needed';
@@ -723,7 +724,7 @@ var CHECKIN = (function () {
     var have = (yc('get', '/whatsapp/templates?filter.wabaId=' + encodeURIComponent(mine.wabaId) + '&filter.name=' + ST_TEMPLATE + '&limit=10').items || [])[0];
     if (have) return ST_TEMPLATE + ': ' + have.status + (have.reason ? ' (' + have.reason + ')' : '');
     var r = yc('post', '/whatsapp/templates', { wabaId: mine.wabaId, name: ST_TEMPLATE, language: 'en', category: 'UTILITY', components: [
-      { type: 'BODY', text: 'Rabbit Tree bar: {{1}} reached the staff limit and the reception asks to allow more. The code is in your e-mail (valid 30 minutes).',
+      { type: 'BODY', text: 'Rabbit Tree staff bill update: the bill of {{1}} has reached its monthly limit. The reception is waiting for your approval, the details are in your e-mail.',
         example: { body_text: [['Ayu']] } }] });
     return ST_TEMPLATE + ': ' + (r.status || JSON.stringify(r.error || r).slice(0, 300));
   }
