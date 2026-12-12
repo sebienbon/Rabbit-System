@@ -20,12 +20,16 @@ const TEXT = {
     en: { title: 'Unpaid guests (rooms and bar)', how: [
       'Below: every guest bill that still has something unpaid (rooms, tours, bar put on the room), oldest first.',
       'For each guest who has <b>already left</b>: contact them to pay (WhatsApp, e-mail, Beds24 message), or write why in the note (e.g. “agency pays”, “paid by transfer, waiting”). A guest still here: nothing to do.',
-      'Then open the <b>bar POS</b> and look at the bar notes still open: a guest who left with an open note is the same thing (chase or justify).',
+      'The list also has the <b>bar notes still open</b> (hotel guests, staff, outside guests, walk-ins): same thing, a guest who left = chase or justify in the note.',
+      '<b>Staff</b>: nothing to do, their bar notes are taken from the salary (GAJI button).',
+      'If the bar till shows <b>“Sheet: N waiting”</b>, some bar notes are not here yet: tap it on the till to send them, then look again before ticking.',
       'Tick when every bill of a guest who left is chased or justified.'] },
     id: { title: 'Tamu belum bayar (kamar dan bar)', how: [
       'Di bawah: semua tagihan tamu yang masih ada yang belum dibayar (kamar, tour, bar ke kamar), yang paling lama di atas.',
       'Untuk setiap tamu yang <b>sudah pergi</b>: hubungi untuk bayar (WhatsApp, e-mail, pesan Beds24), atau tulis alasannya di catatan (misalnya “agen yang bayar”, “bayar transfer, menunggu”). Tamu yang masih di sini: tidak perlu apa-apa.',
-      'Lalu buka <b>POS bar</b> dan lihat nota bar yang masih terbuka: tamu yang pergi dengan nota terbuka sama saja (tagih atau jelaskan).',
+      'Daftar ini juga berisi <b>nota bar yang masih terbuka</b> (tamu hotel, staf, tamu luar, walk-in): sama saja, tamu yang sudah pergi = tagih atau jelaskan di catatan.',
+      '<b>Staf</b>: tidak perlu apa-apa, nota bar mereka dipotong dari gaji (tombol GAJI).',
+      'Kalau kasir bar menunjukkan <b>“Sheet: N waiting”</b>, ada nota bar yang belum masuk ke sini: tekan tombol itu di kasir untuk mengirimnya, lalu lihat lagi sebelum centang.',
       'Centang kalau semua tagihan tamu yang sudah pergi sudah ditagih atau dijelaskan.'] },
   },
   beds24: {

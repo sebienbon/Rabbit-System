@@ -39,6 +39,9 @@ const at = (y, m, d, h = 10, min = 0) => new Date(Date.UTC(y, m - 1, d, h - 8, m
     const panel = await p.innerText('.monthend');
     assert.match(panel, /Month-end tasks · December 2026/);
     assert.match(panel, /Unpaid guests \(rooms and bar\)/); assert.match(panel, /Alice Example/, 'the unpaid list is ready');
+    // owner 12/12 (T-20261212-01): the bar notes are in the list, no more "open the bar POS"; staff = nothing to do.
+    assert.doesNotMatch(panel, /open the bar POS/i); assert.match(panel, /bar notes still open/);
+    assert.match(panel, /Staff: nothing to do/); assert.match(panel, /Sheet: N waiting/);
     assert.match(panel, /Custom report/); assert.match(panel, /balance must be 0/);
     assert.match(panel, /Open your shift first/);
     assert.strictEqual(await p.locator('[data-me="tick"][data-task="safe"]').count(), 0, 'the safe count waits for the 1st');
