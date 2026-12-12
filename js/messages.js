@@ -84,7 +84,8 @@ function messagesPanel(ui, st) {
       <span class="msgwhen">${esc(when(t.last))}</span></button>`;
     const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree' + (m.by ? ' (' + esc(m.by) + ')' : '')} · ${esc(when(m.at))}${m.pending ? ' · waiting to be sent…' : ''}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
       ${replyBox(ui, st, t)}
-      <p class="muted small">${t.mail ? 'Email conversation.' : 'Booking ' + esc(t.bookingId) + '.'} ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>`
+      <p class="muted small">${t.mail ? 'Email conversation' + (t.email ? ' with ' + esc(t.email) : '') + '.' : 'Booking ' + esc(t.bookingId) + '.'} ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>
+      ${t.mail ? `<p class="small"><button type="button" class="ghost small" data-msg="notguest" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>Not a guest</button> <span class="muted">A company, an agency, a supplier…: hidden here, and the next emails of ${t.email ? esc(t.email) : 'this address'} are left out.</span></p>` : ''}`
       : `<p class="msgpeek">${last.from === 'guest' ? '' : '↩ '}${esc(String(last.text || '').slice(0, 140))}</p>`;
     return `<li class="msgthread${t.isNew ? ' new' : ''}">${head}${body}</li>`;
   }).join('');
@@ -139,6 +140,27 @@ async function answer(ui, render, a, b) {
   render();
 }
 
+/** "Not a guest" (owner 12/12): an email conversation from a company, an agency, a supplier… leaves the list for
+ *  everybody; the next emails of the same address are left out. Undo: delete its row in the tab UI_MailNotGuest. */
+async function notGuest(ui, render, id) {
+  const st = await db.get('messages');
+  const t = st && (st.threads || []).find(x => x.bookingId === id);
+  if (!t || !t.mail) return;
+  if (!window.confirm(`${who(t)}${t.email ? ' (' + t.email + ')' : ''} is not a guest?\nThis conversation leaves the list, and the next emails of this address will not come here.`)) return;
+  ui.msgSending = true; ui.msgError = ''; await render();
+  try {
+    const r = await api('msg_notguest', { token: await tokenFor(ui.user.username), bookingId: id }, 20000);
+    if (r.messages) await db.set('messages', r.messages);
+    if (ui.msgDraft) delete ui.msgDraft[id];
+    ui.msgThread = null;
+    ui.msgNotice = `${who(t)}: not a guest, taken out of the list.`;
+  } catch (err) {
+    ui.msgError = err.network ? 'No Internet: nothing changed. Try again.' : err.message;
+  }
+  ui.msgSending = false;
+  render();
+}
+
 /** One listener for the banner and the panel (installed once by app.js). */
 export function bindMessages(getUi, render) {
   // keep what is typed: the screen is redrawn after every sync
@@ -156,6 +178,7 @@ export function bindMessages(getUi, render) {
     if (a === 'open') { ui.msgOpen = true; ui.msgError = ''; await render(); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* old browser */ } return; }
     if (a === 'close') { ui.msgOpen = false; ui.msgThread = null; ui.msgError = ''; ui.msgNotice = ''; render(); return; }
     if (a === 'chip' || a === 'send') { await answer(ui, render, a, b); return; }
+    if (a === 'notguest') { await notGuest(ui, render, b.dataset.book); return; }
     if (a !== 'thread') return;
     const id = b.dataset.book;
     ui.msgThread = ui.msgThread === id ? null : id; ui.msgNotice = ''; ui.msgError = '';

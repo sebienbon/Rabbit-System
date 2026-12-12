@@ -4,6 +4,7 @@
  * This small script lives in the Google account of the HOSTEL mailbox (not in the reception script). Every 5 minutes it:
  *   1. reads the mails of the last 3 days, keeps the ones a person wrote (no Booking.com / Beds24 / Airbnb / Expedia /
  *      Hostelworld mail: those are already in the reception through Beds24; no newsletter, no robot, no promotion);
+ *      each with the sender address, so that the reception can tell a person from a company (owner 12/12);
  *   2. sends them to the reception (action msg_mail_sync, secret MAIL_SECRET). The reception keeps only the mails of
  *      guests (and the answers written in Gmail in those conversations), shows them in the Messages window with
  *      the AI drafts;
@@ -64,7 +65,7 @@ function MAIL_sync() {
           var email = address_(m.getFrom()), fromMe = email === me;
           if (!fromMe && isRobot_(m, email)) return;
           mails.push({ id: m.getId(), thread: t.getId(), at: m.getDate().toISOString(), fromMe: fromMe,
-            name: fromMe ? '' : name_(m.getFrom()), subject: String(m.getSubject() || '').slice(0, 150), text: clean_(m.getPlainBody()) });
+            name: fromMe ? '' : name_(m.getFrom()), email: fromMe ? '' : email, subject: String(m.getSubject() || '').slice(0, 150), text: clean_(m.getPlainBody()) });
         });
       });
     var sent = JSON.parse(p.getProperty('SENT') || '[]');

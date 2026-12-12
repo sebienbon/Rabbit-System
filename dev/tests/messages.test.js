@@ -449,3 +449,45 @@ test('email answer the mailbox could not send: shown NOT SENT, out of the outbox
   assert.strictEqual(sync(env, { mails: [mail('../x', {})] }).added, 0);
   assert.strictEqual(env.call({ action: 'msg_send', token: ayu, bookingId: 'mZZ', text: 'x' }).error, 'bad_request');
 });
+
+// ---------- Individuals only (owner 12/12) ----------
+test('email sorting: Claude sees the sender address and is told agencies and companies are not guests', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  env.ai.reply = { guest: false };
+  const r = sync(env, { mails: [mail('a1b2c3d4e5', { name: 'Sunny Tours', email: 'Booking@SunnyTours.co.id', subject: 'Group of 12 in March' })] });
+  assert.deepStrictEqual([r.added, r.skipped], [0, 1]);
+  const ask = env.ai.calls[0].body;
+  assert.match(ask.messages[0].content, /From: Sunny Tours <booking@sunnytours\.co\.id>/);
+  assert.match(ask.system, /individual/); assert.match(ask.system, /travel agencies, tour operators/);
+  // a broken address is not passed on
+  sync(env, { mails: [mail('b1b2c3d4e5', { thread: 'ff00ff00ff00', email: 'x@y" onclick=1' })] });
+  assert.match(env.ai.calls[1].body.messages[0].content, /From: Julia Paz\n/);
+});
+
+test('"Not a guest": the email conversation leaves the list, the next emails of that address are left out; undo = delete the row', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  env.ai.reply = { guest: true };
+  sync(env, { mails: [mail('a1b2c3d4e5', { name: 'Kadek Supplies', email: 'sales@kadek.example', subject: 'Price list' })] });
+  const ayu = login(env, 'ayu');
+  let st = env.call({ action: 'msg_state', token: ayu }).messages;
+  assert.strictEqual(st.threads[0].email, 'sales@kadek.example');
+  st = env.call({ action: 'msg_notguest', token: ayu, bookingId: 'maa11bb22cc33' }).messages;
+  assert.strictEqual(st.threads.length, 0, 'hidden for everybody');
+  const tab = env.book['UI_MailNotGuest'];
+  assert.deepStrictEqual(tab.getRange(2, 2, 1, 3).getValues()[0], ['maa11bb22cc33', 'sales@kadek.example', 'Ayu']);
+  const calls = env.ai.calls.length;
+  // a later mail in the same conversation, and a new conversation from the same address: not kept, Claude not asked
+  const r = sync(env, { mails: [mail('a1b2c3d4e6', { email: 'sales@kadek.example', at: '2026-12-10T10:00:00Z' }),
+    mail('c1c2c3c4c5', { thread: '0123456789ab', email: 'SALES@kadek.example', at: '2026-12-10T11:00:00Z' })] });
+  assert.strictEqual(r.added, 0); assert.strictEqual(env.ai.calls.length, calls);
+  // another person still comes
+  assert.strictEqual(sync(env, { mails: [mail('d1d2d3d4d5', { thread: 'abcdef012345', email: 'julia@gmail.com' })] }).added, 1);
+  // a Booking.com conversation cannot be marked
+  assert.strictEqual(env.call({ action: 'msg_notguest', token: ayu, bookingId: '111' }).error, 'bad_request');
+  // undo: the owner deletes the row in the tab
+  tab.deleteRow(2);
+  st = env.call({ action: 'msg_state', token: ayu }).messages;
+  assert.ok(st.threads.some(t => t.bookingId === 'maa11bb22cc33'), 'back in the list');
+});

@@ -108,6 +108,27 @@ const step = m => console.log('  ✓ ' + m);
     assert.ok(await p.evaluate(() => JSON.parse(localStorage.getItem('rabbitMsgAlerted') || '[]').includes('4')));
     await p.screenshot({ path: shots + '/messages-new-again.png' });
     step('a new Airbnb message after the refresh: the banner comes back with an alert');
+
+    // owner 12/12: an email from a company got through → "Not a guest" takes it out, for good
+    srv.env.props.MAIL_SECRET = 'S3CRET-phrase';
+    const r = srv.env.call({ action: 'msg_mail_sync', secret: 'S3CRET-phrase', sent: [], mails: [{ id: 'a1b2c3d4e5', thread: 'aa11bb22cc33',
+      at: new Date().toISOString(), fromMe: false, name: 'Kadek Supplies', email: 'sales@kadek.example', subject: 'Price list 2027', text: 'Dear partner, our new prices.' }] });
+    assert.strictEqual(r.added, 1);
+    await p.click('#refreshBtn');
+    await p.click('#who .msgicon');
+    await p.waitForSelector('[data-msg="thread"][data-book="maa11bb22cc33"]');
+    await p.click('[data-msg="thread"][data-book="maa11bb22cc33"]');
+    await p.waitForSelector('[data-msg="notguest"]');
+    assert.match(await p.innerText('.msgpanel'), /Email conversation with sales@kadek\.example/);
+    await (await p.$('li.msgthread:has([data-msg="notguest"])')).screenshot({ path: shots + '/messages-notguest.png' });
+    p.once('dialog', d => d.accept());
+    await p.click('[data-msg="notguest"]');
+    await p.waitForSelector('.msgpanel .note.ok');
+    assert.match(await p.innerText('.msgpanel .note.ok'), /Kadek Supplies: not a guest, taken out of the list/);
+    assert.strictEqual(await p.$('[data-book="maa11bb22cc33"]'), null, 'gone from the list');
+    assert.strictEqual(srv.env.call({ action: 'msg_mail_sync', secret: 'S3CRET-phrase', sent: [], mails: [{ id: 'b1b2c3d4e5', thread: 'bb11bb22cc33',
+      at: new Date().toISOString(), fromMe: false, name: 'Kadek', email: 'sales@kadek.example', subject: 'Reminder', text: 'Hello again' }] }).added, 0);
+    step('email from a company: address shown, "Not a guest" takes it out and its next emails stay out');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-messages: all good');
   } finally { await browser.close(); srv.server.close(); }
