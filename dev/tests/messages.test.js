@@ -380,13 +380,14 @@ test('email from a guest: shown NEW with subject, sorted by Claude; not twice; d
   env.ai.reply = b => isGuestQ(b) ? { guest: true } : { suggestions: [{ label: 'Room free', text: 'Hi Julia, yes we have a room!' }] };
   const r = sync(env, { mails: [mail('a1b2c3d4e5')] });
   assert.strictEqual(r.added, 1);
-  assert.strictEqual(env.ai.calls.length, 2, 'is it a guest? then the drafts at once (owner 12/12)');
-  assert.ok(isGuestQ(env.ai.calls[0].body)); assert.ok(!isGuestQ(env.ai.calls[1].body));
+  assert.strictEqual(env.ai.calls.length, 3, 'is it a guest? which dates? then the drafts at once (owner 12/12)');
+  assert.ok(isGuestQ(env.ai.calls[0].body)); assert.ok(!isGuestQ(env.ai.calls[2].body));
+  assert.doesNotMatch(env.ai.calls[2].body.messages[0].content, /<availability>/, 'no clear dates: no availability');
   assert.match(env.ai.calls[0].body.messages[0].content, /Room for 2 nights/);
   assert.match(String(env.book['UI_Messages'].getRange(2, 15).getValue()), /Room free/, 'drafts written by the sync itself');
   sync(env, { mails: [mail('a1b2c3d4e5')] });
   assert.strictEqual(env.book['UI_Messages'].getLastRow(), 2, 'not twice');
-  assert.strictEqual(env.ai.calls.length, 2, 'not asked again');
+  assert.strictEqual(env.ai.calls.length, 3, 'not asked again');
   const st = env.call({ action: 'msg_state', token: login(env, 'ayu') }).messages;
   assert.strictEqual(st.on, true); assert.strictEqual(st.mailOn, true); assert.ok(st.mailLastSync);
   const t = st.threads[0];
@@ -396,7 +397,7 @@ test('email from a guest: shown NEW with subject, sorted by Claude; not twice; d
   // the 5-minute poll does not ask again (drafts already there)
   env.props.MSG_REFRESH = 'RT';
   env.ctx.MSG_poll();
-  assert.strictEqual(env.ai.calls.length, 2);
+  assert.strictEqual(env.ai.calls.length, 3);
 });
 
 test('email: no drafts asked when nothing new from a guest; a failing Claude does not stop the sync', () => {
@@ -407,6 +408,61 @@ test('email: no drafts asked when nothing new from a guest; a failing Claude doe
   env.ai.status = 500;
   const r = sync(env, { mails: [mail('a1b2c3d4e5')] });
   assert.strictEqual(r.ok, true); assert.strictEqual(r.added, 1, 'kept even if Claude fails (in doubt: a guest)');
+});
+
+test('email asking for dates: the free rooms and our direct prices from Beds24 go to Claude; Booking.com: never', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  const kind = b => Object.keys(b.output_config.format.schema.properties).join();
+  env.ai.reply = b => kind(b) === 'guest' ? { guest: true }
+    : kind(b) === 'asks,checkIn,checkOut,people' ? { asks: true, checkIn: '2026-12-11', checkOut: '2026-12-13', people: 2 }
+    : { suggestions: [{ label: 'Beds free', text: 'Bonjour, oui nous avons de la place !' }] };
+  const asked = [];
+  env.ctx.MESSAGES._offer((first, last, people) => {
+    asked.push([first, last, people]);
+    return people === 1 ? { 460592: { avail: 3, price: 300000 }, 353328: { avail: 1, price: 280000 }, 353330: { avail: 1, price: 700000 } }
+      : { 353330: { avail: 1, price: 800000 }, 460596: { avail: 0, price: 0 } };
+  });
+  sync(env, { mails: [mail('a1b2c3d4e5', { text: 'Bonjour, il y a des lits pour 2 demain soir, 2 nuits ?' })] });
+  assert.deepStrictEqual(asked, [['2026-12-11', '2026-12-12', 1], ['2026-12-11', '2026-12-12', 2]], 'last night = the night before check-out');
+  const datesQ = env.ai.calls[1].body, draftQ = env.ai.calls[2].body;
+  assert.match(datesQ.system, /Today is 2026-12-10/);
+  const u = draftQ.messages[0].content;
+  assert.match(u, /<availability>[\s\S]*for 2 person\(s\), check-in 2026-12-11, check-out 2026-12-13 \(2 night\(s\)\)/);
+  assert.match(u, /Room 460592 \(dorm\): 3 bed\(s\) free, 300000 IDR in total per bed \(150000 IDR per night\)/);
+  assert.match(u, /Room 353328 \(dorm, female only\): full/, 'one bed left: not enough for 2');
+  assert.match(u, /Room 353330 \(private room\): 1 room\(s\) free, 800000 IDR in total \(400000 IDR per night\)/, 'the price for 2 people');
+  assert.match(u, /Room 460596 \(private room\): full/);
+  assert.match(draftQ.system, /10 % lower than on the booking websites/);
+  assert.match(String(env.book['UI_Messages'].getRange(2, 15).getValue()), /Beds free/);
+  // Booking.com conversation: no dates question, no Beds24 availability
+  const n = env.ai.calls.length;
+  env.book['UI_Messages'].appendRow(['555', '777', '2026-12-10T11:00:00Z', 'guest', 'Can I stay 2 more nights?', false, 'Anna', 'booking', '460592', '', '', '', '', '', '', '']);
+  env.ctx.MESSAGES.summary();
+  env.props.MSG_REFRESH = 'RT';
+  env.ctx.MSG_poll();
+  assert.strictEqual(env.ai.calls.length, n + 1, 'only the drafts');
+  assert.doesNotMatch(env.ai.calls[n].body.messages[0].content, /<availability>/);
+  assert.match(env.ai.calls[n].body.system, /QR code in the room/);
+  assert.strictEqual(asked.length, 2);
+});
+
+test('email asking for dates: Beds24 failing or dates in the past → no availability, drafts still written', () => {
+  const env = mailEnv();
+  env.props.AI_KEY = 'k';
+  const kind = b => Object.keys(b.output_config.format.schema.properties).join();
+  let dates = { asks: true, checkIn: '2026-12-01', checkOut: '2026-12-03', people: 1 };
+  env.ai.reply = b => kind(b) === 'guest' ? { guest: true } : kind(b).startsWith('asks') ? dates : { suggestions: [{ label: 'We check', text: 'We will check!' }] };
+  let calls = 0;
+  env.ctx.MESSAGES._offer(() => { calls++; throw new Error('Beds24 down'); });
+  sync(env, { mails: [mail('a1b2c3d4e5')] });
+  assert.strictEqual(calls, 0, 'past dates: Beds24 not asked');
+  assert.match(String(env.book['UI_Messages'].getRange(2, 15).getValue()), /We check/);
+  dates = { asks: true, checkIn: '2026-12-20', checkOut: '2026-12-22', people: 1 };
+  sync(env, { mails: [mail('a1b2c3d4e6', { thread: 'bb11bb22cc33' })] });
+  assert.strictEqual(calls, 1);
+  assert.doesNotMatch(env.ai.calls[env.ai.calls.length - 1].body.messages[0].content, /<availability>/);
+  assert.match(String(env.book['UI_Messages'].getRange(3, 15).getValue()), /We check/);
 });
 
 test('email not from a guest (Claude says no): not kept; without AI key everything is kept', () => {
