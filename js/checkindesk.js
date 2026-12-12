@@ -15,6 +15,7 @@ const rp = n => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 const hm = iso => { if (!iso) return ''; const t = new Date(iso); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
 const STATUS = { filling: ['Filling in…', 'wait'], ready: ['Ready', 'ok'] };
 
+const ciStart = new WeakMap(); // the check-in's start(), shared with the staff part
 export const checkinBusy = ui => ui.tab === 'checkin' && !!(ui.ci && (ui.ci.sid || ui.ci.walkin));
 
 export async function renderCheckin(root, d) {
@@ -23,7 +24,7 @@ export async function renderCheckin(root, d) {
   const token = await tokenFor(d.user.username);
   // A new login (new session) starts the lists again: an error of the old session never stays on screen.
   if (ci.token !== token) {
-    Object.assign(ci, { token, arrivals: null, error: '', errCode: '', hk: null, hkError: '', exRecent: null, exOff: false, exFailed: false });
+    Object.assign(ci, { token, arrivals: null, error: '', errCode: '', hk: null, hkError: '', exRecent: null, exOff: false, exFailed: false, st: null, stOff: false, stError: '' });
   }
   const call = (action, body = {}) => api(action, { token, ...body }, 30000).catch(e => {
     if (e.code === 'no_session') ci.errCode = 'no_session';
@@ -54,6 +55,12 @@ export async function renderCheckin(root, d) {
     ci.exLoading = true;
     call('ex_recent').then(r => { ci.exRecent = r; }).catch(e => { if (e.code === 'unknown_action') ci.exOff = true; else ci.exFailed = true; })
       .finally(() => { ci.exLoading = false; rerender(); });
+  }
+  // Staff phones (owner 12/12, 32.Checkin.gs): who has a phone that orders on their own bill, their limit at the bar.
+  if (!ci.st && !ci.stLoading && !ci.stOff && !ci.stError) {
+    ci.stLoading = true;
+    call('ci_staff_list').then(r => { ci.st = r; }).catch(e => { if (e.code === 'unknown_action') ci.stOff = true; else if (e.code !== 'no_session') ci.stError = e.message; else ci.stOff = true; }) // no session: "Log in again" says it
+      .finally(() => { ci.stLoading = false; rerender(); });
   }
   // a guest's answer (clean.html) shows by itself: looked for every minute while this list is on screen
   if (!ci.hkTimer) ci.hkTimer = setInterval(() => {
@@ -152,6 +159,7 @@ export async function renderCheckin(root, d) {
       <span>${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
     </li>`).join('')}</ul>`).join('')}
     ${ci.arrivals && !list.length ? '<p class="muted">No arrivals in Beds24 from yesterday to tomorrow.</p>' : ''}
+    ${ci.stOff || ci.errCode === 'no_session' ? '' : staffPart(ci)}
     <h3>Guest without a booking in the list · volunteer</h3>
     <form id="ciWalk" class="ciwalk">
       <select id="ciKind" aria-label="Who">
@@ -164,7 +172,7 @@ export async function renderCheckin(root, d) {
       <button type="submit" class="ghost">Start check-in</button></form>
     ${ci.wkKind ? '<p class="muted">Not in Beds24: the check-in, the guest list (own bill) and the housekeeping (In / Out) know this person until the last day. Tap Check out when the person leaves, even earlier.</p>' : ''}
   </section>`;
-  root.querySelector('#ciReload').onclick = () => { ci.arrivals = null; ci.error = ''; ci.errCode = ''; ci.hk = null; ci.hkError = ''; ci.exRecent = null; ci.exFailed = false; rerender(); };
+  root.querySelector('#ciReload').onclick = () => { ci.st = null; ci.stError = ''; ci.arrivals = null; ci.error = ''; ci.errCode = ''; ci.hk = null; ci.hkError = ''; ci.exRecent = null; ci.exFailed = false; rerender(); };
   // Extend (34.Extend.gs)
   const exOpts = async n => {
     const e = ci.ex; e.nights = n; e.options = null; e.choice = ''; e.error = ''; e.busy = true; rerender();
@@ -258,12 +266,15 @@ export async function renderCheckin(root, d) {
       }
       if (body.kind && r.session.kind !== body.kind) { // the server is not updated yet (owner 01/12): never a volunteer without a last day
         try { await call('ci_cancel', { sid: r.session.sid }); } catch { /* closed anyway */ }
-        throw new Error('Volunteers are not ready yet on the server (it must be updated). Please ask Seb.');
+        throw new Error((body.kind === 'staff' ? 'Staff phones' : 'Volunteers') + ' are not ready yet on the server (it must be updated). Please ask Seb.');
       }
       ci.sid = r.session.sid; ci.session = r.session; ci.people = []; ci.photos = {}; ci.walkin = ''; ci.wkKind = ''; ci.wkPlace = ''; ci.wkUntil = ''; ci.hk = null;
+      if (body.kind === 'staff') { ci.st = null; ci.stPick = ''; ci.stNew = ''; }
       rerender();
     } catch (e) { ci.error = e.message; rerender(); }
   };
+  ciStart.set(ci, start);
+  bindStaff(root, ci, call, rerender);
   root.querySelectorAll('[data-book]').forEach(b => b.onclick = () => {
     const x = list.find(a => a.bookId === b.dataset.book);
     start({ bookId: x.bookId, name: x.name, room: x.room, arrival: x.arrival, departure: x.departure, guests: x.guests }, b);
@@ -286,23 +297,25 @@ export async function renderCheckin(root, d) {
 function renderSession(root, d, ci, call, rerender) {
   const s = ci.session || {};
   const ready = ci.people.filter(p => p.status === 'ready');
+  const staff = s.kind === 'staff', idLabel = staff ? 'ID card (optional)' : 'Passport';
   root.innerHTML = `<section class="card ci">
     <div class="cihead"><h2>Check-in · ${esc(s.name)}</h2><span class="citools"><button type="button" class="tool" id="ciCancel">Cancel</button></span></div>
     <p class="muted">${esc(s.room || '')}${s.arrival ? ` · ${day(s.arrival)} → ${day(s.departure)}` : ''}${s.guests ? ` · ${s.guests} guest${s.guests > 1 ? 's' : ''}` : ''}</p>
-    <div class="ciscan">📷 Ask ${s.guests > 1 ? 'each guest' : 'the guest'} to scan the QR code on the desk <b>with the phone camera</b> (not from WhatsApp or Instagram).</div>
+    ${staff ? '<p class="muted">Staff phone: only the name is needed. The phone orders at the bar on this bill; a phone checked in before for this person stops.</p>' : ''}
+    <div class="ciscan">📷 Ask ${staff ? 'the staff member' : s.guests > 1 ? 'each guest' : 'the guest'} to scan the QR code on the desk <b>with the phone camera</b> (not from WhatsApp or Instagram).</div>
     ${ci.state && ci.state !== 'open' ? `<p class="cinote">This check-in is ${esc(ci.state)}.</p>` : ''}
     ${ci.error ? `<p class="cinote">${esc(ci.error)}</p>` : ''}
     <ul class="cipeople">${ci.people.length ? ci.people.map(p => {
       const [label, tone] = STATUS[p.status] || [p.status, 'wait'];
-      return `<li><div class="ciphoto">${ci.photos[p.pid] ? `<a href="${ci.photos[p.pid]}" target="_blank" rel="noopener"><img src="${ci.photos[p.pid]}" alt="Passport of ${esc(p.name)}"></a>` : p.photo ? '<span class="muted">Loading the photo…</span>' : '<span class="muted">No photo yet</span>'}</div>
+      return `<li><div class="ciphoto">${ci.photos[p.pid] ? `<a href="${ci.photos[p.pid]}" target="_blank" rel="noopener"><img src="${ci.photos[p.pid]}" alt="${idLabel} of ${esc(p.name)}"></a>` : p.photo ? '<span class="muted">Loading the photo…</span>' : `<span class="muted">${staff ? 'No ID photo (optional)' : 'No photo yet'}</span>`}</div>
         <div class="ciwho"><b>${esc(p.name || 'Name not chosen yet')}</b>${p.who === 'other' && p.name ? ' <span class="muted">(another person)</span>' : ''}
           <div>WhatsApp: <b class="num">${p.whatsapp ? '+' + esc(p.whatsapp) : '—'}</b></div>
-          <div>Passport: <b class="num">${esc(p.passport || '—')}</b> <button type="button" class="tool" data-fix="${esc(p.pid)}" title="Compare with the photo and correct">Correct</button></div>
+          <div>${idLabel}: <b class="num">${esc(p.passport || '—')}</b> <button type="button" class="tool" data-fix="${esc(p.pid)}" title="Compare with the photo and correct">Correct</button></div>
           <span class="state ${tone}">${label}</span>
           <button type="button" class="ghost small" data-remove="${esc(p.pid)}">Remove</button></div></li>`;
     }).join('') : '<li class="muted">Waiting for the first phone…</li>'}</ul>
     <button type="button" class="primary wide" id="ciValidate" ${ready.length ? '' : 'disabled'}>Check in ${ready.length ? ready.map(p => esc(p.name)).join(', ') : ''}</button>
-    <p class="muted small">Check that each photo matches the person in front of you. A companion gets their own bill.</p>
+    <p class="muted small">${staff ? 'Check that it is the right person.' : 'Check that each photo matches the person in front of you. A companion gets their own bill.'}</p>
   </section>`;
   root.querySelector('#ciCancel').onclick = async () => {
     if (!confirm('Cancel this check-in? Photos already sent are deleted.')) return;
@@ -328,7 +341,7 @@ function renderSession(root, d, ci, call, rerender) {
     try {
       const r = await call('ci_validate', { sid: ci.sid, partial: notReady.length > 0 });
       stop(ci);
-      d.ui.notice = `Checked in: ${r.checkedIn.join(', ')}.`;
+      d.ui.notice = r.staff ? `Staff phone checked in: ${r.checkedIn.join(', ')}${r.replaced ? ' (the old phone is stopped)' : ''}.` : `Checked in: ${r.checkedIn.join(', ')}.`;
       ui0(ci); ci.arrivals = null;
       if (d.render) d.render(); else rerender(); // full render: shows the notice
     } catch (err) { ci.error = err.message; rerender(); }
@@ -359,4 +372,80 @@ function poll(ci, call, rerender) {
     else ci.polling = false;
   };
   ci.timer = setTimeout(tick, 300);
+}
+
+// ---------- staff phones (owner 12/12) ----------
+// A staff member's phone is checked in like a guest's (short form: the name is chosen here, ID card and WhatsApp
+// optional); it then orders at the bar on that person's own bill. "Change phone" checks a new phone in: the old one
+// stops at once. Above the limit (200 000 unpaid) the bar refuses the phone's orders: "Allow more" sends a code to Seb,
+// typed here it gives 100 000 more for the month.
+function staffPart(ci) {
+  const st = ci.st;
+  const opts = st ? st.names.filter(n => !st.phones.some(p => p.name.toLowerCase() === n.toLowerCase())) : [];
+  return `<h3>Staff phones <span class="muted">· staff order at the bar with their phone, on their own bill (paid from the salary at the end of the month, or cash)</span></h3>
+    ${ci.stError ? `<p class="cinote">${esc(ci.stError)}</p>` : ''}
+    ${ci.stDone ? `<p class="cidone">✓ ${esc(ci.stDone)}</p>` : ''}
+    ${!st ? (ci.stLoading ? '<p class="muted">Loading the staff phones…</p>' : '') : `
+    ${st.phones.length ? `<ul class="cilist">${st.phones.map(p => {
+      const over = p.unpaid != null && p.unpaid >= p.cap;
+      return `<li><div><b>${esc(p.name)}</b> <span class="muted">· phone since ${esc(p.since ? new Date(p.since).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' }) : '?')}${p.idCard ? ' · ID card ✓' : ''}${p.whatsapp ? ' · WhatsApp ✓' : ''}</span>
+        <div class="${over ? 'cinote' : 'muted'}">Unpaid ${p.unpaid == null ? '?' : rp(p.unpaid)} · limit ${rp(p.cap)}${over ? ' · the phone cannot order any more' : ''}</div>
+        ${ci.stCode === p.name ? `<div class="cinote">A code was sent to Seb (${esc(ci.stSent || '')}). Ask him, then type it:
+          <input type="text" inputmode="numeric" maxlength="6" id="stCodeIn" placeholder="6 digits" size="8"> <button type="button" class="primary small" data-stcodego="${esc(p.name)}">OK</button>
+          <button type="button" class="tool" data-stcodex="1">Cancel</button></div>` : ''}</div>
+        <span><button type="button" class="ghost small" data-stchange="${esc(p.name)}">Change phone</button>
+          <button type="button" class="ghost small" data-stmore="${esc(p.name)}">Allow ${rp(st.step)} more</button>
+          <button type="button" class="tool" data-ststop="${esc(p.name)}">Stop</button></span></li>`;
+    }).join('')}</ul>` : '<p class="muted">No staff phone yet.</p>'}
+    <form id="stForm" class="ciwalk">
+      <select id="stPick" aria-label="Staff member">
+        <option value="">Choose the staff member…</option>
+        ${opts.map(n => `<option value="${esc(n)}" ${ci.stPick === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+        <option value="+" ${ci.stPick === '+' ? 'selected' : ''}>+ New person (not in the list)</option></select>
+      ${ci.stPick === '+' ? `<input type="text" id="stNew" placeholder="Name (the name of the bill)" maxlength="60" value="${esc(ci.stNew || '')}">` : ''}
+      <button type="submit" class="ghost">Check the phone in</button></form>
+    <p class="muted small">The person scans the QR code on the desk with the phone camera. Only the name is needed; the ID card (KTP or passport) and WhatsApp are optional. A new person here has a bill and a phone only: no access to the apps.</p>`}`;
+}
+function bindStaff(root, ci, call, rerender) {
+  const pick = root.querySelector('#stPick');
+  if (!pick) return;
+  pick.onchange = () => { ci.stPick = pick.value; rerender(); };
+  const nw = root.querySelector('#stNew'); if (nw) nw.oninput = () => { ci.stNew = nw.value; };
+  root.querySelector('#stForm').onsubmit = e => {
+    e.preventDefault();
+    const name = (ci.stPick === '+' ? (ci.stNew || '') : ci.stPick).trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    if (ci.stPick === '+' && ci.st.names.some(n => n.toLowerCase() === name.toLowerCase()) && !confirm(`${name} is already in the list. Use this name?`)) return;
+    ciStart.get(ci)?.({ name, kind: 'staff' }, e.submitter);
+  };
+  root.querySelectorAll('[data-stchange]').forEach(b => b.onclick = () => {
+    const name = b.dataset.stchange;
+    if (!confirm(`Check a new phone in for ${name}? The old phone stops ordering as soon as the new one is checked in. The bill stays the same.`)) return;
+    ciStart.get(ci)?.({ name, kind: 'staff' }, b);
+  });
+  root.querySelectorAll('[data-ststop]').forEach(b => b.onclick = async () => {
+    const name = b.dataset.ststop;
+    if (!confirm(`Stop the phone of ${name}? It cannot order any more (the bill stays). Use it when the phone is lost or the person left.`)) return;
+    b.disabled = true;
+    try { ci.st = await call('ci_staff_stop', { name }); ci.stError = ''; } catch (e) { ci.stError = e.message; }
+    rerender();
+  });
+  root.querySelectorAll('[data-stmore]').forEach(b => b.onclick = async () => {
+    const name = b.dataset.stmore;
+    if (!confirm(`Ask Seb for a code to allow ${rp(ci.st.step)} more for ${name}?`)) return;
+    b.disabled = true;
+    try { const r = await call('ci_staff_code_ask', { name }); ci.stCode = name; ci.stSent = r.sent.join(' + '); ci.stError = ''; } catch (e) { ci.stError = e.message; }
+    rerender();
+  });
+  root.querySelectorAll('[data-stcodex]').forEach(b => b.onclick = () => { ci.stCode = null; rerender(); });
+  root.querySelectorAll('[data-stcodego]').forEach(b => b.onclick = async () => {
+    const code = (root.querySelector('#stCodeIn')?.value || '').trim();
+    if (!/^\d{6}$/.test(code)) { ci.stError = 'Type the 6 digits of the code'; return rerender(); }
+    b.disabled = true;
+    try {
+      const r = await call('ci_staff_code', { name: b.dataset.stcodego, code });
+      ci.stCode = null; ci.st = null; ci.stError = ''; ci.stDone = `${r.name}: new limit ${rp(r.cap)}.`;
+    } catch (e) { ci.stError = e.message; }
+    rerender();
+  });
 }

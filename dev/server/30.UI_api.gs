@@ -453,7 +453,10 @@ var UIAPI = (function () {
     // Guest bills. Never a reason to fail: without it the POS keeps its plain list.
     var stays = null;
     try { if (typeof HK !== 'undefined' && HK.billsInfo) stays = HK.billsInfo(); } catch (e) { stays = null; }
-    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username, stays: stays };
+    // owner 12/12: the staff phones checked in at the desk and their limit at the bar (32.Checkin.gs)
+    var staffPhones = null;
+    try { if (typeof CHECKIN !== 'undefined' && CHECKIN.staffInfo) staffPhones = CHECKIN.staffInfo(unpaidMap_); } catch (e) { staffPhones = null; }
+    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username, stays: stays, staffPhones: staffPhones };
   }
   // One staff list (owner 09/11): the POS (its session, account bar-pos) reads who works here; no passwords leave.
   // Owner 28/11: one PIN per person for the till and the staff app, set in this sheet: its hash goes with the list
@@ -733,6 +736,22 @@ var UIAPI = (function () {
       return (seen[o] = true);
     }).map(function (o) { return { object: o, category: cats[o] }; });
   }
+  /** What people owe now (owner 12/12, staff limit at the bar): the Unpaid lines of Entries under their names, one read. */
+  function unpaidMap_(names) {
+    var key = function (v) { return String(v == null ? '' : v).replace(/^'/, '').replace(/\s+/g, ' ').trim().toLowerCase(); };
+    var out = {};
+    (names || []).forEach(function (n) { if (key(n)) out[key(n)] = 0; });
+    if (!Object.keys(out).length) return out;
+    entries_().rows.forEach(function (r) {
+      var k = key(r[E.guest]);
+      if (String(r[E.pay]) !== 'Unpaid' || !(k in out)) return;
+      var v = Number(r[E.real]); if (!isFinite(v) || r[E.real] === '') v = Number(r[E.total]) || 0;
+      out[k] += v;
+    });
+    Object.keys(out).forEach(function (k) { out[k] = Math.round(out[k]); });
+    return out;
+  }
+  function unpaidOf_(name) { var m = unpaidMap_([name]), k = Object.keys(m)[0]; return k ? m[k] : 0; }
   function readGuests_() {
     var names = {};
     function add(sheetName, col) {
@@ -2960,7 +2979,8 @@ var UIAPI = (function () {
       var fn = { login: login, pull: pull, push: push, logout: logout, ping: ping, pos_pass: pos_pass, pos_verify: pos_verify, rs_pass: rs_pass, pass_login: pass_login, pos_staff: pos_staff, directory: directory, pos_lines: pos_lines, pos_address: pos_address, pos_guests: pos_guests }[body.action];
       // Check-in on the guest's phone (32.Checkin.gs): guest calls carry a device key, desk calls a session token.
       if (!fn && /^ci_/.test(String(body.action)) && typeof CHECKIN !== 'undefined') {
-        fn = function (b) { return CHECKIN.handle(b, { user: function (t) { return publicUser_(auth_(session_(t))); } }); };
+        fn = function (b) { return CHECKIN.handle(b, { user: function (t) { return publicUser_(auth_(session_(t))); }, unpaid: unpaidOf_, unpaidMap: unpaidMap_, guests: readGuests_,
+          people: function () { return readUsers_().map(function (u) { return { name: u.name, role: u.role, active: u.active }; }); } }); };
       }
       // Housekeeping (33.Housekeeping.gs, owner 24/11): In / Out at the desk (session token), feed for the Staff App (its own key).
       if (!fn && /^hk_/.test(String(body.action)) && typeof HK !== 'undefined') {

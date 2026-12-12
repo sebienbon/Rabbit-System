@@ -156,6 +156,16 @@ Object.assign(T.fr, { waConnect: 'Connecter mon WhatsApp', waOr: 'ou tapez-le :'
 Object.assign(T.es, { waConnect: 'Conectar mi WhatsApp', waOr: 'o escríbelo:', waLinked: 'WhatsApp conectado ✓' });
 Object.assign(T.zh, { waConnect: '连接 WhatsApp', waOr: '或手动输入：', waLinked: 'WhatsApp 已连接 ✓' });
 Object.assign(T.zh, { whatsapp: 'WhatsApp 号码', waHelp: '请加国家区号，例如 +86 138 0000 0000。仅在您入住期间使用（房间清洁、前台消息）。' });
+// Staff phone (owner 12/12): a short form, the name is chosen by the desk, the ID card (KTP or passport) is optional.
+Object.assign(T.en, { staffTitle: 'Staff phone', staffName: 'Name', staffText: 'This phone will order at the bar on your staff bill.',
+  idCard: 'ID card (optional)', idHelp: 'Your KTP or passport, if you want. You can skip it.', idNumber: 'ID number (KTP or passport)',
+  staffDone: 'This phone is your staff phone: scan the QR code on the tables to order on your staff bill.',
+  idShoot: 'Take a photo of your ID card', waStaff: 'Optional. Your number with the country code, for example +62 812 3456 789.' });
+Object.assign(T.id, { staffTitle: 'Ponsel staf', staffName: 'Nama', staffText: 'Ponsel ini akan memesan di bar dengan tagihan staf Anda.',
+  idCard: 'Kartu identitas (tidak wajib)', idHelp: 'KTP atau paspor Anda, jika mau. Boleh dilewati.', idNumber: 'Nomor KTP atau paspor',
+  staffDone: 'Ponsel ini adalah ponsel staf Anda: pindai kode QR di meja untuk memesan dengan tagihan staf Anda.',
+  idShoot: 'Foto kartu identitas Anda', waStaff: 'Tidak wajib. Nomor Anda dengan kode negara, misalnya +62 812 3456 789.' });
+const isStaff = () => !!(st.session && st.session.kind === 'staff');
 const t = (k, vars = {}) => (T[st.lang][k] ?? T.en[k]).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? '');
 const fmtDate = ymd => {
   if (!ymd) return '';
@@ -230,8 +240,8 @@ function render() {
     const g = st.guest || {};
     m.innerHTML = `${inapp}<div class="card big"><div class="icon">${st.justDone ? '🎉' : '🐰'}</div>
       <h1>${esc(st.justDone ? t('welcome') : t('back', { name: g.name }))}</h1>
-      <p>${esc(st.justDone ? t('welcomeText') : t('backText', { until: g.departure ? t('until', { date: fmtDate(g.departure) }) : '' }))}</p>
-      ${st.justDone ? '' : `<p class="muted">${esc(t('longer'))}</p>`}</div>`;
+      <p>${esc(g.staff || (st.justDone && isStaff()) ? t('staffDone') : st.justDone ? t('welcomeText') : t('backText', { until: g.departure ? t('until', { date: fmtDate(g.departure) }) : '' }))}</p>
+      ${st.justDone || g.staff ? '' : `<p class="muted">${esc(t('longer'))}</p>`}</div>`;
     return;
   }
   // session
@@ -242,28 +252,30 @@ function render() {
     $('#edit').onclick = () => { st.finished = false; render(); };
     return;
   }
-  const dates = s.arrival ? `${fmtDate(s.arrival)} → ${fmtDate(s.departure)}` : '';
-  m.innerHTML = `${inapp}<h1>${esc(t('title'))}</h1>
-    <div class="card"><dl class="stay"><dt>${esc(t('booking'))}</dt><dd>${esc(s.name)}</dd>
-      ${s.room ? `<dt>${esc(t('room'))}</dt><dd>${esc(s.room)}</dd>` : ''}${dates ? `<dt>${esc(t('dates'))}</dt><dd>${esc(dates)}</dd>` : ''}</dl></div>
+  const dates = s.arrival && s.departure ? `${fmtDate(s.arrival)} → ${fmtDate(s.departure)}` : '';
+  const staff = isStaff();
+  m.innerHTML = `${inapp}<h1>${esc(t(staff ? 'staffTitle' : 'title'))}</h1>
+    ${staff ? `<div class="card"><dl class="stay"><dt>${esc(t('staffName'))}</dt><dd>${esc(s.name)}</dd></dl><p class="muted" style="font-size:.95rem">${esc(t('staffText'))}</p></div>`
+    : `<div class="card"><dl class="stay"><dt>${esc(t('booking'))}</dt><dd>${esc(s.name)}</dd>
+      ${s.room ? `<dt>${esc(t('room'))}</dt><dd>${esc(s.room)}</dd>` : ''}${dates ? `<dt>${esc(t('dates'))}</dt><dd>${esc(dates)}</dd>` : ''}</dl></div>`}
     <form id="form" autocomplete="off" onsubmit="return false">
-      <div class="card"><h2>${esc(t('who'))}</h2>
+      ${staff ? '' : `<div class="card"><h2>${esc(t('who'))}</h2>
         <label class="choice"><input type="radio" name="who" value="booking" ${st.who === 'booking' ? 'checked' : ''}> <span>${esc(t('isMe', { name: s.name }))}</span></label>
         <label class="choice"><input type="radio" name="who" value="other" ${st.who === 'other' ? 'checked' : ''}> <span>${esc(t('other'))}</span></label>
         <div id="otherBox" ${st.who === 'other' ? '' : 'hidden'}><input type="text" id="name" autocomplete="name" placeholder="${esc(t('yourName'))}" value="${esc(st.name)}" maxlength="60"></div>
-      </div>
-      <div class="card"><h2>${esc(t('passport'))}</h2>
-        <p class="muted" style="font-size:.95rem">${esc(t('shootHelp'))}</p>
+      </div>`}
+      <div class="card"><h2>${esc(t(staff ? 'idCard' : 'passport'))}</h2>
+        <p class="muted" style="font-size:.95rem">${esc(t(staff ? 'idHelp' : 'shootHelp'))}</p>
         <input type="file" id="file" accept="image/*" capture="environment" hidden>
         <input type="file" id="pick" accept="image/*" hidden>
-        <button type="button" class="btn ${st.photoUrl || (st.me && st.me.photo) ? 'soft' : 'go'}" id="shoot">📷 ${esc(st.photoUrl || (st.me && st.me.photo) ? t('reshoot') : t('shoot'))}</button>
+        <button type="button" class="btn ${staff || st.photoUrl || (st.me && st.me.photo) ? 'soft' : 'go'}" id="shoot">📷 ${esc(st.photoUrl || (st.me && st.me.photo) ? t('reshoot') : t(staff ? 'idShoot' : 'shoot'))}</button>
         <button type="button" class="btn soft" id="pickBtn" style="margin-top:8px">🖼️ ${esc(t('gallery'))}</button>
         <div class="shot" ${st.photoUrl ? '' : 'hidden'}><img id="preview" alt="" src="${st.photoUrl || ''}"></div>
         <div id="ocr"></div>
-        <label class="field">${esc(t('number'))}<input type="text" id="passport" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="20" value="${esc(st.passport)}"></label>
+        <label class="field">${esc(t(staff ? 'idNumber' : 'number'))}<input type="text" id="passport" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="20" value="${esc(st.passport)}"></label>
       </div>
       <div class="card"><h2>${esc(t('whatsapp'))}</h2>
-        <p class="muted" style="font-size:.95rem">${esc(t('waHelp'))}</p>
+        <p class="muted" style="font-size:.95rem">${esc(t(staff ? 'waStaff' : 'waHelp'))}</p>
         ${st.waDesk && st.me ? `<a class="btn wabtn" id="waConnect" target="_blank" rel="noopener" href="https://wa.me/${esc(st.waDesk)}?text=${encodeURIComponent('Hello The Rabbit Tree! Please connect my WhatsApp for my stay. Code: RT-' + st.me.pid)}">${esc(t('waConnect'))}</a>
         <p class="muted" style="font-size:.9rem;margin:.5rem 0 .2rem">${esc(t('waOr'))}</p>` : ''}
         <p class="waok" id="waOk" ${st.whatsapp.replace(/[^0-9]/g, '') && st.me && st.me.whatsapp ? '' : 'hidden'}>${esc(t('waLinked'))}</p>
@@ -333,6 +345,7 @@ async function finish() {
   clearTimeout(saveTimer);
   if (st.pending) await save({}, true);
   const miss = [];
+  if (isStaff()) { st.finished = true; if (st.me && st.me.status === 'ready') render(); else await hello(); return; } // only the name, set by the desk
   if (!st.who || (st.who === 'other' && !st.name.trim())) miss.push(t('mName'));
   if (!(st.me && st.me.photo)) miss.push(t('mPhoto'));
   if (!st.passport) miss.push(t('mNumber'));
@@ -381,6 +394,7 @@ async function takePhoto(file) {
   })();
   await send; st.sendingPhoto = false; render();
   if (st.photoErr) return;
+  if (isStaff()) return; // a KTP has no passport lines to read: the number is typed, if wanted
   st.ocr = 'reading'; updateStatus();
   let found = null;
   try { found = await readNumber(img); } catch (e) { console.warn('OCR', e); }

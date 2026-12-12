@@ -252,6 +252,12 @@ var HK = (function () {
     if (da) da.getRange(2, 11, 29, 1).getValues().forEach(function (r, i) {
       var n = String(r[0]).trim(); if (n && i !== 1 && i !== 2) staff.push(n); // i 1, 2 = K3 Food, K4 Kos kosan
     });
+    // owner 12/12: a staff member whose phone was checked in at the desk is staff too, even if not in column K
+    try {
+      if (typeof CHECKIN !== 'undefined' && CHECKIN.staffInfo) Object.keys(CHECKIN.staffInfo().people).forEach(function (n) {
+        if (!staff.some(function (x) { return x.toLowerCase() === n.toLowerCase(); })) staff.push(n);
+      });
+    } catch (e) { /* the plain list */ }
     return { today: today, stays: stays, staff: staff };
   }
   function mark(body, ui) {

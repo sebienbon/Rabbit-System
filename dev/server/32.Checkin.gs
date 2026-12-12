@@ -32,6 +32,17 @@
  * CI_WA_SECRET) → the person's WhatsApp cell is filled → {guest, room, lang, group}; the robot answers with the
  * hostel's group link (script property CI_WA_GROUP).
  *
+ * Staff (owner 12/12): the staff are customers of the bar too. "Staff" at the desk (ci_open {kind:"staff", name}) checks a
+ * staff member's phone in like a guest's, with a short form: the name is fixed by the desk (it is the name of the bill,
+ * one bill per person), the ID card (KTP or passport) and the WhatsApp are optional. The row has no departure: the phone
+ * works until the desk checks another phone in for that person ("Change phone": the old row becomes "replaced" and its
+ * key is blanked) or stops it (ci_staff_stop). The bar POS learns it is a staff phone (ci_menu_verify staff:true) and the
+ * phones in use (staffInfo, with pos_guests), so a replaced phone stops ordering within minutes.
+ * Limit: above STAFF_CAP (200 000 IDR unpaid) a staff phone cannot order; the desk asks a code (ci_staff_code_ask): it
+ * goes to the owner by e-mail, and WhatsApp tells him to look (script property ST_OWNER_WA, his number; never the code:
+ * it would show on the reception's own WhatsApp); typed at the desk
+ * (ci_staff_code) it gives that person STAFF_STEP (100 000) more for the month (tab UI_StaffLimit).
+ *
  * Kept: the passport photo 60 days after departure (Drive folder of the owner), the passport
  * number 12 months after departure (sheet CI_Guests). CI_cleanup (daily trigger) deletes them.
  * Run CI_setup once from the editor (creates the tab, the Drive folder and the trigger).
@@ -43,9 +54,14 @@ var CHECKIN = (function () {
     'Checked in by', 'Checked in at', 'Language', 'Person id', 'WhatsApp', 'Kind'];
   var C = { created: 0, sid: 1, book: 2, bookName: 3, name: 4, room: 5, arr: 6, dep: 7, key: 8, pass: 9, photo: 10,
     photoDel: 11, status: 12, by: 13, at: 14, lang: 15, pid: 16, wa: 17, kind: 18 };
-  var KINDS = { volunteer: 'Volunteer', other: 'No booking' };
+  var KINDS = { volunteer: 'Volunteer', other: 'No booking', staff: 'Staff' };
+  var STAFF_KIND = 'Staff';
+  function staffRow_(r) { return String(r[C.kind]) === STAFF_KIND; }
+  /** What a phone must give before the desk can check it in: a staff member only the name (owner 12/12). */
+  function readyOf_(s, name, pass, photo) { return s && s.house === 'staff' ? !!name : !!(name && pass && photo); }
   var isHouse_ = function (id) { return /^H/.test(String(id || '').replace(/^'/, '')); };
-  var ST = { filling: 'filling', ready: 'ready', done: 'checked in', removed: 'removed', cancelled: 'cancelled', expired: 'expired' };
+  var ST = { filling: 'filling', ready: 'ready', done: 'checked in', removed: 'removed', cancelled: 'cancelled', expired: 'expired',
+    replaced: 'replaced', stopped: 'stopped' };
   var SESSION_MIN = 30;            // a session nobody looks at closes itself
   var PHOTO_DAYS = 60, NUMBER_DAYS = 365;
   var MAX_PHOTO_B64 = 1500000;     // ~1.1 MB of JPEG (the page sends ~100 KB)
@@ -145,11 +161,13 @@ var CHECKIN = (function () {
         var r = mine_(s.id, hash);
         var out = !r && rows_().some(function (x) { return String(x[C.sid]) === s.id && String(x[C.key]) === hash; });
         if (out) return { mode: 'removed' }; // the desk took this phone out: it does not join again
+        // a staff check-in is one phone: a second phone that scans does not join it
+        if (!r && s.house === 'staff' && rows_().some(function (x) { return String(x[C.sid]) === s.id && String(x[C.status]) !== ST.removed; })) return { mode: 'removed' };
         if (!r) { // joins: one row per phone, filled as the guest types
           var pid = 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
           var first = !rows_().some(function (x) { return String(x[C.sid]) === s.id && String(x[C.status]) !== ST.removed; });
           sheet_().appendRow([new Date(), s.id, safe_(s.bookId || ''), safe_(s.name), first ? safe_(s.name) : '', safe_(s.room || ''),
-            s.arrival || '', s.departure || '', hash, '', '', '', ST.filling, '', '', lang, pid, '']);
+            s.arrival || '', s.departure || '', hash, '', '', '', s.house === 'staff' ? ST.ready : ST.filling, '', '', lang, pid, '']); // staff: the name is all it needs
           r = mine_(s.id, hash);
         }
         return { mode: 'session', session: publicSession_(s), me: person_(r), waDesk: waDesk_() };
@@ -159,7 +177,7 @@ var CHECKIN = (function () {
       var known = rows_().filter(function (x) {
         return String(x[C.key]) === hash && String(x[C.status]) === ST.done && (!cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today);
       }).pop();
-      if (known) return { mode: 'known', guest: { name: String(known[C.name]), room: String(known[C.room]), departure: cellYmd_(known[C.dep]) } };
+      if (known) return { mode: 'known', guest: { name: String(known[C.name]), room: String(known[C.room]), departure: cellYmd_(known[C.dep]), staff: staffRow_(known) } };
       return { mode: 'none' };
     });
   }
@@ -175,14 +193,15 @@ var CHECKIN = (function () {
   function set(body) {
     return lock_(function () {
       var g = guestRow_(body), ch = {};
-      if (body.who === 'booking') ch[C.name] = safe_(g.s.name);
+      if (g.s.house === 'staff') { if (String(g.r[C.name]) !== g.s.name) ch[C.name] = safe_(g.s.name); } // the bill's name, chosen at the desk
+      else if (body.who === 'booking') ch[C.name] = safe_(g.s.name);
       else if (body.who === 'other') ch[C.name] = safe_(text_(body.name, 60));
       if (body.passport !== undefined) ch[C.pass] = passport_(body.passport);
       if (body.whatsapp !== undefined) ch[C.wa] = safe_(waCell_(body.whatsapp)); // owner 24/11: asked from everybody, never blocks the check-in
       if (body.lang) ch[C.lang] = lang_(body.lang);
       var name = ch[C.name] !== undefined ? ch[C.name] : g.r[C.name];
       var pass = ch[C.pass] !== undefined ? ch[C.pass] : g.r[C.pass];
-      ch[C.status] = name && pass && g.r[C.photo] ? ST.ready : ST.filling;
+      ch[C.status] = readyOf_(g.s, name, pass, g.r[C.photo]) ? ST.ready : ST.filling;
       setCells_(g.r.rowNo, ch);
       g.r[C.name] = name; g.r[C.pass] = pass; g.r[C.status] = ch[C.status];
       if (ch[C.wa] !== undefined) g.r[C.wa] = ch[C.wa];
@@ -208,7 +227,7 @@ var CHECKIN = (function () {
       if (!r) { trash_(file.getId()); throw err_('not_joined', 'This phone is not part of this check-in'); }
       var old = String(r[C.photo]);
       var ch = {}; ch[C.photo] = file.getId();
-      ch[C.status] = r[C.name] && r[C.pass] ? ST.ready : ST.filling;
+      ch[C.status] = readyOf_(g.s, r[C.name], r[C.pass], true) ? ST.ready : ST.filling;
       setCells_(r.rowNo, ch);
       if (old && old !== file.getId()) trash_(old);
       r[C.photo] = file.getId(); r[C.status] = ch[C.status];
@@ -222,7 +241,7 @@ var CHECKIN = (function () {
       return String(x[C.key]) === hash && String(x[C.status]) === ST.done && (!cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today);
     }).pop();
     if (!r) throw err_('unknown_device', 'Please check in at the reception');
-    return { guest: String(r[C.name]), room: String(r[C.room]), departure: cellYmd_(r[C.dep]) };
+    return { guest: String(r[C.name]), room: String(r[C.room]), departure: cellYmd_(r[C.dep]), staff: staffRow_(r) };
   }
   /** Extension (34.Extend.gs): the booking this phone was checked in for (same rule as whoami). */
   function stayOf(key) {
@@ -230,7 +249,7 @@ var CHECKIN = (function () {
     var r = rows_().filter(function (x) {
       return String(x[C.key]) === hash && String(x[C.status]) === ST.done && (!cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today);
     }).pop();
-    if (!r) throw err_('unknown_device', 'Please see the reception');
+    if (!r || staffRow_(r)) throw err_('unknown_device', 'Please see the reception'); // a staff phone has no stay to extend
     return { bookId: String(r[C.book]).replace(/^'/, ''), guest: String(r[C.name]), bookName: String(r[C.bookName]), room: String(r[C.room]),
       departure: cellYmd_(r[C.dep]), device: hash.slice(0, 16) };
   }
@@ -299,7 +318,7 @@ var CHECKIN = (function () {
     Object.keys(all).forEach(function (k) { if (k.indexOf('CI_P_') === 0) { try { if (JSON.parse(all[k]).exp < now) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); } } });
     var code = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
     var table = text_(body.table, 20);
-    p.setProperty('CI_P_' + code, JSON.stringify({ g: guest.guest, r: guest.room, d: guest.departure, t: table, dev: hash.slice(0, 16), exp: now + PASS_MS }));
+    p.setProperty('CI_P_' + code, JSON.stringify({ g: guest.guest, r: guest.room, d: guest.departure, t: table, dev: hash.slice(0, 16), exp: now + PASS_MS, s: guest.staff ? 1 : 0 }));
     return { pass: code, validMs: PASS_MS, guest: guest.guest, table: table, posUrl: p.getProperty('UI_POS_URL') || '' };
   }
   function menuVerify(body, ui) {
@@ -310,7 +329,7 @@ var CHECKIN = (function () {
     if (raw) p.deleteProperty(key); // once
     var x = raw ? JSON.parse(raw) : null;
     if (!x || x.exp < Date.now()) { Utilities.sleep(500); throw err_('bad_pass', 'This link expired: scan the QR code on the table again'); }
-    return { guest: x.g, room: x.r, departure: x.d, table: x.t, device: x.dev };
+    return { guest: x.g, room: x.r, departure: x.d, table: x.t, device: x.dev, staff: !!x.s };
   }
 
   // ---------- desk side ----------
@@ -335,6 +354,11 @@ var CHECKIN = (function () {
     var u = deskUser_(body, ui);
     var name = text_(body.name, 60);
     if (!name) throw err_('bad_payload', 'Type the guest name');
+    // A new staff name must not be a guest's: the phone would order on that guest's bill (the bill is the name).
+    if (body.kind === 'staff' && !staffNames_(ui).some(function (n) { return nameKey_(n) === nameKey_(name); })
+      && ui.guests && ui.guests().some(function (n) { return nameKey_(n) === nameKey_(name); })) {
+      throw err_('name_taken', name + ' is a guest name: add something to make it different (e.g. "' + name + ' staff")');
+    }
     return lock_(function () {
       var prev = activeSession_();
       if (prev && prev.by !== u.username && !body.replace) throw err_('desk_busy', 'Another check-in is open (' + prev.name + ', by ' + prev.byName + ')');
@@ -343,7 +367,10 @@ var CHECKIN = (function () {
         name: name, room: text_(body.room, 60), arrival: date_(body.arrival), departure: date_(body.departure),
         guests: Math.max(1, Math.min(20, Number(body.guests) || 1)), by: u.username, byName: u.name || u.username,
         opened: Date.now(), seen: Date.now() };
-      if (!s.bookId && KINDS[body.kind]) { // no Beds24 booking: a volunteer or another guest (owner 01/12)
+      if (body.kind === 'staff') { // a staff member's phone (owner 12/12): no stay, no room, one phone
+        s.house = 'staff'; s.bookId = 'S' + s.id.slice(2).toUpperCase(); s.room = 'Staff'; s.guests = 1;
+        s.arrival = ymd_(new Date()); s.departure = '';
+      } else if (!s.bookId && KINDS[body.kind]) { // no Beds24 booking: a volunteer or another guest (owner 01/12)
         var today = ymd_(new Date()), until = date_(body.until);
         if (!until || until <= today) throw err_('bad_until', 'Choose the last day (when the ' + (body.kind === 'volunteer' ? 'volunteer' : 'guest') + ' leaves), after today');
         s.house = String(body.kind); s.bookId = 'H' + s.id.slice(2).toUpperCase();
@@ -401,7 +428,8 @@ var CHECKIN = (function () {
       if (body.name !== undefined) { var n = text_(body.name, 60); if (!n) throw err_('bad_payload', 'Type a name'); ch[C.name] = safe_(n); }
       if (body.whatsapp !== undefined) ch[C.wa] = safe_(waCell_(body.whatsapp));
       var name = ch[C.name] !== undefined ? ch[C.name] : r[C.name], pass = ch[C.pass] !== undefined ? ch[C.pass] : r[C.pass];
-      ch[C.status] = name && pass && r[C.photo] ? ST.ready : ST.filling;
+      if (s.house === 'staff' && ch[C.name] !== undefined) throw err_('bad_payload', 'The name of a staff member is chosen when the check-in starts');
+      ch[C.status] = readyOf_(s, name, pass, r[C.photo]) ? ST.ready : ST.filling;
       setCells_(r.rowNo, ch);
       return { people: people_(s.id) };
     });
@@ -428,8 +456,9 @@ var CHECKIN = (function () {
     if (s.state !== 'open') throw err_('session_closed', 'This check-in is closed');
     return lock_(function () {
       var people = rows_().filter(function (r) { return String(r[C.sid]) === s.id && String(r[C.status]) !== ST.removed; });
-      var ok = people.filter(function (r) { return r[C.name] && r[C.pass] && r[C.photo]; });
-      if (!ok.length) throw err_('nothing_ready', 'Nobody has a name, a passport number and a photo yet');
+      var ok = people.filter(function (r) { return readyOf_(s, r[C.name], r[C.pass], r[C.photo]); });
+      if (!ok.length) throw err_('nothing_ready', s.house === 'staff' ? 'No phone has joined yet' : 'Nobody has a name, a passport number and a photo yet');
+      if (s.house === 'staff') return validateStaff_(s, ok[0], u);
       if (ok.length < people.length && !body.partial) throw err_('not_all_ready', (people.length - ok.length) + ' person(s) not finished');
       var dep = s.departure || ymd_(new Date(Date.now() + 86400000));
       var photoDel = addDays_(dep, PHOTO_DAYS), now = new Date(), names = [];
@@ -447,6 +476,31 @@ var CHECKIN = (function () {
       return { checkedIn: names };
     });
   }
+  /**
+   * A staff member's phone is checked in (owner 12/12): the phones checked in before for that person stop at once
+   * (status "replaced", key blanked). No departure and no deletion date: the ID card, if given, stays with the staff
+   * records until the desk stops this phone. The name joins the guest list (own bill) like a companion's.
+   */
+  function validateStaff_(s, r, u) {
+    var now = new Date(), name = String(r[C.name]), replaced = 0, ch = {};
+    rows_().forEach(function (x) {
+      if (x.rowNo === r.rowNo || !staffRow_(x) || String(x[C.status]) !== ST.done || nameKey_(x[C.name]) !== nameKey_(name)) return;
+      // the ID card and the WhatsApp given with the old phone move to the new one (nothing to type again)
+      if (!r[C.pass] && x[C.pass] && ch[C.pass] === undefined) ch[C.pass] = x[C.pass];
+      if (!r[C.photo] && x[C.photo] && ch[C.photo] === undefined) ch[C.photo] = x[C.photo];
+      if (!r[C.wa] && x[C.wa] && ch[C.wa] === undefined) ch[C.wa] = x[C.wa];
+      var c = {}; c[C.status] = ST.replaced; c[C.key] = ''; c[C.pass] = ''; c[C.wa] = '';
+      if (x[C.photo] !== ch[C.photo]) trash_(x[C.photo]); // an older second photo: not kept
+      c[C.photo] = '';
+      setCells_(x.rowNo, c); replaced++;
+    });
+    ch[C.status] = ST.done; ch[C.by] = u.author || u.username; ch[C.at] = now; ch[C.kind] = STAFF_KIND; ch[C.dep] = ''; ch[C.photoDel] = '';
+    setCells_(r.rowNo, ch);
+    addGuest_(name);
+    closeSession_(s, ST.done);
+    return { checkedIn: [name], staff: true, replaced: replaced };
+  }
+  function nameKey_(v) { return String(v == null ? '' : v).replace(/^'/, '').replace(/\s+/g, ' ').trim().toLowerCase(); }
   function addGuest_(name) {
     var ng = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('New guest');
     if (!ng) return;
@@ -466,7 +520,7 @@ var CHECKIN = (function () {
           var s = getSession_(String(r[C.sid]));
           if (!liveSession_(s)) { trash_(r[C.photo]); ch[C.status] = ST.expired; ch[C.photo] = ''; ch[C.pass] = ''; ch[C.key] = ''; ch[C.wa] = ''; n.expired++; }
         }
-        if (st === ST.done) {
+        if (st === ST.done || st === ST.stopped) { // a stopped staff phone: its ID card goes like a guest's, after its last day
           var del = cellYmd_(r[C.photoDel]);
           if (r[C.photo] && del && del <= today) { trash_(r[C.photo]); ch[C.photo] = ''; n.photos++; }
           var dep = cellYmd_(r[C.dep]);
@@ -518,9 +572,166 @@ var CHECKIN = (function () {
     });
   }
 
+  // ---------- staff phones and their limit at the bar (owner 12/12) ----------
+  var LIMIT_SHEET = 'UI_StaffLimit', LIMIT_HEAD = ['When', 'Staff', 'Extra (IDR)', 'Given by', 'Month'];
+  var CODE_MIN = 30, CODE_TRIES = 5;
+  function num_(v, d) { var n = Number(v); return isFinite(n) && n > 0 ? Math.round(n) : d; }
+  function capBase_() { return num_(props_().getProperty('STAFF_CAP'), 200000); }
+  function capStep_() { return num_(props_().getProperty('STAFF_STEP'), 100000); }
+  function month_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM'); }
+  /** The staff phones in use: name key → its row (the newest checked-in one). */
+  function staffNow_() {
+    var by = {};
+    rows_().forEach(function (r) { if (staffRow_(r) && String(r[C.status]) === ST.done) by[nameKey_(r[C.name])] = r; });
+    return by;
+  }
+  /** Extra given by codes this month: name key → IDR. */
+  function extras_() {
+    var s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LIMIT_SHEET), out = {}, m = month_();
+    if (!s || s.getLastRow() < 2) return out;
+    s.getRange(2, 1, s.getLastRow() - 1, LIMIT_HEAD.length).getValues().forEach(function (r) {
+      if (String(r[4]) !== m) return;
+      var k = nameKey_(r[1]); out[k] = (out[k] || 0) + (Number(r[2]) || 0);
+    });
+    return out;
+  }
+  function capOf_(name, ex) { return capBase_() + ((ex || extras_())[nameKey_(name)] || 0); }
+  /** The names that may get a staff phone: Data activities K (the staff bills), the active people of UI_Users, the phones in use. */
+  function staffNames_(ui) {
+    var seen = {}, out = [];
+    function add(n) { n = text_(n, 60); var k = nameKey_(n); if (n && !seen[k]) { seen[k] = true; out.push(n); } }
+    var da = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Data activities');
+    if (da) da.getRange(2, 11, 29, 1).getValues().forEach(function (r, i) { if (i !== 1 && i !== 2) add(r[0]); }); // K3 Food, K4 Kos kosan
+    if (ui && ui.people) ui.people().forEach(function (p) { if (p.active && p.role !== 'admin' && p.role !== 'manager') add(p.name); });
+    var now = staffNow_(); Object.keys(now).forEach(function (k) { add(now[k][C.name]); });
+    return out.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+  }
+  /** For the bar POS (with pos_guests): the limit of each staff phone and the phones in use (first 16 of the key hash). */
+  function staffInfo(unpaidMap) {
+    var now = staffNow_(), ex = extras_(), people = {};
+    var owed = unpaidMap ? unpaidMap(Object.keys(now).map(function (k) { return String(now[k][C.name]); })) : {};
+    Object.keys(now).forEach(function (k) {
+      var r = now[k], n = String(r[C.name]);
+      people[n] = { cap: capOf_(n, ex), dev: [String(r[C.key]).slice(0, 16)], unpaid: owed[nameKey_(n)] || 0 };
+    });
+    return { base: capBase_(), step: capStep_(), people: people };
+  }
+  function staffList(body, ui) {
+    deskUser_(body, ui);
+    var now = staffNow_(), ex = extras_();
+    var owed = ui.unpaidMap ? ui.unpaidMap(Object.keys(now).map(function (k) { return String(now[k][C.name]); })) : null;
+    var phones = Object.keys(now).map(function (k) {
+      var r = now[k], n = String(r[C.name]), at = r[C.at];
+      return { name: n, pid: String(r[C.pid]), since: at instanceof Date ? at.toISOString() : String(at || ''), by: String(r[C.by] || ''),
+        idCard: !!(r[C.pass] || r[C.photo]), whatsapp: !!waOf_(r), cap: capOf_(n, ex), unpaid: owed ? (owed[nameKey_(n)] || 0) : null };
+    }).sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    return { phones: phones, names: staffNames_(ui), base: capBase_(), step: capStep_() };
+  }
+  /** The desk stops a staff phone (lost, the person left): it cannot order any more; the bill stays. */
+  function staffStop(body, ui) {
+    var u = deskUser_(body, ui), name = text_(body.name, 60), today = ymd_(new Date());
+    var n = lock_(function () {
+      var k = 0;
+      rows_().forEach(function (r) {
+        if (!staffRow_(r) || String(r[C.status]) !== ST.done || nameKey_(r[C.name]) !== nameKey_(name)) return;
+        var c = {}; c[C.status] = ST.stopped; c[C.key] = ''; c[C.dep] = today; c[C.photoDel] = addDays_(today, PHOTO_DAYS);
+        c[C.by] = u.author || u.username; c[C.at] = new Date();
+        setCells_(r.rowNo, c); k++;
+      });
+      return k;
+    });
+    if (!n) throw err_('not_found', 'No phone for this name: refresh');
+    return staffList(body, ui);
+  }
+  function codeKey_(name) { return 'ST_CODE_' + hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, nameKey_(name), Utilities.Charset.UTF_8)).slice(0, 24); }
+  function codeHash_(name, code) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'stc:' + nameKey_(name) + ':' + code, Utilities.Charset.UTF_8)); }
+  function rp_(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  /** The desk asks a code for one more step: it goes to the owner (WhatsApp + e-mail), never to the screen. */
+  function staffCodeAsk(body, ui) {
+    var u = deskUser_(body, ui), name = text_(body.name, 60);
+    if (!name) throw err_('bad_payload', 'Choose the staff member');
+    if (!staffNow_()[nameKey_(name)]) throw err_('not_found', 'This person has no staff phone');
+    var digits = '';
+    while (digits.length < 6) digits += String(Utilities.getUuid()).replace(/[^0-9]/g, '');
+    var code = digits.slice(0, 6), unpaid = ui.unpaid ? ui.unpaid(name) : null, cap = capOf_(name), step = capStep_();
+    props_().setProperty(codeKey_(name), JSON.stringify({ h: codeHash_(name, code), exp: Date.now() + CODE_MIN * 60000, tries: 0 }));
+    var text = 'Rabbit Tree bar: ' + name + ' asks ' + rp_(step) + ' IDR more on the staff bill (limit ' + rp_(cap) + (unpaid != null ? ', unpaid ' + rp_(unpaid) : '') +
+      '). Asked by ' + (u.name || u.username) + '. Code: ' + code + ' (valid ' + CODE_MIN + ' min). Give it to the reception only if you agree.';
+    // The code goes by e-mail only: a WhatsApp leaves from the reception's own number and shows on the desk's phone
+    // (coexistence), so WhatsApp only tells the owner to look at his e-mail.
+    var sent = [];
+    try { MailApp.sendEmail({ to: ownerMail_(), subject: 'Rabbit Tree: staff limit code for ' + name, body: text }); sent.push('e-mail'); } catch (e) { console.error(e); }
+    if (!sent.length) throw err_('not_sent', 'The code could not be sent to Seb: try again later');
+    var alert = 'Rabbit Tree bar: ' + name + ' asks ' + rp_(step) + ' IDR more on the staff bill (limit ' + rp_(cap) + '). The code is in your e-mail.';
+    if (sendWa_(alert, name)) sent.push('WhatsApp');
+    return { sent: sent, step: step, minutes: CODE_MIN };
+  }
+  function staffCode(body, ui) {
+    var u = deskUser_(body, ui), name = text_(body.name, 60), code = String(body.code || '').replace(/[^0-9]/g, '');
+    return lock_(function () {
+      var k = codeKey_(name), raw = props_().getProperty(k), x = raw ? JSON.parse(raw) : null;
+      if (!x || x.exp < Date.now()) { if (x) props_().deleteProperty(k); throw err_('no_code', 'No valid code: ask a new one'); }
+      if (!sameSecret_(codeHash_(name, code), x.h)) {
+        x.tries++;
+        if (x.tries >= CODE_TRIES) props_().deleteProperty(k); else props_().setProperty(k, JSON.stringify(x));
+        Utilities.sleep(500);
+        throw err_('bad_code', x.tries >= CODE_TRIES ? 'Wrong code, too many tries: ask a new one' : 'Wrong code');
+      }
+      props_().deleteProperty(k); // once
+      var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName(LIMIT_SHEET);
+      if (!s) { s = ss.insertSheet(LIMIT_SHEET); s.getRange(1, 1, 1, LIMIT_HEAD.length).setValues([LIMIT_HEAD]); s.setFrozenRows(1); }
+      s.appendRow([new Date(), safe_(name), capStep_(), u.author || u.username, month_()]);
+      return { name: name, cap: capOf_(name) };
+    });
+  }
+  /** The bar POS asks, when a staff phone's order would go over the limit it knows: the limit and the unpaid now. */
+  function staffCap(body, ui) {
+    var u = ui.user(body.token);
+    if (u.role !== 'manager' && u.role !== 'admin') throw err_('forbidden', 'Only the POS account asks');
+    var name = text_(body.name, 60), r = staffNow_()[nameKey_(name)];
+    return { name: name, staff: !!r, cap: capOf_(name), unpaid: ui.unpaid ? ui.unpaid(name) : null, dev: r ? [String(r[C.key]).slice(0, 16)] : [] };
+  }
+  function ownerMail_() { return String(props_().getProperty('ST_OWNER_MAIL') || 'sebien.legoff@gmail.com'); }
+  /** WhatsApp to the owner (YCloud, from the reception's number): free text (works when he wrote in the last 24 h), else the template. */
+  var ST_TEMPLATE = 'rt_staff_limit_code';
+  function sendWa_(text, name) {
+    var p = props_(), to = String(p.getProperty('ST_OWNER_WA') || '').replace(/[^0-9]/g, ''), key = p.getProperty('WA_YCLOUD_KEY'), from = waDesk_();
+    if (!to || !key || !from || typeof UrlFetchApp === 'undefined') return false;
+    function post(msg) {
+      try {
+        var res = UrlFetchApp.fetch('https://api.ycloud.com/v2/whatsapp/messages/sendDirectly', { method: 'post', contentType: 'application/json',
+          headers: { 'X-API-Key': key }, muteHttpExceptions: true, payload: JSON.stringify(msg) });
+        var j = {}; try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) { j = {}; }
+        return res.getResponseCode() >= 200 && res.getResponseCode() < 300 && j.status !== 'failed';
+      } catch (e) { console.error(e); return false; }
+    }
+    if (post({ from: '+' + from, to: '+' + to, type: 'text', text: { body: text } })) return true;
+    return post({ from: '+' + from, to: '+' + to, type: 'template', template: { name: ST_TEMPLATE, language: { code: 'en', policy: 'deterministic' },
+      components: [{ type: 'body', parameters: [{ type: 'text', text: text_(name, 40) }] }] } });
+  }
+  /** Editor, once: asks Meta to approve the WhatsApp template of the code (needed when the owner has not written for 24 h). */
+  function staffTemplate() {
+    var p = props_(), key = p.getProperty('WA_YCLOUD_KEY'), from = waDesk_();
+    if (!key || !from) return 'WA_YCLOUD_KEY and CI_WA_NUMBER are needed';
+    function yc(method, path, body) {
+      var o = { method: method, contentType: 'application/json', headers: { 'X-API-Key': key }, muteHttpExceptions: true };
+      if (body) o.payload = JSON.stringify(body);
+      var res = UrlFetchApp.fetch('https://api.ycloud.com/v2' + path, o); try { return JSON.parse(res.getContentText() || '{}'); } catch (e) { return {}; }
+    }
+    var mine = (yc('get', '/whatsapp/phoneNumbers?limit=100').items || []).filter(function (n) { return String(n.phoneNumber || '').replace(/[^0-9]/g, '') === from; })[0];
+    if (!mine) return 'The number of CI_WA_NUMBER is not in YCloud';
+    var have = (yc('get', '/whatsapp/templates?filter.wabaId=' + encodeURIComponent(mine.wabaId) + '&filter.name=' + ST_TEMPLATE + '&limit=10').items || [])[0];
+    if (have) return ST_TEMPLATE + ': ' + have.status + (have.reason ? ' (' + have.reason + ')' : '');
+    var r = yc('post', '/whatsapp/templates', { wabaId: mine.wabaId, name: ST_TEMPLATE, language: 'en', category: 'UTILITY', components: [
+      { type: 'BODY', text: 'Rabbit Tree bar: {{1}} reached the staff limit and the reception asks to allow more. The code is in your e-mail (valid 30 minutes).',
+        example: { body_text: [['Ayu']] } }] });
+    return ST_TEMPLATE + ': ' + (r.status || JSON.stringify(r.error || r).slice(0, 300));
+  }
+
   var GUEST = { ci_hello: hello, ci_set: set, ci_photo: photo, ci_whoami: whoami, ci_menu_pass: menuPass, ci_wa_link: waLink };
   var DESK = { ci_arrivals: arrivals, ci_open: open, ci_status: status, ci_photo_get: photoGet, ci_remove: remove,
-    ci_validate: validate, ci_cancel: cancel, ci_edit: edit, ci_menu_verify: menuVerify, ci_house_until: houseUntil };
+    ci_validate: validate, ci_cancel: cancel, ci_edit: edit, ci_menu_verify: menuVerify, ci_house_until: houseUntil,
+    ci_staff_list: staffList, ci_staff_stop: staffStop, ci_staff_code_ask: staffCodeAsk, ci_staff_code: staffCode, ci_staff_cap: staffCap };
   /** ui = {user(token) → the logged-in reception user} given by UIAPI. */
   function handle(body, ui) {
     var a = String(body.action);
@@ -529,7 +740,7 @@ var CHECKIN = (function () {
     throw err_('unknown_action', 'Unknown action');
   }
   return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
-    house: house, setDeparture: setDeparture, isHouse: isHouse_,
+    house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
     actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 
@@ -537,3 +748,5 @@ var CHECKIN = (function () {
 function CI_setup() { var r = CHECKIN.setup(); Logger.log(r); return r; }
 /** Daily trigger: deletes passport photos 60 days after departure, numbers after 12 months. */
 function CI_cleanup() { var r = CHECKIN.cleanup(); Logger.log(JSON.stringify(r)); return r; }
+/** Run once from the editor (owner 12/12): asks Meta to approve the WhatsApp message of the staff limit code; run again to see its status. */
+function ST_waTemplate() { var r = CHECKIN.staffTemplate(); Logger.log(r); return r; }
