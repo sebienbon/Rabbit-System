@@ -16,7 +16,7 @@ function env0() {
   users.appendRow(['made', 'Made', 'gear', 'made@x', 'pw', '', '', '']);
   env.ctx.MESSAGES._clock(() => new Date('2026-12-10T12:00:00Z'));
   // A fake Beds24
-  env.b24 = { messages: [], bookings: {}, calls: [], posts: [], postReply: null };
+  env.b24 = { messages: [], bookings: {}, calls: [], posts: [], postReply: null, templates: {}, propPosts: [], propReply: null };
   // A fake Claude (api.anthropic.com): env.ai.reply = the JSON drafts, or env.ai.status / env.ai.stop to fail
   env.ai = { calls: [], reply: { suggestions: [{ label: 'Late arrival OK', text: 'Hi Anna, no problem, we will wait for you!' }] }, status: 200, stop: 'end_turn' };
   env.ctx.MESSAGES._doc(() => 'Check-in is guaranteed from 2pm.');
@@ -32,6 +32,8 @@ function env0() {
     else if (u.pathname.endsWith('/authentication/token')) body = { token: 'AT', expiresIn: 86400 };
     else if (u.pathname.endsWith('/bookings/messages') && opt.method === 'POST') { const p = JSON.parse(opt.payload); env.b24.posts.push({ token: opt.headers.token, p }); body = env.b24.postReply || [{ success: true, new: { id: 900 + env.b24.posts.length } }]; }
     else if (u.pathname.endsWith('/bookings/messages')) body = { success: true, data: env.b24.messages, pages: { nextPageExists: false } };
+    else if (u.pathname.endsWith('/properties') && opt.method === 'POST') { const p = JSON.parse(opt.payload); env.b24.propPosts.push(p); body = env.b24.propReply || [{ success: true }]; if (!env.b24.propReply) Object.assign(env.b24.templates, p[0].templates); }
+    else if (u.pathname.endsWith('/properties')) body = { success: true, data: u.searchParams.get('id') === '160163' ? [{ id: 160163, templates: env.b24.templates }] : [] };
     else if (u.pathname.endsWith('/bookings')) body = { success: true, data: u.searchParams.getAll('id').map(id => env.b24.bookings[id]).filter(Boolean) };
     const status = body && body.error ? 400 : 200;
     return { getResponseCode: () => status, getContentText: () => JSON.stringify(body) };
@@ -260,4 +262,70 @@ test('cleanup: once a day, messages older than 90 days leave UI_Messages; recent
   // the same day: no second cleanup (Beds24 still gives them back within 7 days in real life; here they come back)
   env.ctx.MSG_poll();
   assert.strictEqual(sh.getLastRow(), 4);
+});
+
+// ---------- Boat price: "Data activities" -> Beds24 property template (12/12) ----------
+function envPrice() {
+  const env = env0();
+  const da = env.book['Data activities'];
+  da.appendRow(['Snorkeling Mask', 30000]);
+  da.appendRow(['-Wijaya bali(no pick,mn boat)', '450,000Rp']);
+  da.appendRow(['-Semaya Bali (no pick up)', '430,000Rp']);
+  da.appendRow(['-Semaya Bali + Pick up', '530,000Rp']);
+  env.ctx.MSG_connect('GOOD');
+  return env;
+}
+
+test('price: test mode writes nothing; sync writes 430.000rp into template8; again = nothing to do', () => {
+  const env = envPrice();
+  assert.match(env.ctx.PRICE_test(), /Would write 430\.000rp .*\[PROPERTYTEMPLATE8\].*now: empty/);
+  assert.strictEqual(env.b24.propPosts.length, 0);
+  assert.match(env.ctx.PRICE_sync(), /430\.000rp written into \[PROPERTYTEMPLATE8\]/);
+  assert.deepStrictEqual(env.b24.propPosts[0], [{ id: 160163, templates: { template8: '430.000rp' } }], 'only template8 is sent');
+  assert.match(env.ctx.PRICE_sync(), /already in/);
+  assert.strictEqual(env.b24.propPosts.length, 1);
+});
+
+test('price: a new price in the sheet replaces the one the script wrote', () => {
+  const env = envPrice();
+  env.ctx.PRICE_sync();
+  env.book['Data activities'].getRange(4, 2).setValue(475000);
+  assert.match(env.ctx.PRICE_sync(), /475\.000rp written .*was: 430\.000rp/);
+});
+
+test('price: never overwrites a template that holds something else', () => {
+  const env = envPrice();
+  env.b24.templates.template8 = 'Our wifi password is on the wall';
+  assert.match(env.ctx.PRICE_sync(), /NOT CHANGED/);
+  assert.strictEqual(env.b24.propPosts.length, 0);
+  assert.strictEqual(env.b24.templates.template8, 'Our wifi password is on the wall');
+});
+
+test('price: missing row, empty price, bad slot, Beds24 refusal -> clear errors, nothing kept', () => {
+  let env = envPrice();
+  env.props.PRICE_ROW = 'Nope';
+  assert.throws(() => env.ctx.PRICE_sync(), /No row "Nope"/);
+  env = envPrice();
+  env.book['Data activities'].getRange(4, 2).setValue('');
+  assert.throws(() => env.ctx.PRICE_sync(), /No selling price/);
+  env = envPrice();
+  env.props.PRICE_TEMPLATE = 'template9';
+  assert.throws(() => env.ctx.PRICE_sync(), /template1 \.\.\. template8/);
+  env = envPrice();
+  env.b24.propReply = [{ success: false, errors: [{ message: 'no scope' }] }];
+  assert.throws(() => env.ctx.PRICE_sync(), /Beds24 refused.*no scope/);
+  assert.strictEqual(env.props.PRICE_LAST, undefined);
+});
+
+test('price: the 5-minute poll does it once a day, only when PRICE_ON = yes', () => {
+  const env = envPrice();
+  env.ctx.MSG_poll();
+  assert.strictEqual(env.b24.propPosts.length, 0, 'off by default');
+  env.props.PRICE_ON = 'yes';
+  assert.match(env.ctx.MSG_poll(), /430\.000rp written/);
+  env.book['Data activities'].getRange(4, 2).setValue(475000);
+  env.ctx.MSG_poll();
+  assert.strictEqual(env.b24.propPosts.length, 1, 'once a day');
+  env.ctx.MESSAGES._clock(() => new Date('2026-12-11T12:00:00Z'));
+  assert.match(env.ctx.MSG_poll(), /475\.000rp written/);
 });

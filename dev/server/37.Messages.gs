@@ -150,8 +150,8 @@ var MESSAGES = (function () {
     });
     if (add.length) s.getRange(s.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add);
     props_().setProperty('MSG_LAST_POLL', clock_().toISOString());
-    var ai = suggestNew_(), cleaned = cleanup_();
-    return add.length + ' new message(s), ' + msgs.length + ' read in Beds24' + ai + cleaned;
+    var ai = suggestNew_(), cleaned = cleanup_(), price = priceDaily_();
+    return add.length + ' new message(s), ' + msgs.length + ' read in Beds24' + ai + cleaned + price;
   }
 
   // ---------- the desk ----------
@@ -325,6 +325,63 @@ var MESSAGES = (function () {
     } finally { lock.releaseLock(); }
   }
 
+  // ---------- Boat price in the Beds24 welcome message (12/12) ----------
+  // Beds24 cannot read the sheet, and its auto actions are not in the API. But a property "template" (Template 1-8,
+  // variable [PROPERTYTEMPLATEn] in a message) can be written with the API: once a day the selling price of one row of
+  // "Data activities" goes into that template. Never overwrites a template that holds something else.
+  var PRICE = { sheet: 'Data activities', row: '-Semaya Bali (no pick up)', slot: 'template8', prop: 160163 };
+  function priceCfg_() {
+    var p = props_();
+    return { row: p.getProperty('PRICE_ROW') || PRICE.row, slot: p.getProperty('PRICE_TEMPLATE') || PRICE.slot,
+      prop: Number(p.getProperty('PRICE_PROP') || PRICE.prop) };
+  }
+  /** "450,000Rp" -> "450.000rp"; null when the cell is not a price. */
+  function priceText_(v) {
+    var n = typeof v === 'number' ? v : Number(String(v == null ? '' : v).replace(/[^0-9]/g, ''));
+    if (!n || n < 1000 || n > 100000000) return null;
+    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + 'rp';
+  }
+  function sheetPrice_(rowName) {
+    var sh = ss_().getSheetByName(PRICE.sheet);
+    if (!sh) throw new Error('No tab "' + PRICE.sheet + '"');
+    var rows = sh.getRange(1, 1, sh.getLastRow(), 2).getValues(), want = String(rowName).trim().toLowerCase();
+    var hit = rows.filter(function (r) { return String(r[0]).trim().toLowerCase() === want; });
+    if (hit.length !== 1) throw new Error((hit.length ? 'Several rows' : 'No row') + ' "' + rowName + '" in ' + PRICE.sheet);
+    var t = priceText_(hit[0][1]);
+    if (!t) throw new Error('No selling price on the row "' + rowName + '"');
+    return t;
+  }
+  /** dry = true: only says what it would do. */
+  function priceSync(dry) {
+    var cfg = priceCfg_(), p = props_();
+    if (!/^template[1-8]$/.test(cfg.slot)) throw new Error('PRICE_TEMPLATE must be template1 ... template8');
+    var want = sheetPrice_(cfg.row), at = token_();
+    if (!at) return 'not connected (MSG_connect)';
+    var prop = (get_('/properties?id=' + cfg.prop, at).data || [])[0];
+    if (!prop) throw new Error('Beds24 property ' + cfg.prop + ' not found');
+    var now = String((prop.templates || {})[cfg.slot] || ''), mine = p.getProperty('PRICE_LAST') || '';
+    var tag = cfg.slot.replace('template', '[PROPERTYTEMPLATE') + ']';
+    if (now === want) return 'Boat price ' + want + ' already in ' + tag + '.';
+    if (now && now !== mine) return 'NOT CHANGED: ' + tag + ' already holds "' + now.slice(0, 60) + '" (not written by this script). Choose an empty template with the script property PRICE_TEMPLATE.';
+    if (dry) return 'Would write ' + want + ' (row "' + cfg.row + '") into ' + tag + ' (now: ' + (now || 'empty') + ').';
+    var res = raw_('POST', '/properties', { token: at }, [{ id: cfg.prop, templates: (function () { var o = {}; o[cfg.slot] = want; return o; })() }]);
+    var r0 = Array.isArray(res.body) ? res.body[0] : res.body;
+    if (res.status >= 300 || !r0 || r0.success === false) {
+      var why = r0 && r0.errors && r0.errors[0] && r0.errors[0].message;
+      throw new Error('Beds24 refused (' + res.status + (why ? ': ' + String(why).slice(0, 150) : '') + ')');
+    }
+    p.setProperty('PRICE_LAST', want);
+    return 'Boat price ' + want + ' written into ' + tag + ' (was: ' + (now || 'empty') + ').';
+  }
+  /** Once a day, from the 5-minute poll. An error is logged and tried again the next day. */
+  function priceDaily_() {
+    var p = props_(), day = Utilities.formatDate(clock_(), TZ, 'yyyy-MM-dd');
+    if (p.getProperty('PRICE_ON') !== 'yes' || p.getProperty('PRICE_DAY') === day) return '';
+    p.setProperty('PRICE_DAY', day);
+    try { var r = priceSync(false); return /written/.test(r) ? ' · ' + r : ''; }
+    catch (e) { console.error(e); return ' · price: ' + String(e.message).slice(0, 120); }
+  }
+
   /** What Booking.com refuses (Beds24 wiki): links, and * or @ that can make the sending fail. */
   function check_(text, channel) {
     if (!text) throw err_('bad_request', 'Write an answer first');
@@ -375,7 +432,7 @@ var MESSAGES = (function () {
     if (!fn) throw err_('unknown_action', 'Unknown action');
     return fn(body, ctx);
   }
-  return { handle: handle, summary: summary, poll: poll, connect: connect, setup: setup, aiTest: aiTest,
+  return { handle: handle, summary: summary, poll: poll, connect: connect, setup: setup, aiTest: aiTest, priceSync: priceSync,
     _clock: function (f) { clock_ = f; }, _fetch: function (f) { fetch_ = f; }, _doc: function (f) { doc_ = f; } };
 })();
 
@@ -387,3 +444,7 @@ function MSG_setup() { var r = MESSAGES.setup(); Logger.log(r); return r; }
 function MSG_poll() { try { var r = MESSAGES.poll(); Logger.log(r); return r; } catch (e) { console.error(e); return String(e.message); } }
 /** Run once by the owner from the editor after adding AI_KEY: reads the Doc and shows two test drafts. */
 function AI_test() { var r = MESSAGES.aiTest(); Logger.log(r); return r; }
+/** Editor, owner: shows what would go into the Beds24 template (nothing written). */
+function PRICE_test() { var r = MESSAGES.priceSync(true); Logger.log(r); return r; }
+/** Editor, owner: writes the boat price into the Beds24 template now. Every day after that: script property PRICE_ON = yes. */
+function PRICE_sync() { var r = MESSAGES.priceSync(false); Logger.log(r); return r; }
