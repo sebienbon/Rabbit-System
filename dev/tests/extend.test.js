@@ -284,15 +284,16 @@ test('an extension made by hand in Beds24: the people are found by the booking n
   assert.strictEqual(String(env.book['CI_Guests'].data[2][2]), '901');
 });
 
-// ---------- the whole booking changes room (owner 13/12) ----------
+// ---------- the whole booking changes room (owner 13/12): shorten the running booking, a new one from tonight ----------
 function moving(env) {
-  env.moved = [];
+  env.moved = []; env.shortened = [];
   env.ctx.B24.moveRoom = (id, roomId, unitId) => { env.moved.push({ id, roomId, unitId }); env.db[id].roomId = roomId; env.db[id].unitId = unitId; return { roomId, unitId }; };
+  env.ctx.B24.shorten = (id, lastNight) => { env.shortened.push({ id, lastNight }); env.db[id].lastNight = lastNight; return JSON.parse(JSON.stringify(env.db[id])); };
   env.db['100'].invoice = [{ type: '8', qty: '1', price: '900000', description: 'Double inside building Friday' }]; // 3 nights × 300 000
   return env;
 }
-test('everyone: the booking moves to a free room, price kept by default, the check-ins say the new room', () => {
-  const env = moving(couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, firstNight: plus(TODAY, -1), lastNight: TOMORROW },
+test('everyone, price kept: the running booking ends tonight, a new one at 0 takes the group in the new room', () => {
+  const env = moving(couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, firstNight: plus(TODAY, -1), lastNight: TOMORROW, guestEmail: 'ana@x.com' },
     rooms: { '353330': { avail: 1, price: 600000 }, '353950': { avail: 1, price: 200000 }, '460595': { avail: 2, price: 150000 }, '353328': { avail: 1, price: 100000 } } }));
   const token = login(env, 'ayu');
   let o = env.call({ action: 'ex_move_options', token, bookId: '100' }).options;
@@ -304,38 +305,57 @@ test('everyone: the booking moves to a free room, price kept by default, the che
     [['Room 353950', 'other_room', 200000, -400000], ['Double inside building', 'same_type_other_room', 600000, 0]], 'no dorm for a couple, female dorm left out');
   const r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'room353330', rid: 'a1' });
   assert.ok(r.ok, JSON.stringify(r));
-  assert.deepStrictEqual(env.moved, [{ id: '100', roomId: '353330', unitId: '1' }], 'another Double (unit 1), its own one excepted');
-  assert.deepStrictEqual([r.moved.price, r.moved.diff, env.charges.length, env.created.length], ['kept', 0, 0, 0]);
-  assert.deepStrictEqual(env.book['CI_Guests'].data.slice(1).map(x => x[5]), ['Double inside building', 'Double inside building']);
+  assert.deepStrictEqual(env.shortened, [{ id: '100', lastNight: plus(TODAY, -1) }], 'never moved over its past nights');
+  assert.strictEqual(env.moved.length, 0);
+  const n = env.created[0];
+  assert.deepStrictEqual([r.moved.newBookId, n.roomId, n.unitId, n.firstNight, n.lastNight, n.numAdult, n.price, n.guestName, n.guestEmail],
+    ['901', '353330', '1', TODAY, TOMORROW, '2', '0', 'Lopez', 'ana@x.com'], 'another Double (unit 1), price 0: it stays on booking 100');
+  assert.match(n.notes, /Price kept: what is due stays on booking 100/);
+  assert.strictEqual(env.charges.length, 0);
+  assert.deepStrictEqual(env.book['CI_Guests'].data.slice(1).map(x => [String(x[2]), x[5]]), [['100', 'Double inside building'], ['100', 'Double inside building']], 'no new check-in');
+  // afterwards: Extend and Change room start from the new booking
+  assert.strictEqual(env.call({ action: 'ex_options', token, bookId: '100', nights: 1 }).options.bookId, '901');
+  assert.deepStrictEqual(env.call({ action: 'ex_move_options', token, bookId: '901' }).options.people.length, 2);
 });
-test('everyone with the new price: the difference goes on the booking; the extension made here moves too', () => {
-  const env = moving(couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, firstNight: plus(TODAY, -1), lastNight: TOMORROW },
+test('everyone with the new price: the difference on the new booking (dearer) or a negative line on the first (cheaper); extensions moved as they are', () => {
+  let env = moving(couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, firstNight: plus(TODAY, -1), lastNight: TOMORROW },
+    rooms: { '353330': { avail: 1, price: 300000 }, '353950': { avail: 2, price: 1200000 } } }));
+  let token = login(env, 'ayu');
+  let r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'room353950', price: 'new', rid: 'p1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual([env.created[0].price, r.moved.diff], ['600000', 600000], '1 200 000 for the 2 nights left, 600 000 before');
+  // cheaper, with an extension made here
+  env = moving(couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, firstNight: plus(TODAY, -1), lastNight: TOMORROW },
     rooms: { '353330': { avail: 1, price: 300000 }, '353950': { avail: 2, price: 450000 } } }));
-  const token = login(env, 'ayu');
+  token = login(env, 'ayu');
   assert.ok(env.call({ action: 'ex_book', token, bookId: '100', nights: 1, choice: 'same', rid: 'e1' }).ok); // extension 901
   env.db['901'].invoice = [{ type: '8', qty: '1', price: '300000', description: 'Double inside building' }];
   const o = env.call({ action: 'ex_move_options', token, bookId: '901', pid: 'all' }).options;
   assert.deepStrictEqual([o.nights, o.oldLeft, o.departure], [3, 900000, plus(TOMORROW, 2)]);
-  const r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'room353950', price: 'new', rid: 'a2' });
+  r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'room353950', price: 'new', rid: 'p2' });
   assert.ok(r.ok, JSON.stringify(r));
-  assert.deepStrictEqual(env.moved.map(x => [x.id, x.roomId]), [['100', '353950'], ['901', '353950']]);
+  assert.deepStrictEqual(env.shortened, [{ id: '100', lastNight: plus(TODAY, -1) }]);
+  assert.deepStrictEqual(env.moved.map(x => [x.id, x.roomId]), [['901', '353950']], 'the extension (future nights) is moved as it is');
+  assert.deepStrictEqual([env.created[1].price, env.created[1].firstNight, env.created[1].lastNight], ['0', TODAY, TOMORROW]);
   const diffLine = env.charges.filter(c => /room change/.test(c.d));
-  assert.deepStrictEqual(diffLine.map(c => [c.id, c.a]), [['901', -450000]], 'new price 450 000 for the 3 nights left, 900 000 before');
-  assert.match(diffLine[0].d, /^Room 353950 · room change from Double inside building/);
-  // the next extension still follows the chain (a whole-booking move is not an extension)
-  assert.strictEqual(env.call({ action: 'ex_options', token, bookId: '100', nights: 1 }).options.bookId, '901');
+  assert.deepStrictEqual(diffLine.map(c => [c.id, c.a]), [['100', -450000]], '450 000 for the 3 nights left, 900 000 before: −450 000 on the first booking');
 });
-test('everyone on the day the stay ends: Extend instead; one person checked in: only Everyone; test mode moves nothing', () => {
-  let env = moving(couple({ live: false, booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: plus(TODAY, -1) } }));
+test('everyone: a booking that arrived today is moved as it is; on the day the stay ends, Extend; test mode changes nothing', () => {
+  let env = moving(couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, firstNight: TODAY, lastNight: TOMORROW }, rooms: { '353950': { avail: 1, price: 100000 } } }));
   let token = login(env, 'ayu');
+  let r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'room353950', rid: 'd1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual([env.shortened.length, env.created.length, env.moved.map(x => x.id)], [0, 0, ['100']]);
+  env = moving(couple({ live: false, booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: plus(TODAY, -1) } }));
+  token = login(env, 'ayu');
   assert.strictEqual(env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'all' }).options.why, 'use_extend');
   assert.strictEqual(env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'x' }).error, 'use_extend');
-  env = moving(env0({ booking: { roomId: '353330', unitId: '2', numAdult: 1, lastNight: TOMORROW }, rooms: { '460595': { avail: 1, price: 100000 } } }));
+  env = moving(env0({ booking: { roomId: '353330', unitId: '2', numAdult: 1, firstNight: plus(TODAY, -1), lastNight: TOMORROW }, rooms: { '353950': { avail: 1, price: 100000 } } }));
   token = login(env, 'ayu');
   const o = env.call({ action: 'ex_move_options', token, bookId: '100' }).options;
   assert.deepStrictEqual([o.why, o.canAll], ['alone', true]);
-  const r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'room460595', rid: 't' });
-  assert.deepStrictEqual([r.moved.live, env.moved.length, r.moved.wouldMove.roomId], [false, 0, '460595']);
+  r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'all', choice: 'room353950', rid: 't' });
+  assert.deepStrictEqual([r.moved.live, env.moved.length, env.shortened.length, r.moved.wouldMove.shorten, r.moved.wouldMove.create.price], [false, 0, 0, '100', '0']);
 });
 test('Extend always shows the other free rooms, the same room first', () => {
   const env = env0({ booking: { roomId: '353330', unitId: '1' }, rooms: { '353330': { avail: 1, price: 297000 }, '460595': { avail: 2, price: 117000 } } });

@@ -666,8 +666,18 @@ var B24 = (function () {
     if (!b || String(b.roomId) !== String(roomId)) throw new Error('Beds24 did not move booking ' + bookId + ': ' + JSON.stringify(r).slice(0, 200));
     return { roomId: String(b.roomId), unitId: String(b.unitId || '') };
   }
+  /**
+   * Ends a booking earlier (owner 13/12: the whole booking changes room mid-stay; moving it over its past nights could
+   * clash with another booking, so it is shortened and a new booking takes the nights left). Returns the booking read back.
+   */
+  function shorten(bookId, lastNight) {
+    var r = call_('setBooking', { bookId: String(bookId), lastNight: String(lastNight) });
+    var b = readBooking_(bookId);
+    if (!b || String(b.lastNight) !== String(lastNight)) throw new Error('Beds24 did not shorten booking ' + bookId + ': ' + JSON.stringify(r).slice(0, 200));
+    return b;
+  }
   return { run: run, setup: setup, arrivals: arrivals, house: house, units: units,
-    booking: booking, offer: offer, roomNights: roomNights, create: create, charges: charges, addCharge: addCharge, moveRoom: moveRoom };
+    booking: booking, offer: offer, roomNights: roomNights, create: create, charges: charges, addCharge: addCharge, moveRoom: moveRoom, shorten: shorten };
 })();
 
 function B24_run() { return B24.run(); }

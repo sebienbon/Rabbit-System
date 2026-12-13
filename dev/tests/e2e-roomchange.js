@@ -36,6 +36,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     offer: () => ({ rooms: { '460595': { avail: 3, price: 351000 }, '353328': { avail: 1, price: 450000 }, '353330': { avail: 0, price: 900000 } }, raw: {} }),
     create: f => { created.push(f); const id = String(9000 + created.length); db[id] = { ...f, bookId: id, propId: '160163', status: '1', unitId: '1' }; return id; },
     charges: () => 351000, addCharge: (id, d, a) => { (env.added = env.added || []).push({ id, d, a }); },
+    shorten: (id, lastNight) => { (env.short = env.short || []).push({ id, lastNight }); db[id].lastNight = lastNight; return JSON.parse(JSON.stringify(Object.assign({ invoice: db0[id] || [] }, db[id]))); },
     moveRoom: (id, roomId, unitId) => { (env.movedAll = env.movedAll || []).push({ id, roomId }); db[id].roomId = roomId; return { roomId, unitId }; },
   };
   // Tom and Sara were checked in together on booking 300
@@ -99,10 +100,12 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.waitForSelector('text=Move the whole booking to Tree House');
     await desk.screenshot({ path: shots + '/roomchange-4.png' });
     await desk.click('[data-mvgo]');
-    await desk.waitForSelector('text=Booking moved in Beds24');
-    assert.deepStrictEqual(env.movedAll, [{ id: '300', roomId: '460595' }]);
-    assert.strictEqual(env.added.length, 1);
-    step('Tom alone: Everyone moves the whole booking to Tree House, new price difference on the booking');
+    await desk.waitForSelector('text=Done in Beds24');
+    assert.deepStrictEqual(env.short, [{ id: '300', lastNight: ymd(Date.now() - DAY) }]);
+    const nb = created[created.length - 1];
+    assert.deepStrictEqual([nb.roomId, nb.firstNight, nb.guestName], ['460595', TODAY, 'Berg']);
+    assert.match(await desk.textContent('.ciex'), /Booking 300 now ends today/);
+    step('Tom alone: Everyone ends booking 300 tonight and books him in Tree House from tonight, new price');
     // the day the booking ends: from "Leaving today", Nina stays on alone in Tree House for 2 nights
     await desk.click('[data-mvclose]');
     await desk.click('[data-mv="500"]');
@@ -117,8 +120,9 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.waitForSelector('text=Move Nina Serena Downes to Tree House');
     await desk.screenshot({ path: shots + '/roomchange-3.png' });
     await desk.click('[data-mvgo]');
-    await desk.waitForSelector('text=Booked in Beds24 (booking 9002)');
-    assert.deepStrictEqual([created[1].guestFirstName, created[1].guestName, created[1].firstNight, created[1].lastNight], ['Nina Serena', 'Downes', TODAY, TOMORROW]);
+    await desk.waitForSelector('text=Booked in Beds24 (booking 9003)');
+    const nina = created[created.length - 1];
+    assert.deepStrictEqual([nina.guestFirstName, nina.guestName, nina.firstNight, nina.lastNight], ['Nina Serena', 'Downes', TODAY, TOMORROW]);
     step('leaving today: Nina stays on alone 2 nights in Tree House, full passport name, no new check-in');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-roomchange: all good');

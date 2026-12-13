@@ -99,7 +99,7 @@ var EXTEND = (function () {
     var b = beds24_().booking(last);
     if (!b) throw err_('no_booking', 'This booking is not in Beds24 any more. Please see the reception');
     if (String(b.status) === '0' || String(b.status) === '4') throw err_('no_booking', 'This booking is cancelled. Please see the reception');
-    return { root: root, b: b };
+    return { root: root_(root), b: b }; // root: the booking the people were checked in for
   }
 
   /** Everything the guest / the desk can choose for `nights` nights after the current stay. */
@@ -298,16 +298,20 @@ var EXTEND = (function () {
     });
   }
   // ---------- the whole booking changes room (owner 13/12) ----------
-  // "Everyone" in Change room: the booking (and its extensions made here that are not over) is moved in Beds24 to a
-  // free room, as dragging it there would. Price: kept (default), or the direct price of the new room for the nights
-  // left: the difference goes on the booking as one charge line (the sync then raises or lowers the Unpaid row).
+  // "Everyone" in Change room, mid-stay. The booking that is running now is SHORTENED (its last night = yesterday:
+  // moving it over its past nights could clash with another booking in Beds24) and a NEW booking takes the group from
+  // tonight to its end, in the new room, same name. Its extensions made here (all in the future) are moved as they are.
+  // A booking that arrived today has no past night: it is moved as it is.
+  // Price kept (default): the new booking is at 0, what is due stays on the first booking (paid or not, nobody pays
+  // twice). New price: the difference goes on the new booking (or, cheaper, as a negative line on the first one).
+  // The check-ins stay on the first booking (like an extension): nobody checks in again.
   // On the day the stay ends there is nothing to move: Extend offers the other rooms.
   var ALL = 'all', MOVE_ALL_SOURCE = 'booking moved';
-  function chain_(root) { // [root, extension 1, …] made here
-    var ids = [String(root)], rows = logRows_(), last = String(root), guard = 0, found = true;
-    while (found && guard++ < 50) {
-      found = false;
-      rows.forEach(function (r) { if (!found && String(r[3]) === last && r[4] && String(r[12]) === 'live' && String(r[1]) !== MOVE_SOURCE && String(r[1]) !== MOVE_ALL_SOURCE) { last = String(r[4]); ids.push(last); found = true; } });
+  function chain_(root) { // the first booking and every booking that follows it here (extensions, new booking of a move)
+    var ids = [String(root)], rows = logRows_().filter(function (r) { return r[4] && String(r[12]) === 'live' && String(r[1]) !== MOVE_SOURCE; }), grew = true, guard = 0;
+    while (grew && guard++ < 50) {
+      grew = false;
+      rows.forEach(function (r) { if (ids.indexOf(String(r[3])) >= 0 && ids.indexOf(String(r[4])) < 0) { ids.push(String(r[4])); grew = true; } });
     }
     return ids;
   }
@@ -353,24 +357,51 @@ var EXTEND = (function () {
   function moveAllBook_(o, choiceId, price, by, rid) {
     var c = o.choices.filter(function (x) { return x.id === String(choiceId); })[0];
     if (!c) throw err_('gone', o.choices.length ? 'This room is not free any more. Please choose again' : 'No free room for these nights: see Beds24');
-    var parts = o._parts, ids = parts.map(function (x) { return String(x.bookId); });
-    var unit = freeUnit_(c.roomId, o.firstNight, plus_(o.departure, -1), ids);
+    var api = beds24_(), today = o.firstNight, parts = o._parts.slice().sort(function (a, z) { return String(a.firstNight) < String(z.firstNight) ? -1 : 1; });
+    var ids = parts.map(function (x) { return String(x.bookId); });
+    var unit = freeUnit_(c.roomId, today, plus_(o.departure, -1), ids);
     if (!unit && unitList_().some(function (x) { return x.roomId === c.roomId; })) throw err_('gone', 'No free ' + c.room + ' for all these nights: choose again or see Beds24');
-    var newPrice = price === 'new', diff = newPrice ? c.diff : 0;
-    var out = { kind: 'booking_moved', from: o.bookId, bookIds: ids, guest: o.guestName || '', room: c.room, unit: unitName_(c.roomId, unit),
-      firstNight: o.firstNight, departure: o.departure, nights: o.nights, price: newPrice ? 'new' : 'kept', diff: diff, total: newPrice ? c.total : o.oldLeft, live: live_() };
+    var cut = parts.filter(function (x) { return String(x.firstNight) < today; })[0] || null;   // running now, with past nights
+    var later = parts.filter(function (x) { return String(x.firstNight) >= today; });          // tonight or later: moved as they are
+    var newPrice = price === 'new', diff = newPrice ? c.diff : 0, nights = o.nights + ' night' + (o.nights > 1 ? 's' : '');
+    var out = { kind: 'booking_moved', from: o.bookId, guest: o.guestName || '', room: c.room, unit: unitName_(c.roomId, unit), firstNight: today,
+      departure: o.departure, nights: o.nights, price: newPrice ? 'new' : 'kept', diff: diff, newBookId: '', shortened: cut ? String(cut.bookId) : '',
+      movedIds: later.map(function (x) { return String(x.bookId); }), live: live_() };
+    var fields = null;
+    if (cut) fields = { roomId: c.roomId, firstNight: today, lastNight: String(cut.lastNight), status: '1',
+      numAdult: String(o.adults || Number(cut.numAdult) || 1), numChild: String(Number(cut.numChild) || 0),
+      guestFirstName: String(cut.guestFirstName || ''), guestName: String(cut.guestName || ''), guestEmail: String(cut.guestEmail || ''),
+      guestPhone: String(cut.guestPhone || ''), guestMobile: String(cut.guestMobile || ''), guestCountry: String(cut.guestCountry || ''),
+      price: '0', checkAvailability: true, notifyGuest: false, notifyHost: false, refererEditable: 'Room change', flagText: 'Room change',
+      notes: 'Room change of the whole booking ' + cut.bookId + ' (' + o.room + ' → ' + c.room + ') from ' + today + ', reception' + (by ? ', ' + by : '') + '. '
+        + (newPrice ? 'New price.' : 'Price kept: what is due stays on booking ' + cut.bookId + '.') + ' Already checked in: no new check-in.' };
+    if (fields && unit) fields.unitId = unit;
     if (out.live) {
-      parts.forEach(function (x) { beds24_().moveRoom(x.bookId, c.roomId, unit); });
-      if (Math.abs(diff) > 0.5) {
-        try { beds24_().addCharge(o._b.bookId, c.room + ' · room change from ' + o.room + ' on ' + o.firstNight + ' (price difference, ' + o.nights + ' night' + (o.nights > 1 ? 's' : '') + ')', diff); }
+      var amount = diff, negativeOn = '';
+      if (cut) {
+        var before = chargesOf_(cut), after = api.shorten(cut.bookId, plus_(today, -1));
+        var dropped = Math.max(0, Math.round(before - chargesOf_(after))); // Beds24 lowered the first booking itself
+        amount = dropped + diff;
+        fields.price = String(Math.max(0, amount));
+        out.newBookId = api.create(fields);
+        if (amount > 0.5) {
+          try { if (!(api.charges(out.newBookId) > 0)) api.addCharge(out.newBookId, c.room + ' · room change from ' + o.room + ' (' + nights + ')', amount); }
+          catch (e) { console.error(e); out.chargeWarning = true; }
+        }
+        if (amount < -0.5) negativeOn = String(cut.bookId);
+      } else if (Math.abs(diff) > 0.5) negativeOn = later.length ? String(later[0].bookId) : '';
+      later.forEach(function (x) { api.moveRoom(x.bookId, c.roomId, unit); });
+      if (negativeOn) {
+        try { api.addCharge(negativeOn, c.room + ' · room change from ' + o.room + ' on ' + today + ' (price difference, ' + nights + ')', amount); }
         catch (e) { console.error(e); out.chargeWarning = true; }
       }
       out.people = CHECKIN.setRoom ? CHECKIN.setRoom([o.bookId], c.room) : 0;
       if (typeof HK !== 'undefined' && HK.changed) { try { HK.changed(); } catch (e) { /* refreshes anyway */ } }
     } else {
-      out.wouldMove = { bookings: ids, roomId: c.roomId, unitId: unit, chargeDiff: diff };
+      out.wouldMove = { shorten: out.shortened, lastNight: cut ? plus_(today, -1) : '', create: fields, move: out.movedIds, roomId: c.roomId, unitId: unit, priceDiff: diff };
     }
-    sheet_().appendRow([new Date(), MOVE_ALL_SOURCE, by || '', o.bookId, '', out.guest, c.room, out.unit, o.firstNight, o.departure,
+    // logged as a link of the chain (first booking → new booking), so Extend and Change room still find the people
+    sheet_().appendRow([new Date(), MOVE_ALL_SOURCE, by || '', cut ? String(cut.bookId) : o.bookId, out.newBookId, out.guest, c.room, out.unit, today, o.departure,
       o.nights, diff, out.live ? 'live' : 'test']);
     return out;
   }

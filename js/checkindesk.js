@@ -139,10 +139,12 @@ export async function renderCheckin(root, d) {
   const mvAll = mv && mv.pid === 'all';
   const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + rp(Math.abs(n));
   const mvDone = d => d.kind === 'booking_moved'
-    ? `<div class="cidone">✓ ${d.live ? 'Booking moved in Beds24' : 'TEST MODE: nothing moved in Beds24'} · ${esc(mv.name)} and the people of the booking → ${esc(d.room)}${d.unit ? ' · ' + esc(d.unit) : ''} · until ${day(d.departure)}
-        · ${d.price === 'new' ? `new price: difference ${signed(d.diff)} added to the booking` : 'same price'}
-        ${d.live ? '<br>Same booking, no new check-in. Tell the housekeeping the old room is free.' : ''}
-        ${d.chargeWarning ? '<br><b>The price difference could not be written: add it in Beds24.</b>' : ''}</div>`
+    ? `<div class="cidone">✓ ${d.live ? 'Done in Beds24' : 'TEST MODE: nothing changed in Beds24'} · ${esc(mv.name)} and the people of the booking → ${esc(d.room)}${d.unit ? ' · ' + esc(d.unit) : ''} · until ${day(d.departure)}
+        ${d.shortened ? `<br>Booking ${esc(d.shortened)} now ends today (old room free tonight); new booking ${d.newBookId ? esc(d.newBookId) + ' ' : ''}from tonight in ${esc(d.room)}.` : '<br>The booking was moved as it is (no night before tonight).'}
+        ${(d.movedIds || []).filter(x => x !== d.shortened).length && d.shortened ? ' Its extension moved too.' : ''}
+        <br>${d.price === 'new' ? `New price: difference ${signed(d.diff)}.` : 'Same price: what is due stays where it was.'}
+        ${d.live ? ' No new check-in.' : ''}
+        ${d.chargeWarning ? '<br><b>The price line could not be written: add it in Beds24.</b>' : ''}</div>`
     : `<div class="cidone">✓ ${d.live ? `Booked in Beds24 (booking ${esc(d.bookId)})` : 'TEST MODE: nothing booked in Beds24'} ·
           ${esc(d.guest)} → ${esc(d.room)} · ${d.nights} night${d.nights > 1 ? 's' : ''} · until ${day(d.departure)} · ${rp(d.total)}
           ${d.live ? '<br>Already checked in: no new check-in. Unpaid at the reception on the bill of ' + esc(d.guest) + '.' : ''}
