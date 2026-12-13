@@ -67,6 +67,15 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.waitForSelector('[data-mv="300"]');
     assert.match(await desk.textContent('.ci'), /Natasha Screpante · with Nina Serena Downes/, 'the people checked in show on the line');
     assert.match(await desk.textContent('.ci'), /Tom Berg · with Sara Nilsson/);
+    // tap Sara's name: a panel for her alone, "extend alone after the stay" chosen
+    await desk.click('[data-mvname="Sara Nilsson"]');
+    await desk.waitForSelector('text=Extend one person alone');
+    await desk.waitForSelector('input[name=mvch]');
+    assert.match(await desk.textContent('.ciex'), /Extend Sara Nilsson alone after/);
+    assert.strictEqual(await desk.inputValue('#mvUntil'), ymd(Date.now() + 4 * DAY));
+    await desk.screenshot({ path: shots + '/roomchange-0.png' });
+    await desk.click('[data-mvclose]');
+    step('tapping a name opens Extend alone for that person');
     await desk.click('[data-mv="300"]');
     await desk.waitForSelector('text=1. Who?');
     assert.match(await desk.textContent('.ciex'), /Tom Berg.*Sara Nilsson/s);

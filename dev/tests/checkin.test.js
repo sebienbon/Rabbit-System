@@ -285,3 +285,12 @@ test('owner 13/12: an extension booking "arriving" today shows the people alread
     ['555', ['Ana Lopez'], '444'],
     ['777', [], '']]);
 });
+
+test('owner 13/12: her own booking after "extend alone" is recognised as checked in by her passport name', () => {
+  const env = env0();
+  const T = ymd(Date.now()), D = ymd(Date.now() + 86400000);
+  env.ctx.B24 = { arrivals: () => [{ bookId: '901', name: 'Nina serena downes', room: 'Monk', arrival: T, departure: D, guests: 1 }] };
+  env.book['CI_Guests'].appendRow([new Date(), 'CI1', '97374031', 'Natasha screpante', 'Nina serena downes', 'Double', ymd(Date.now() - 3 * 86400000), D, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'PN', '']);
+  const r = env.call({ action: 'ci_arrivals', token: login(env, 'ayu') });
+  assert.deepStrictEqual([r.arrivals[0].checkedIn, r.arrivals[0].extensionOf], [['Nina serena downes'], '97374031']);
+});

@@ -95,8 +95,11 @@ export async function renderCheckin(root, d) {
   const houseRow = x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}</span></div>
     <span>${untilBtn(x)} <button type="button" class="ghost small" data-hk="out" data-id="${esc(x.bookId)}" data-early="1">Check out</button></span></li>`;
   // the other people checked in on the booking (owner 13/12: Nina with Natasha), shown on every line
-  const withNames = x => { const o = (x.names || []).filter(n => n && n.toLowerCase() !== String(x.name || '').toLowerCase()); return o.length ? ` <span class="muted">· with ${o.map(esc).join(', ')}</span>` : ''; };
-  const stayRow = x => x.house ? houseRow(x) : `<li><div><b>${esc(x.name)}</b>${withNames(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}</span>
+  // owner 13/12: every name of a booking is a button: tap it to extend that person alone or change her room
+  const nameBtn = (x, n, bold) => ci.exOff || x.house ? (bold ? `<b>${esc(n)}</b>` : esc(n))
+    : `<button type="button" class="linkname" style="background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;${bold ? 'font-weight:700' : ''}" data-mvname="${esc(n)}" data-mvb="${esc(x.bookId)}" title="Extend or change room for ${esc(n)} alone">${esc(n)}</button>`;
+  const withNames = x => { const o = (x.names || []).filter(n => n && n.toLowerCase() !== String(x.name || '').toLowerCase()); return o.length ? ` <span class="muted">· with ${o.map(n => nameBtn(x, n)).join(', ')}</span>` : ''; };
+  const stayRow = x => x.house ? houseRow(x) : `<li><div>${nameBtn(x, x.name, true)}${withNames(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}</span>
       ${x.due ? ' <span class="badge">Cleaning day</span>' : ''} ${stayState(x)}
       ${ci.waSent === x.bookId ? `<div class="cinote">Did the message leave? <button type="button" class="primary small" data-wasent="${esc(x.bookId)}">Yes, sent</button>
         <button type="button" class="ghost small" data-wafail="1">No</button></div>` : ''}
@@ -148,16 +151,17 @@ export async function renderCheckin(root, d) {
         ${d.live ? ' No new check-in.' : ''}
         ${d.chargeWarning ? '<br><b>The price line could not be written: add it in Beds24.</b>' : ''}</div>`
     : `<div class="cidone">✓ ${d.live ? `Booked in Beds24 (booking ${esc(d.bookId)})` : 'TEST MODE: nothing booked in Beds24'} ·
-          ${esc(d.guest)} → ${esc(d.room)} · ${d.nights} night${d.nights > 1 ? 's' : ''} · until ${day(d.departure)} · ${rp(d.total)}
+          ${esc(d.guest)} → ${esc(d.room)} · ${d.kind === 'extension_alone' ? 'from ' + day(d.firstNight) + ' · ' : ''}${d.nights} night${d.nights > 1 ? 's' : ''} · until ${day(d.departure)} · ${rp(d.total)}
+          ${d.kind === 'extension_alone' ? `<br>${esc(d.guest)} stays with the booking until ${day(d.firstNight)}, then her own booking starts.` : ''}
           ${d.live ? '<br>Already checked in: no new check-in. Unpaid at the reception on the bill of ' + esc(d.guest) + '.' : ''}
           ${d.chargeWarning ? '<br><b>Check the price line of this booking in Beds24.</b>' : ''}
           ${d.live && d.othersAdults > 1 && !(mo && mo.endsToday) ? `<br>⚠️ The booking of ${esc(mv.name)} still counts ${d.othersAdults} adults in Beds24 for its nights: change the price there only if you agreed it.` : ''}</div>`;
   const whoRow = mo && !mo.endsToday || (mo && mo.people.length) ? `<div>1. Who? ${(mo.people.length > 1 || mo.endsToday ? mo.people : []).map(p => `<button type="button" class="${mv.pid === p.pid ? 'primary' : 'ghost'} small" data-mvp="${esc(p.pid)}">${esc(p.name)}</button>`).join(' ')}
       ${mo.canAll ? `<button type="button" class="${mvAll ? 'primary' : 'ghost'} small" data-mvp="all">Everyone (the whole booking)</button>` : ''}</div>` : '';
   const roomRow = c => `<label class="exchoice"><input type="radio" name="mvch" value="${esc(c.id)}" ${mv.choice === c.id ? 'checked' : ''}>
-      <span><b>${esc(c.room)}</b>${c.kind === 'same_type_other_room' ? ' <span class="muted">(another one)</span>' : ''}${c.female ? ' <span class="badge">women only</span>' : ''}${c.dorm ? ' <span class="muted">· a bed in a dorm</span>' : ''}${coolTag(c.roomId)}
+      <span><b>${esc(c.room)}</b>${c.kind === 'same_type_other_room' ? ' <span class="muted">(another one)</span>' : c.kind === 'same_type' ? ' <span class="muted">(same type of room)</span>' : ''}${c.female ? ' <span class="badge">women only</span>' : ''}${c.dorm ? ' <span class="muted">· a bed in a dorm</span>' : ''}${coolTag(c.roomId)}
       · ${mvAll ? `new price ${rp(c.total)} <span class="muted">(${signed(c.diff)} vs now)</span>` : `${rp(c.total)} <span class="muted">(${rp(c.perNight)} / night, direct price)</span>`}</span></label>`;
-  const mvPanel = mv ? `<div class="ciex"><b>Change room</b> <span class="muted">· booking of ${esc(mv.name)} · ${esc(mv.room)} · ${mo && mo.endsToday ? 'leaves <b>today</b>' : 'leaving ' + day(mv.departure)}</span>
+  const mvPanel = mv ? `<div class="ciex"><b>${mo && mo.from === 'end' && mo.pid && !mvAll ? 'Extend one person alone' : 'Change room'}</b> <span class="muted">· booking of ${esc(mv.name)} · ${esc(mv.room)} · ${mo && mo.endsToday ? 'leaves <b>today</b>' : 'leaving ' + day(mv.departure)}</span>
       ${mv.done ? mvDone(mv.done) + '<button type="button" class="ghost small" data-mvclose="1">Close</button>'
       : `${mv.busy && !mo ? '<p class="muted">Looking…</p>' : ''}
         ${mo && mo.why === 'nobody' && !mo.canAll ? '<p>Nobody is checked in on this booking: do it in Beds24.</p>' : ''}
@@ -165,15 +169,17 @@ export async function renderCheckin(root, d) {
         ${mo && mo.why === 'use_extend' ? '<p>The stay ends today: for everyone, use <b>Extend</b> (it shows the other free rooms).</p>' : ''}
         ${mo && mo.why !== 'over' ? whoRow : ''}
         ${mo && (mo.why === 'alone') ? '<p class="muted">Only one person is checked in: to move the booking, tap Everyone.</p>' : ''}
-        ${mo && mo.pid && !mvAll && (!mo.why || mo.why === 'full') ? `<div>2. Leaves on <input type="date" id="mvUntil" style="width:auto" value="${esc(mv.until || mo.departure)}" min="${esc(addDay(mo.firstNight, 1))}" max="${esc(addDay(mo.firstNight, mo.maxNights || 30))}">
-            <span class="muted">${mo.endsToday ? '(the booking ends today: from tonight in the new room)' : '(from tonight; the stay ends ' + day(mo.stayDeparture) + ')'}</span></div>` : ''}
+        ${mo && mo.pid && !mvAll && mo.canLater && (!mo.why || mo.why === 'full') ? `<div>2. When? <button type="button" class="${mo.from === 'end' ? 'primary' : 'ghost'} small" data-mvfrom="end">Extend ${esc(mo.name)} alone after ${day(mo.stayDeparture)}</button>
+            <button type="button" class="${mo.from !== 'end' ? 'primary' : 'ghost'} small" data-mvfrom="tonight">Change room from tonight</button></div>` : ''}
+        ${mo && mo.pid && !mvAll && (!mo.why || mo.why === 'full') ? `<div>${mo.canLater ? '3' : '2'}. Leaves on <input type="date" id="mvUntil" style="width:auto" value="${esc(mv.until || mo.departure)}" min="${esc(addDay(mo.firstNight, 1))}" max="${esc(addDay(mo.firstNight, mo.maxNights || 30))}">
+            <span class="muted">${mo.endsToday ? '(the booking ends today: from tonight in the new room)' : mo.from === 'end' ? '(her own booking from ' + day(mo.firstNight) + ')' : '(from tonight; the stay ends ' + day(mo.stayDeparture) + ')'}</span></div>` : ''}
         ${mo && mo.pid && mvAll && !mo.why ? `<div class="muted">2. The whole booking moves from tonight to ${day(mo.departure)} (${mo.nights} night${mo.nights > 1 ? 's' : ''}, ${mo.adults} adult${mo.adults > 1 ? 's' : ''}); the price of these nights is ${rp(mo.oldLeft)} now.</div>` : ''}
         ${mo && mo.pid && mo.why === 'full' ? '<p>No free room for these nights: see Beds24.</p>' : ''}
-        ${mo && mo.pid && mo.choices.length ? `<div>3. Room: ${mo.choices.map(roomRow).join('')}
+        ${mo && mo.pid && mo.choices.length ? `<div>${mo.canLater && !mvAll ? '4' : '3'}. Room: ${mo.choices.map(roomRow).join('')}
             ${mvAll && mvSel ? `<div>4. Price: <label class="exchoice"><input type="radio" name="mvprice" value="kept" ${mv.price !== 'new' ? 'checked' : ''}><span><b>Keep the same price</b> <span class="muted">(nothing changes on the bill)</span></span></label>
               <label class="exchoice"><input type="radio" name="mvprice" value="new" ${mv.price === 'new' ? 'checked' : ''}><span><b>New price of ${esc(mvSel.room)}</b> · ${rp(mvSel.total)} <span class="muted">(${signed(mvSel.diff)} on the booking)</span></span></label></div>`
-              : !mvAll ? `<div class="muted">${esc(mo.name)} · tonight ${day(mo.firstNight)} → ${day(mo.departure)} (${mo.nights} night${mo.nights > 1 ? 's' : ''}) · a new booking in Beds24 for this person, own bill; the other booking does not change</div>` : ''}
-            <button type="button" class="primary small" data-mvgo="1" ${mv.choice && !mv.busy ? '' : 'disabled'}>${mv.busy ? 'Booking…' : mvSel ? (mvAll ? 'Move the whole booking to ' + esc(mvSel.room) : 'Move ' + esc(mo.name) + ' to ' + esc(mvSel.room)) : 'Choose a room'}</button></div>` : ''}
+              : !mvAll ? `<div class="muted">${esc(mo.name)} · ${mo.from === 'end' ? 'from' : 'tonight'} ${day(mo.firstNight)} → ${day(mo.departure)} (${mo.nights} night${mo.nights > 1 ? 's' : ''}) · a new booking in Beds24 for this person, own bill; the other booking does not change</div>` : ''}
+            <button type="button" class="primary small" data-mvgo="1" ${mv.choice && !mv.busy ? '' : 'disabled'}>${mv.busy ? 'Booking…' : mvSel ? (mvAll ? 'Move the whole booking to ' + esc(mvSel.room) : mo.from === 'end' ? 'Extend ' + esc(mo.name) + ' alone in ' + esc(mvSel.room) : 'Move ' + esc(mo.name) + ' to ' + esc(mvSel.room)) : 'Choose a room'}</button></div>` : ''}
         ${mv.busy && mo ? '<p class="muted">Looking for free rooms…</p>' : ''}
         <button type="button" class="tool" data-mvclose="1">Cancel</button>`}
       ${mv.error ? `<p class="cinote">${esc(mv.error)}</p>` : ''}</div>` : '';
@@ -181,7 +187,7 @@ export async function renderCheckin(root, d) {
     <ul class="cilist">${ci.exRecent.extensions.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}${x.unit ? ' · ' + esc(x.unit) : ''} · ${x.source === 'booking moved' ? `whole booking moved, until ${day(x.departure)} · ${x.total ? 'price ' + (x.total > 0 ? '+' : '−') + rp(Math.abs(x.total)) : 'same price'}` : `+${x.nights} night${x.nights > 1 ? 's' : ''} → until ${day(x.departure)} · ${rp(x.total)}`}
       · ${x.source === 'room change' ? 'room change, ' : ''}${x.source === 'guest QR' ? 'by the guest (phone)' : 'by ' + esc(x.by)} ${hm(x.at)}${x.bookId ? ' · booking ' + esc(x.bookId) : ''}</span></div></li>`).join('')}</ul>` : '';
   const leaving = hk.departures.length ? `<h3>Leaving today <span class="muted">· tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}</span></h3>
-    <ul class="cilist">${hk.departures.map(x => `<li><div><b>${esc(x.name)}</b>${withNames(x)}${tag(x)} <span class="muted">· ${where(x)} · ${x.guests} guest${x.guests > 1 ? 's' : ''}</span></div>
+    <ul class="cilist">${hk.departures.map(x => `<li><div>${nameBtn(x, x.name, true)}${withNames(x)}${tag(x)} <span class="muted">· ${where(x)} · ${x.guests} guest${x.guests > 1 ? 's' : ''}</span></div>
       <span>${exBtn(x)} ${x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1)} ${x.at ? '' : untilBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<p class="muted">Nobody leaves today.</p>' : '');
   const list = ci.arrivals || [];
   const groups = [['Arriving today', list.filter(b => b.arrival === ci.today)], ['Arrived yesterday', list.filter(b => b.arrival < ci.today)],
@@ -252,18 +258,29 @@ export async function renderCheckin(root, d) {
   const mvOpts = async pid => {
     const m = ci.mv; m.pid = pid || ''; m.choice = ''; m.price = 'kept'; m.error = ''; m.busy = true; if (pid && m.options) m.options = Object.assign({}, m.options, { choices: [], pid: '' }); rerender();
     try {
-      const r = await call('ex_move_options', { bookId: m.bookId, pid: m.pid, until: m.pid === 'all' ? '' : (m.until || '') });
+      const r = await call('ex_move_options', { bookId: m.bookId, pid: m.pid, until: m.pid === 'all' ? '' : (m.until || ''), from: m.from || 'tonight' });
       if (ci.mv !== m || m.pid !== (pid || '')) return;
       m.options = r.options;
+      // opened by tapping a name: pick that person (extend alone by default, when the stay goes on after tonight)
+      if (!pid && m.wantName) {
+        const want = m.wantName.toLowerCase(); m.wantName = '';
+        const p = (r.options.people || []).find(x => x.name.toLowerCase() === want);
+        if (p) { if (!m.from) m.from = r.options.canLater ? 'end' : 'tonight'; m.busy = false; return mvOpts(p.pid); }
+        m.error = 'This person is not on the check-in of this booking: use Everyone, or check her in first.';
+      }
     } catch (err) { m.error = err.code === 'unknown_action' ? 'Not installed on the server yet (34.Extend.gs): change the room in Beds24 for now.' : err.message; }
     m.busy = false; rerender();
   };
-  root.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
-    const x = stays.find(s => s.bookId === b.dataset.mv) || hk.departures.find(s => s.bookId === b.dataset.mv) || list.find(s => s.bookId === b.dataset.mv);
+  const mvOpen = (id, who) => {
+    const x = stays.find(s => s.bookId === id) || hk.departures.find(s => s.bookId === id) || list.find(s => s.bookId === id);
+    if (!x) return;
     ci.ex = null;
-    ci.mv = { bookId: x.bookId, name: x.name, room: x.room, departure: x.departure, pid: '', options: null, choice: '', busy: false, error: '', rid: '' };
+    ci.mv = { bookId: x.bookId, name: x.name, room: x.room, departure: x.departure, pid: '', options: null, choice: '', busy: false, error: '', rid: '', wantName: who || '', from: '' };
     mvOpts(''); root.querySelector('.ciex')?.scrollIntoView({ block: 'nearest' });
-  });
+  };
+  root.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => mvOpen(b.dataset.mv));
+  root.querySelectorAll('[data-mvname]').forEach(b => b.onclick = () => mvOpen(b.dataset.mvb, b.dataset.mvname));
+  root.querySelectorAll('[data-mvfrom]').forEach(b => b.onclick = () => { if (ci.mv.busy) return; ci.mv.from = b.dataset.mvfrom; ci.mv.until = ''; mvOpts(ci.mv.pid); });
   root.querySelectorAll('[data-mvp]').forEach(b => b.onclick = () => { if (!ci.mv.busy) mvOpts(b.dataset.mvp); });
   const mvU = root.querySelector('#mvUntil');
   if (mvU) mvU.onchange = () => { if (!mvU.value || ci.mv.busy) return; ci.mv.until = mvU.value; mvOpts(ci.mv.pid); };
@@ -276,10 +293,11 @@ export async function renderCheckin(root, d) {
     const fan = cooling(c.roomId) === 'fan' ? ' (fan only, no AC)' : '';
     const q = m.pid === 'all'
       ? `Move the WHOLE booking of ${m.name} to ${c.room}${fan} in Beds24, until ${day(o.departure)}, ${m.price === 'new' ? `new price (${signed(c.diff)} on the booking)` : 'same price'}?`
+      : o.from === 'end' ? `Extend ${o.name} ALONE in ${c.room}${fan} from ${day(o.firstNight)} until ${day(o.departure)} (${o.nights} night${o.nights > 1 ? 's' : ''}), ${rp(c.total)} on ${o.name}'s own bill? Until ${day(o.firstNight)} she stays with the booking.`
       : `Move ${o.name} to ${c.room}${fan} from tonight until ${day(o.departure)} (${o.nights} night${o.nights > 1 ? 's' : ''}), ${rp(c.total)} on ${o.name}'s own bill?`;
     if (!c || !confirm(q)) return;
     m.busy = true; m.error = ''; m.rid = m.rid || (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)); rerender();
-    try { const r = await call('ex_move', { bookId: m.bookId, pid: m.pid, until: m.pid === 'all' ? '' : o.departure, choice: c.id, price: m.price === 'new' ? 'new' : 'kept', rid: m.rid }); m.done = r.moved; m.rid = ''; ci.exRecent = null; ci.hk = null; ci.arrivals = null; }
+    try { const r = await call('ex_move', { bookId: m.bookId, pid: m.pid, until: m.pid === 'all' ? '' : o.departure, from: m.pid === 'all' ? '' : (o.from || 'tonight'), choice: c.id, price: m.price === 'new' ? 'new' : 'kept', rid: m.rid }); m.done = r.moved; m.rid = ''; ci.exRecent = null; ci.hk = null; ci.arrivals = null; }
     catch (err) { m.error = err.message; if (!err.network) m.rid = ''; }
     m.busy = false; rerender();
   };

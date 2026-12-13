@@ -362,3 +362,20 @@ test('Extend always shows the other free rooms, the same room first', () => {
   const o = env.call({ action: 'ex_options', key: KEY, nights: 1 }).options;
   assert.deepStrictEqual(o.choices.map(c => [c.kind, c.room]), [['same', 'Double inside building'], ['other_room', 'Tree House']]);
 });
+
+test('owner 13/12: extend one person alone after the stay (Nina after Natasha), her check-in stays with the booking until then', () => {
+  const env = couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: TODAY },
+    rooms: { '353330': { avail: 1, price: 297000 }, '353950': { avail: 1, price: 200000 } } });
+  const token = login(env, 'ayu');
+  const o = env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P2', from: 'end' }).options;
+  assert.deepStrictEqual([o.from, o.canLater, o.firstNight, o.departure, o.nights], ['end', true, TOMORROW, plus(TOMORROW, 1), 1]);
+  assert.deepStrictEqual(env.offers.pop(), { propId: '160163', f: TOMORROW, l: TOMORROW, a: 1, c: 0 });
+  assert.deepStrictEqual(o.choices.map(c => [c.room, c.kind]), [['Double inside building', 'same_type'], ['Room 353950', 'other_room']], 'same type of room first');
+  const r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'P2', from: 'end', until: plus(TOMORROW, 2), choice: 'room353330', rid: 'x1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  const n = env.created[0];
+  assert.deepStrictEqual([n.firstNight, n.lastNight, n.numAdult, n.guestFirstName, n.guestName, n.flagText], [TOMORROW, plus(TOMORROW, 1), '1', 'Marco De', 'Luca', 'Extension alone']);
+  assert.strictEqual(r.moved.kind, 'extension_alone');
+  const row = env.book['CI_Guests'].data[2];
+  assert.deepStrictEqual([String(row[2]), row[5], String(row[7])], ['100', 'Double inside building', plus(TOMORROW, 2)], 'still on the booking tonight, her last day moved');
+});

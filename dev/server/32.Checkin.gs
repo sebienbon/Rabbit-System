@@ -338,7 +338,9 @@ var CHECKIN = (function () {
     var n = 0;
     rows_().forEach(function (r) {
       if (n || String(r[C.pid]) !== String(pid) || String(r[C.book]).replace(/^'/, '') !== String(fromBookId) || String(r[C.status]) !== ST.done) return;
-      var ch = {}; ch[C.book] = safe_(String(toBookId)); ch[C.bookName] = r[C.name]; ch[C.room] = text_(room, 60);
+      var ch = {};
+      if (String(toBookId) !== String(fromBookId)) { ch[C.book] = safe_(String(toBookId)); ch[C.bookName] = r[C.name]; }
+      if (room) ch[C.room] = text_(room, 60);
       if (date_(departure)) { ch[C.dep] = date_(departure); ch[C.photoDel] = addDays_(date_(departure), PHOTO_DAYS); }
       setCells_(r.rowNo, ch); n++;
     });
@@ -385,7 +387,7 @@ var CHECKIN = (function () {
     rows_().forEach(function (r) {
       if (String(r[C.status]) !== ST.done || !r[C.book] || staffRow_(r)) return;
       var b = String(r[C.book]).replace(/^'/, ''); (done[b] = done[b] || []).push(String(r[C.name]));
-      byName.push({ book: b, key: nameKey_(r[C.bookName]), name: String(r[C.name]), dep: cellYmd_(r[C.dep]) });
+      byName.push({ book: b, key: nameKey_(r[C.bookName]), own: nameKey_(r[C.name]), name: String(r[C.name]), dep: cellYmd_(r[C.dep]) });
     });
     // An extension is a new Beds24 booking that "arrives" the day the stay goes on (owner 13/12, Natasha and Nina):
     // the people are already checked in on the first booking. Made here: EX_Log says which one. Made by hand in
@@ -397,6 +399,8 @@ var CHECKIN = (function () {
       if (!done[id] && root && done[root]) b.extensionOf = root;
       if (!b.checkedIn.length) {
         var k = nameKey_(b.name), same = byName.filter(function (x) { return k && x.key === k && x.book !== id && x.dep >= String(b.arrival); });
+        // "extend alone" (owner 13/12): her own booking carries her passport name; her check-in is on the first booking
+        if (!same.length) same = byName.filter(function (x) { return k && x.own === k && x.book !== id && x.dep > String(b.arrival); });
         if (same.length) { b.checkedIn = same.map(function (x) { return x.name; }); b.extensionOf = same[0].book; }
       }
       return b;
