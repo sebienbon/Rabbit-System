@@ -217,7 +217,7 @@ var HK = (function () {
     var stays = list.filter(function (b) { return b.kind === 'stay'; }).map(function (b) {
       var p = place_(b, map), a = marks[b.bookId + '|ask'], c = marks[b.bookId + '|clean'];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure, names: namesOf_(b, guests),
-        due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, askedBy: a ? a.by : '', answer: c ? c.answer : null,
+        guests: b.guests || 1, due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, askedBy: a ? a.by : '', answer: c ? c.answer : null,
         waFail: marks[b.bookId + '|wafail'] && !a ? marks[b.bookId + '|wafail'].by : '',
         answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '' };
     }).sort(function (a, b) { return (b.due === true) - (a.due === true) || byName(a, b); });

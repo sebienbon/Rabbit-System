@@ -101,7 +101,7 @@ export async function renderCheckin(root, d) {
       ${ci.waFail === x.bookId ? `<div class="cinote">WhatsApp Web is probably not connected on this computer. Open <b>web.whatsapp.com</b>, connect it with the hostel's phone (Linked devices), then tap WhatsApp again.</div>` : ''}</div>
     <span>${x.phones.length > 1 ? `<select class="tool" data-waphone="${esc(x.bookId)}">${x.phones.map(p => `<option value="${esc(p.number)}">${esc(p.label)}</option>`).join('')}</select> ` : ''}
       ${x.phones.length ? `<button type="button" class="${x.due && !x.askedAt && !x.answer ? 'primary' : 'ghost'} small" data-wa="${esc(x.bookId)}">WhatsApp</button>` : `<button type="button" class="ghost small" data-wanum="${esc(x.bookId)}">+ Number</button>`}
-      ${exBtn(x)} ${mvBtn(x, (x.names || []).length)}
+      ${exBtn(x)} ${mvBtn(x, Math.max((x.names || []).length, x.guests || 0))}
       ${x.answer ? `<button type="button" class="tool" data-clean="none" data-id="${esc(x.bookId)}">Undo</button>`
         : `<button type="button" class="ghost small" data-clean="yes" data-id="${esc(x.bookId)}">Yes</button> <button type="button" class="ghost small" data-clean="no" data-id="${esc(x.bookId)}">No</button>`}</span></li>`;
   const dueStays = stays.filter(x => !x.house && (x.due || x.askedAt || x.answer)), otherStays = stays.filter(x => !x.house && !(x.due || x.askedAt || x.answer));
@@ -140,7 +140,8 @@ export async function renderCheckin(root, d) {
       ${mv.done ? `<div class="cidone">✓ ${mv.done.live ? `Booked in Beds24 (booking ${esc(mv.done.bookId)})` : 'TEST MODE: nothing booked in Beds24'} ·
           ${esc(mv.done.guest)} → ${esc(mv.done.room)} · ${mv.done.nights} night${mv.done.nights > 1 ? 's' : ''} · until ${day(mv.done.departure)} · ${rp(mv.done.total)}
           ${mv.done.live ? '<br>Already checked in: no new check-in. Unpaid at the reception on the bill of ' + esc(mv.done.guest) + '.' : ''}
-          ${mv.done.chargeWarning ? '<br><b>Check the price line of this booking in Beds24.</b>' : ''}</div>
+          ${mv.done.chargeWarning ? '<br><b>Check the price line of this booking in Beds24.</b>' : ''}
+          ${mv.done.live && mv.done.othersAdults > 1 && !(mo && mo.endsToday) ? `<br>⚠️ The booking of ${esc(mv.name)} still counts ${mv.done.othersAdults} adults in Beds24 for its nights: change the price there only if you agreed it.` : ''}</div>
         <button type="button" class="ghost small" data-mvclose="1">Close</button>`
       : `${mv.busy && !mo ? '<p class="muted">Looking…</p>' : ''}
         ${mo && mo.why === 'alone' ? '<p>Only one person is checked in on this booking: change the room of the whole booking in Beds24.</p>' : ''}

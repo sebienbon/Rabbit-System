@@ -311,7 +311,15 @@ var CHECKIN = (function () {
     bookId = String(bookId || '');
     return rows_().filter(function (r) {
       return String(r[C.book]).replace(/^'/, '') === bookId && String(r[C.status]) === ST.done && !staffRow_(r);
-    }).map(function (r) { return { pid: String(r[C.pid]), name: String(r[C.name]), wa: String(r[C.wa] || ''), departure: cellYmd_(r[C.dep]) }; });
+    }).map(function (r) { return { pid: String(r[C.pid]), name: String(r[C.name]), wa: String(r[C.wa] || ''), departure: cellYmd_(r[C.dep]), book: String(r[C.book]).replace(/^'/, '') }; });
+  }
+  /** Same, found by the booking name (an extension made by hand in Beds24): people still here on `fromDay`. */
+  function peopleByName(bookName, fromDay) {
+    var k = nameKey_(bookName), day = date_(fromDay);
+    if (!k) return [];
+    return rows_().filter(function (r) {
+      return nameKey_(r[C.bookName]) === k && String(r[C.status]) === ST.done && !staffRow_(r) && !isHouse_(r[C.book]) && (!day || cellYmd_(r[C.dep]) >= day);
+    }).map(function (r) { return { pid: String(r[C.pid]), name: String(r[C.name]), wa: String(r[C.wa] || ''), departure: cellYmd_(r[C.dep]), book: String(r[C.book]).replace(/^'/, '') }; });
   }
   /**
    * Room change of one person: the check-in row (passport, photo, phone) goes to the new booking, so the person is
@@ -762,7 +770,7 @@ var CHECKIN = (function () {
     throw err_('unknown_action', 'Unknown action');
   }
   return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
-    peopleOf: peopleOf, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
+    peopleOf: peopleOf, peopleByName: peopleByName, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
     actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 

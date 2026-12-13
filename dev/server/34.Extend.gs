@@ -80,6 +80,19 @@ var EXTEND = (function () {
    * The stay to extend: the LAST booking of the chain (an extension made here is extended again from its end).
    * Returns the raw Beds24 booking of that last part + the first booking id (the one the phone was checked in for).
    */
+  /** The first booking of a chain of extensions made here (the one the people were checked in for). */
+  function root_(bookId) {
+    var id = String(bookId), rows = logRows_(), guard = 0, moved = true;
+    while (moved && guard++ < 50) {
+      moved = false;
+      rows.forEach(function (r) { if (!moved && String(r[4]) === id && String(r[12]) === 'live' && String(r[1]) !== MOVE_SOURCE) { id = String(r[3]); moved = true; } });
+    }
+    return id;
+  }
+  /** People who left this booking for another room (room change, owner 13/12): not counted in its extensions. */
+  function movedOut_(root) {
+    return logRows_().filter(function (r) { return String(r[1]) === MOVE_SOURCE && String(r[3]) === String(root) && String(r[12]) === 'live'; }).length;
+  }
   function current_(bookId) {
     var root = String(bookId), last = root;
     logRows_().forEach(function (r) { if (String(r[3]) === last && r[4] && String(r[12]) === 'live' && String(r[1]) !== MOVE_SOURCE) last = String(r[4]); });
@@ -96,7 +109,8 @@ var EXTEND = (function () {
     var today = ymd_(new Date());
     if (first < today) throw err_('stay_over', 'This stay is over. Please see the reception');
     var adults = Number(b.numAdult) || 1, children = Number(b.numChild) || 0;
-    var base = { bookId: String(b.bookId), root: cur.root, guest: (String(b.guestFirstName || '') + ' ' + String(b.guestName || '')).trim(),
+    adults = Math.max(1, adults - movedOut_(cur.root)); // someone changed room: the extension is for the others only
+    var base = { bookId: String(b.bookId), root: cur.root, adults: adults, guest: (String(b.guestFirstName || '') + ' ' + String(b.guestName || '')).trim(),
       room: roomName_(roomId), roomId: roomId, unitId: unitId, unit: unitName_(roomId, unitId), firstNight: first, departure: plus_(last, 1), nights: nights, _b: b };
     // several people on one dorm booking: two bookings or a price per person are needed (§6.1) → the desk
     if (DORMS.indexOf(roomId) >= 0 && adults + children > 1) return withChoices_(base, [], 'group');
@@ -145,7 +159,7 @@ var EXTEND = (function () {
       if (!c) throw err_('gone', o.choices.length ? 'This choice is not available any more. Please choose again' : 'No free bed for these nights. Please see the reception');
       var b = o._b;
       var fields = { roomId: c.roomId, firstNight: o.firstNight, lastNight: plus_(o.departure, -1), status: '1',
-        numAdult: String(Number(b.numAdult) || 1), numChild: String(Number(b.numChild) || 0),
+        numAdult: String(o.adults || Number(b.numAdult) || 1), numChild: String(Number(b.numChild) || 0),
         guestFirstName: String(b.guestFirstName || ''), guestName: String(b.guestName || ''), guestEmail: String(b.guestEmail || ''),
         guestPhone: String(b.guestPhone || ''), guestMobile: String(b.guestMobile || ''), guestCountry: String(b.guestCountry || ''),
         price: String(c.total), checkAvailability: true, notifyGuest: false, notifyHost: false,
@@ -194,8 +208,10 @@ var EXTEND = (function () {
    * ends today (owner 13/12: one person of a booking leaving today stays on in another room, e.g. Monk).
    */
   function moveOptions_(bookId, pid, until) {
-    var cur = current_(bookId), b = cur.b, api = beds24_();
+    var cur = current_(root_(bookId)), b = cur.b, api = beds24_();
     var people = people_(cur.root);
+    // an extension made by hand in Beds24 (not in EX_Log): the people checked in under the same booking name
+    if (!people.length && CHECKIN.peopleByName) people = CHECKIN.peopleByName(String(b.guestFirstName || '') + ' ' + String(b.guestName || ''), String(b.firstNight));
     var base = { bookId: cur.root, lastPart: String(b.bookId), room: roomName_(b.roomId), roomId: String(b.roomId), unit: unitName_(b.roomId, b.unitId),
       people: people.map(function (p) { return { pid: p.pid, name: p.name }; }), pid: '', name: '', choices: [], why: '' };
     var today = ymd_(new Date()), stayDep = plus_(String(b.lastNight), 1);
@@ -256,7 +272,8 @@ var EXTEND = (function () {
             beds24_().addCharge(out.bookId, c.room + ' ' + day + ' · room change ' + o.nights + ' night' + (o.nights > 1 ? 's' : ''), c.total);
           }
         } catch (e) { console.error(e); out.chargeWarning = true; }
-        out.moved = CHECKIN.movePerson(p.pid, o.bookId, out.bookId, c.room, o.departure);
+        out.moved = CHECKIN.movePerson(p.pid, p.book || o.bookId, out.bookId, c.room, o.departure);
+        out.othersAdults = Number(b.numAdult) || 0; // the booking left keeps its adults in Beds24: the desk is told
         if (typeof HK !== 'undefined' && HK.changed) { try { HK.changed(); } catch (e) { /* the list refreshes anyway */ } }
       } else {
         out.wouldCreate = fields;

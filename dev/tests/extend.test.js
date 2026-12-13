@@ -233,3 +233,53 @@ test('room change on the day the stay ends: one person is enough, she stays on a
   const row = env.book['CI_Guests'].data[1];
   assert.deepStrictEqual([String(row[2]), String(row[7])], ['901', plus(TODAY, 2)], 'her phone works until her new departure');
 });
+
+// ---------- extend and change room, in any order (owner 13/12) ----------
+const couple = (opts = {}) => {
+  const env = env0(Object.assign({ live: true, booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: TODAY },
+    rooms: { '353330': { avail: 1, price: 300000 }, '460595': { avail: 2, price: 100000 } } }, opts));
+  env.book['CI_Guests'].appendRow([new Date(), 'CI1', '100', 'Ana Lopez', 'Marco De Luca', 'Double inside building', AGO2, TOMORROW, hash('c'.repeat(64)), 'X2', 'ph2', '', 'checked in', 'Ayu', new Date(), 'en', 'P2', '']);
+  return env;
+};
+test('the couple extends, then one changes room: from the first booking or from the extension, the same', () => {
+  for (const from of ['100', '901']) {
+    const env = couple(), token = login(env, 'ayu');
+    assert.ok(env.call({ action: 'ex_book', token, bookId: '100', nights: 2, choice: 'same', rid: 'e' }).ok);
+    const o = env.call({ action: 'ex_move_options', token, bookId: from }).options;
+    assert.deepStrictEqual([o.why, o.people.length, o.departure], ['', 2, plus(TOMORROW, 2)], 'from ' + from);
+    const m = env.call({ action: 'ex_move', token, bookId: from, pid: 'P2', until: o.departure, choice: 'room460595', rid: 'm' });
+    assert.ok(m.ok, from + ' ' + JSON.stringify(m));
+    assert.deepStrictEqual([m.moved.bookId, m.moved.firstNight, m.moved.departure], ['902', TODAY, plus(TOMORROW, 2)]);
+    assert.strictEqual(String(env.book['CI_Guests'].data[2][2]), '902');
+  }
+});
+test('one changes room, then the other extends: the extension is for one adult and never takes back the one who moved', () => {
+  const env = couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: TOMORROW } }), token = login(env, 'ayu');
+  assert.ok(env.call({ action: 'ex_move', token, bookId: '100', pid: 'P2', choice: 'room460595', rid: 'm1' }).ok); // Marco → 901
+  const o = env.call({ action: 'ex_options', token, bookId: '100', nights: 1 }).options;
+  assert.strictEqual(o.adults, 1);
+  assert.strictEqual(env.offers.pop().a, 1, 'priced for Ana alone');
+  const r = env.call({ action: 'ex_book', token, bookId: '100', nights: 1, choice: 'same', rid: 'e1' });
+  assert.deepStrictEqual([r.booked.bookId, env.created[1].numAdult, env.created[1].guestName], ['902', '1', 'Lopez']);
+  const ci = env.book['CI_Guests'].data;
+  assert.deepStrictEqual([String(ci[1][2]), String(ci[1][7])], ['100', plus(TOMORROW, 2)], 'Ana follows her extension');
+  assert.deepStrictEqual([String(ci[2][2]), String(ci[2][7])], ['901', plus(TOMORROW, 1)], 'Marco untouched');
+  // Marco extends his own room from his phone: from the end of his booking, alone
+  const x = env.call({ action: 'ex_options', key: 'c'.repeat(64), nights: 1 }).options;
+  assert.deepStrictEqual([x.bookId, x.firstNight, x.adults], ['901', plus(TOMORROW, 1), 1]);
+});
+test('an extension made by hand in Beds24: the people are found by the booking name', () => {
+  const env = couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: AGO2 } }), token = login(env, 'ayu');
+  env.db['555'] = { bookId: '555', propId: '160163', roomId: '353330', unitId: '2', firstNight: plus(AGO2, 1), lastNight: TOMORROW, numAdult: 2,
+    guestFirstName: 'Ana', guestName: 'Lopez', status: '1' };
+  env.book['CI_Guests'].data[1][7] = plus(AGO2, -5); env.book['CI_Guests'].data[2][7] = plus(AGO2, -5);
+  let o = env.call({ action: 'ex_move_options', token, bookId: '555' }).options;
+  assert.strictEqual(o.people.length, 0, 'an older stay under the same name: not taken');
+  // the usual case: their check-in ends the day the extension made in Beds24 starts
+  env.book['CI_Guests'].data[1][7] = plus(AGO2, 1); env.book['CI_Guests'].data[2][7] = plus(AGO2, 1);
+  o = env.call({ action: 'ex_move_options', token, bookId: '555' }).options;
+  assert.deepStrictEqual(o.people.map(p => p.name), ['Ana Lopez', 'Marco De Luca']);
+  const m = env.call({ action: 'ex_move', token, bookId: '555', pid: 'P2', choice: 'room460595', rid: 'h1' });
+  assert.ok(m.ok, JSON.stringify(m));
+  assert.strictEqual(String(env.book['CI_Guests'].data[2][2]), '901');
+});
