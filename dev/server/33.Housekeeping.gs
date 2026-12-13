@@ -226,10 +226,16 @@ var HK = (function () {
       departures: list.filter(function (b) { return b.kind === 'departure'; }).map(function (b) { return line(b, 'out'); }).sort(byName) };
   }
   /** The names that can carry a bill for a booking (owner 11/12): its own + the people checked in on it. */
+  var roots_ = null; // booking → first booking of its chain (an extension carries the people checked in on the first one); read once per request
+  function rootOf_(id) {
+    if (roots_ === null) roots_ = typeof EXTEND !== 'undefined' && EXTEND.rootMap ? EXTEND.rootMap() : {};
+    return roots_[String(id)] || '';
+  }
   function namesOf_(b, guests) {
-    var names = [b.name];
+    var names = [b.name], root = rootOf_(b.bookId);
     guests.forEach(function (r) {
-      if (String(r[2]) === b.bookId && ['removed', 'cancelled', 'expired'].indexOf(String(r[12])) < 0) [String(r[3]), String(r[4])].forEach(function (n) { if (n && names.indexOf(n) < 0) names.push(n); });
+      var book = String(r[2]).replace(/^'/, '');
+      if ((book === b.bookId || (root && book === root)) && ['removed', 'cancelled', 'expired'].indexOf(String(r[12])) < 0) [String(r[3]), String(r[4])].forEach(function (n) { if (n && names.indexOf(n) < 0) names.push(n); });
     });
     return names;
   }
@@ -244,6 +250,7 @@ var HK = (function () {
   }
   /** The same for the bar POS (30.UI_api.gs pos_guests, owner 11/12): its open bills in the same groups. */
   function billsInfo() {
+    roots_ = null; // also called by the bar POS (pos_guests)
     var today = ymd_(new Date()), list = house_(today, false), marks = marks_(today), map = unitMap_(), guests = values_(GUESTS, 18);
     var stays = list.map(function (b) {
       return { bookId: b.bookId, names: namesOf_(b, guests), room: place_(b, map).room, departure: b.departure, out: !!marks[b.bookId + '|out'], house: b.house || '' }; // house: 'Volunteer' | 'No booking' (no Beds24 booking)
@@ -500,6 +507,7 @@ var HK = (function () {
 
   function handle(body, ui) {
     var a = String(body.action);
+    roots_ = null;
     if (a === 'hk_moves') return moves(body);
     if (a === 'hk_day') return day(body, ui);
     if (a === 'hk_bills') return bills(body, ui);

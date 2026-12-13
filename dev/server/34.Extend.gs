@@ -487,7 +487,20 @@ var EXTEND = (function () {
     Logger.log('Options for 1 night: ' + JSON.stringify(public_(options_(bookId, 1))));
     return 'see the log';
   }
-  return { handle: handle, probe: probe, MAX_NIGHTS: MAX_NIGHTS };
+  /**
+   * For the desk lists (33.Housekeeping.gs, owner 13/12): booking id → the first booking of its chain (extensions and
+   * whole-booking moves made here), where the people were checked in. One read of EX_Log for all the bookings.
+   */
+  function rootMap() {
+    var prev = {};
+    try {
+      logRows_().forEach(function (r) { if (r[4] && String(r[12]) === 'live' && String(r[1]) !== MOVE_SOURCE) prev[String(r[4])] = String(r[3]); });
+    } catch (e) { return {}; }
+    var out = {};
+    Object.keys(prev).forEach(function (id) { var x = id, g = 0; while (prev[x] && g++ < 50) x = prev[x]; out[id] = x; });
+    return out;
+  }
+  return { handle: handle, probe: probe, rootMap: rootMap, MAX_NIGHTS: MAX_NIGHTS };
 })();
 
 /** Editor: EX_probe('12345678') with a booking staying now — shows Beds24's prices and the choices. Writes nothing. */

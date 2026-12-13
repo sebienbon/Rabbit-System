@@ -355,3 +355,19 @@ test('owner 11/12: hk_bills gives every booking here with its names, last day an
   assert.deepStrictEqual(pg.stays.stays.map(s => [s.names[0], s.departure, s.out]).sort(), [['Anna Out', TODAY, true], ['Ben In', TOMORROW, false], ['Cleo Stay', TOMORROW, false]]);
   assert.ok(Array.isArray(pg.stays.staff) && pg.stays.today === TODAY);
 });
+
+test('owner 13/12: a stay on an extension booking carries the people checked in on the first booking (Natasha and Nina)', () => {
+  const env = env0([{ bookId: '97580330', name: 'Natasha screpante', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'stay', arrival: TODAY, departure: TOMORROW, guests: 2 }]);
+  const token = login(env, 'ayu');
+  const ci = (pid, name) => env.book['CI_Guests'].appendRow([new Date(), 'CI1', '97374031', 'Natasha screpante', name, 'Double inside building', AGO3, TOMORROW, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', pid, '']);
+  ci('P1', 'Natasha screpante'); ci('P2', 'Nina serena downes');
+  let r = env.call({ action: 'hk_bills', token });
+  assert.deepStrictEqual(r.stays[0].names, ['Natasha screpante'], 'no chain known yet');
+  // the chain made by Extend: 97374031 → 97554737 → 97580330
+  env.call({ action: 'ex_recent', token }); // creates EX_Log
+  const log = env.book['EX_Log'];
+  log.appendRow([new Date(), 'reception', 'Khalqi', '97374031', '97554737', 'Natasha screpante', 'Double inside building', 'Passion', YEST, TODAY, 1, 297000, 'live']);
+  log.appendRow([new Date(), 'reception', 'Khalqi', '97554737', '97580330', 'Natasha screpante', 'Double inside building', 'Passion', TODAY, TOMORROW, 1, 297000, 'live']);
+  r = env.call({ action: 'hk_bills', token });
+  assert.deepStrictEqual(r.stays[0].names, ['Natasha screpante', 'Nina serena downes']);
+});
