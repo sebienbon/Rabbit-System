@@ -94,7 +94,9 @@ export async function renderCheckin(root, d) {
     : x.waFail ? `<span class="badge noshow" title="${esc(x.waFail)}">Automatic WhatsApp failed: send it by hand</span>` : '';
   const houseRow = x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}</span></div>
     <span>${untilBtn(x)} <button type="button" class="ghost small" data-hk="out" data-id="${esc(x.bookId)}" data-early="1">Check out</button></span></li>`;
-  const stayRow = x => x.house ? houseRow(x) : `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${where(x)} · until ${day(x.departure)}</span>
+  // the other people checked in on the booking (owner 13/12: Nina with Natasha), shown on every line
+  const withNames = x => { const o = (x.names || []).filter(n => n && n.toLowerCase() !== String(x.name || '').toLowerCase()); return o.length ? ` <span class="muted">· with ${o.map(esc).join(', ')}</span>` : ''; };
+  const stayRow = x => x.house ? houseRow(x) : `<li><div><b>${esc(x.name)}</b>${withNames(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}</span>
       ${x.due ? ' <span class="badge">Cleaning day</span>' : ''} ${stayState(x)}
       ${ci.waSent === x.bookId ? `<div class="cinote">Did the message leave? <button type="button" class="primary small" data-wasent="${esc(x.bookId)}">Yes, sent</button>
         <button type="button" class="ghost small" data-wafail="1">No</button></div>` : ''}
@@ -179,7 +181,7 @@ export async function renderCheckin(root, d) {
     <ul class="cilist">${ci.exRecent.extensions.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}${x.unit ? ' · ' + esc(x.unit) : ''} · ${x.source === 'booking moved' ? `whole booking moved, until ${day(x.departure)} · ${x.total ? 'price ' + (x.total > 0 ? '+' : '−') + rp(Math.abs(x.total)) : 'same price'}` : `+${x.nights} night${x.nights > 1 ? 's' : ''} → until ${day(x.departure)} · ${rp(x.total)}`}
       · ${x.source === 'room change' ? 'room change, ' : ''}${x.source === 'guest QR' ? 'by the guest (phone)' : 'by ' + esc(x.by)} ${hm(x.at)}${x.bookId ? ' · booking ' + esc(x.bookId) : ''}</span></div></li>`).join('')}</ul>` : '';
   const leaving = hk.departures.length ? `<h3>Leaving today <span class="muted">· tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}</span></h3>
-    <ul class="cilist">${hk.departures.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · ${x.guests} guest${x.guests > 1 ? 's' : ''}</span></div>
+    <ul class="cilist">${hk.departures.map(x => `<li><div><b>${esc(x.name)}</b>${withNames(x)}${tag(x)} <span class="muted">· ${where(x)} · ${x.guests} guest${x.guests > 1 ? 's' : ''}</span></div>
       <span>${exBtn(x)} ${x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1)} ${x.at ? '' : untilBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<p class="muted">Nobody leaves today.</p>' : '');
   const list = ci.arrivals || [];
   const groups = [['Arriving today', list.filter(b => b.arrival === ci.today)], ['Arrived yesterday', list.filter(b => b.arrival < ci.today)],
