@@ -132,3 +132,20 @@ test('a still-to-pay row marked Lost: never sent to Beds24 as a payment, no new 
   const ctl = (env.book['B24_Control'] ? env.book['B24_Control'].data.slice(1) : []).filter(x => /refund\?/.test(String(x[2]) + String(x[3])));
   assert.strictEqual(ctl.length, 0, 'not reported as "paid line: refund?"');
 });
+
+test('a name corrected in Beds24 after the still-to-pay row was written: the Unpaid row takes the new name (owner 13/12)', () => {
+  const b = booking('97581027', 'Nina serena', 'Single Room', 145800);
+  const env = setup([b]);
+  env.ctx.B24.run();
+  assert.deepStrictEqual(rows(env).map(x => [x[12], x[13]]), [['Nina serena', 'Unpaid']]);
+  b.guestName = 'downes';                                            // completed in Beds24 a few minutes later
+  env.ctx.B24.run();
+  assert.deepStrictEqual(rows(env).map(x => [x[12], x[7], x[13]]), [['Nina serena downes', 145800, 'Unpaid']], 'renamed, no second row');
+  assert.strictEqual(manual(env)[0][12], 'Nina serena downes', 'Entries Manual follows');
+  env.ctx.B24.run();
+  assert.strictEqual(rows(env).length, 1);
+  // a paid row keeps the name it was paid under
+  b.invoice.push(pay('555', 145800)); env.ctx.B24.run();
+  b.guestFirstName = 'Nina'; b.guestName = 'Downes'; env.ctx.B24.run();
+  assert.ok(rows(env).filter(x => x[13] === 'Cash').every(x => x[12] === 'Nina serena downes'));
+});

@@ -367,6 +367,20 @@ var B24 = (function () {
         l.comment = c;
       });
 
+      // Name corrected in Beds24 after the still-to-pay row was written (owner 13/12: "Nina serena" became
+      // "Nina serena downes" a few minutes later): the Unpaid room rows of this booking take the new name, so the
+      // bill matches the check-in. A paid row keeps the name it was paid under.
+      mine.forEach(function (l) {
+        if (l.pay !== PAY_UNPAID || !guest || /^Booking \d+$/.test(guest) || lc_(l.guest) === lc_(guest)) return;
+        act('Rename Unpaid line (name changed in Beds24)', b, l.guest + ' → ' + guest + ' (row ' + l.rowNo + ')');
+        if (live) {
+          ent.sheet.getRange(l.rowNo, E.guest + 1).setValue(safe_(guest));
+          var man = ss_().getSheetByName(MANUAL), mr = man ? manualRow_(l.ts) : 0;
+          if (mr) man.getRange(mr, E.guest + 1).setValue(safe_(guest));
+        }
+        l.guest = guest;
+      });
+
       // 2. Beds24 → Entries, and checks on lines sent from the reception
       payments_(b).forEach(function (i) {
         var lineId = String(i.invoiceId), amount = payAmount_(i), m = String(i.description || '').match(TAG);
