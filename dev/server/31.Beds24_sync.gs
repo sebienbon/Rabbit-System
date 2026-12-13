@@ -654,8 +654,20 @@ var B24 = (function () {
     var r = call_('setBooking', { bookId: String(bookId), invoice: [{ description: description, qty: '1', price: String(amount), vatRate: '0' }] });
     if (!r || !r.success) throw new Error('Beds24 refused the charge for booking ' + bookId + ': ' + JSON.stringify(r).slice(0, 200));
   }
+  /**
+   * Moves a whole booking to another room (owner 13/12: the couple changes room, e.g. a technical problem), as dragging
+   * it in Beds24 would. Same booking, same invoice. Read back to be sure Beds24 did it.
+   */
+  function moveRoom(bookId, roomId, unitId) {
+    var f = { bookId: String(bookId), roomId: String(roomId) };
+    if (unitId) f.unitId = String(unitId);
+    var r = call_('setBooking', f);
+    var b = readBooking_(bookId);
+    if (!b || String(b.roomId) !== String(roomId)) throw new Error('Beds24 did not move booking ' + bookId + ': ' + JSON.stringify(r).slice(0, 200));
+    return { roomId: String(b.roomId), unitId: String(b.unitId || '') };
+  }
   return { run: run, setup: setup, arrivals: arrivals, house: house, units: units,
-    booking: booking, offer: offer, roomNights: roomNights, create: create, charges: charges, addCharge: addCharge };
+    booking: booking, offer: offer, roomNights: roomNights, create: create, charges: charges, addCharge: addCharge, moveRoom: moveRoom };
 })();
 
 function B24_run() { return B24.run(); }

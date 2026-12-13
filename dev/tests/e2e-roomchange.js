@@ -20,6 +20,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
   env.ctx.CI_setup(); env.ctx.HK_setup && env.ctx.HK_setup();
   env.props.EX_LIVE = 'yes';
   const YEST = ymd(Date.now() - DAY), TOMORROW = ymd(Date.now() + DAY);
+  const db0 = { '300': [{ type: '8', qty: '1', price: '1200000', description: 'Double inside building Friday' }] };
   const db = { '500': { bookId: '500', propId: '160163', roomId: '353330', unitId: '2', firstNight: AGO2, lastNight: YEST, numAdult: 2,
     guestFirstName: 'Natasha', guestName: 'Screpante', guestEmail: 'n@x.com', status: '1' }, '300': { bookId: '300', propId: '160163', roomId: '353330', unitId: '1', firstNight: AGO2, lastNight: ymd(Date.now() + 2 * DAY), numAdult: 2,
     guestFirstName: 'Tom', guestName: 'Berg', guestEmail: 't@x.com', guestCountry: 'SE', status: '1' } };
@@ -30,11 +31,12 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     units: () => [{ roomId: '353330', room: 'Double inside building', unitId: '1', unit: 'Passion' }, { roomId: '460595', room: 'Tree House', unitId: '1', unit: '1' },
       { roomId: '353328', room: 'Gd Ma Female Dorm', unitId: '1', unit: 'Gd mother 1' }],
     arrivals: () => [],
-    booking: id => (db[id] ? JSON.parse(JSON.stringify(db[id])) : null),
+    booking: id => (db[id] ? JSON.parse(JSON.stringify(Object.assign({ invoice: db0[id] || [] }, db[id]))) : null),
     roomNights: () => [],
     offer: () => ({ rooms: { '460595': { avail: 3, price: 351000 }, '353328': { avail: 1, price: 450000 }, '353330': { avail: 0, price: 900000 } }, raw: {} }),
     create: f => { created.push(f); const id = String(9000 + created.length); db[id] = { ...f, bookId: id, propId: '160163', status: '1', unitId: '1' }; return id; },
-    charges: () => 351000, addCharge: () => {},
+    charges: () => 351000, addCharge: (id, d, a) => { (env.added = env.added || []).push({ id, d, a }); },
+    moveRoom: (id, roomId, unitId) => { (env.movedAll = env.movedAll || []).push({ id, roomId }); db[id].roomId = roomId; return { roomId, unitId }; },
   };
   // Tom and Sara were checked in together on booking 300
   const row = (pid, name) => [new Date(), 'CI1', '300', 'Tom Berg', name, 'Double inside building', AGO2, DEP, '', 'X' + pid, 'ph', '', 'checked in', 'Ayu', new Date(), 'en', pid, ''];
@@ -84,6 +86,23 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     assert.match(await desk.textContent('.ci'), /room change, by Ayu/);
     await desk.screenshot({ path: shots + '/roomchange-2.png' });
     step('booked for Sara alone, her check-in follows the new booking, Tom stays on 300');
+    // Tom is alone on his booking now: the whole booking moves (Everyone), with the new price
+    await desk.click('[data-mvclose]');
+    await desk.click('[data-mv="300"]');
+    await desk.waitForSelector('text=Only one person is checked in');
+    await desk.click('[data-mvp="all"]');
+    await desk.waitForSelector('input[name=mvch]');
+    assert.match(await desk.textContent('.ciex'), /The whole booking moves from tonight/);
+    await desk.check('input[name=mvch][value="room460595"]');
+    await desk.waitForSelector('text=4. Price:');
+    await desk.check('input[name=mvprice][value="new"]');
+    await desk.waitForSelector('text=Move the whole booking to Tree House');
+    await desk.screenshot({ path: shots + '/roomchange-4.png' });
+    await desk.click('[data-mvgo]');
+    await desk.waitForSelector('text=Booking moved in Beds24');
+    assert.deepStrictEqual(env.movedAll, [{ id: '300', roomId: '460595' }]);
+    assert.strictEqual(env.added.length, 1);
+    step('Tom alone: Everyone moves the whole booking to Tree House, new price difference on the booking');
     // the day the booking ends: from "Leaving today", Nina stays on alone in Tree House for 2 nights
     await desk.click('[data-mvclose]');
     await desk.click('[data-mv="500"]');

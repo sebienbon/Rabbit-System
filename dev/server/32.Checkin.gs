@@ -313,6 +313,15 @@ var CHECKIN = (function () {
       return String(r[C.book]).replace(/^'/, '') === bookId && String(r[C.status]) === ST.done && !staffRow_(r);
     }).map(function (r) { return { pid: String(r[C.pid]), name: String(r[C.name]), wa: String(r[C.wa] || ''), departure: cellYmd_(r[C.dep]), book: String(r[C.book]).replace(/^'/, '') }; });
   }
+  /** The whole booking changed room (owner 13/12): the rows of its people say the new room. */
+  function setRoom(bookIds, room) {
+    var ids = (bookIds || []).map(String), n = 0;
+    rows_().forEach(function (r) {
+      if (ids.indexOf(String(r[C.book]).replace(/^'/, '')) < 0 || String(r[C.status]) !== ST.done) return;
+      var ch = {}; ch[C.room] = text_(room, 60); setCells_(r.rowNo, ch); n++;
+    });
+    return n;
+  }
   /** Same, found by the booking name (an extension made by hand in Beds24): people still here on `fromDay`. */
   function peopleByName(bookName, fromDay) {
     var k = nameKey_(bookName), day = date_(fromDay);
@@ -770,7 +779,7 @@ var CHECKIN = (function () {
     throw err_('unknown_action', 'Unknown action');
   }
   return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
-    peopleOf: peopleOf, peopleByName: peopleByName, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
+    peopleOf: peopleOf, peopleByName: peopleByName, setRoom: setRoom, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
     actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 
