@@ -201,7 +201,7 @@ export async function renderCheckin(root, d) {
     ${groups.map(([title, g]) => `<h3>${title}</h3><ul class="cilist">${g.map(b => `<li>
       <div><b>${esc(b.name)}</b> <span class="muted">· ${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}</span>
         ${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}
-        ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(esc).join(', ')}</div>` : ''}</div>
+        ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(esc).join(', ')}${b.extensionOf ? ` <span class="muted">(extension of booking ${esc(b.extensionOf)}: already checked in)</span>` : ''}</div>` : ''}</div>
       <span>${b.arrival === ci.today ? mvBtn(b, 1) + ' ' : ''}${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
     </li>`).join('')}</ul>`).join('')}
     ${ci.arrivals && !list.length ? '<p class="muted">No arrivals in Beds24 from yesterday to tomorrow.</p>' : ''}

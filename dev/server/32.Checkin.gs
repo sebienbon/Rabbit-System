@@ -381,12 +381,26 @@ var CHECKIN = (function () {
     if (typeof B24 === 'undefined' || !B24.arrivals) throw err_('no_beds24', 'Beds24 is not connected');
     var today = new Date();
     var list = B24.arrivals(ymd_(new Date(today.getTime() - 86400000)), ymd_(new Date(today.getTime() + 86400000)));
-    var done = {};
+    var done = {}, byName = [];
     rows_().forEach(function (r) {
-      if (String(r[C.status]) !== ST.done || !r[C.book]) return;
-      var b = String(r[C.book]); (done[b] = done[b] || []).push(String(r[C.name]));
+      if (String(r[C.status]) !== ST.done || !r[C.book] || staffRow_(r)) return;
+      var b = String(r[C.book]).replace(/^'/, ''); (done[b] = done[b] || []).push(String(r[C.name]));
+      byName.push({ book: b, key: nameKey_(r[C.bookName]), name: String(r[C.name]), dep: cellYmd_(r[C.dep]) });
     });
-    return { today: ymd_(today), arrivals: list.map(function (b) { b.checkedIn = done[String(b.bookId)] || []; return b; }) };
+    // An extension is a new Beds24 booking that "arrives" the day the stay goes on (owner 13/12, Natasha and Nina):
+    // the people are already checked in on the first booking. Made here: EX_Log says which one. Made by hand in
+    // Beds24: same booking name, a check-in that ends the day this booking starts (or later).
+    var roots = typeof EXTEND !== 'undefined' && EXTEND.rootMap ? EXTEND.rootMap() : {};
+    return { today: ymd_(today), arrivals: list.map(function (b) {
+      var id = String(b.bookId), root = roots[id];
+      b.checkedIn = done[id] || (root && done[root]) || [];
+      if (!done[id] && root && done[root]) b.extensionOf = root;
+      if (!b.checkedIn.length) {
+        var k = nameKey_(b.name), same = byName.filter(function (x) { return k && x.key === k && x.book !== id && x.dep >= String(b.arrival); });
+        if (same.length) { b.checkedIn = same.map(function (x) { return x.name; }); b.extensionOf = same[0].book; }
+      }
+      return b;
+    }) };
   }
   function open(body, ui) {
     var u = deskUser_(body, ui);
