@@ -63,7 +63,6 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.fill('#cash', '1387750'); await desk.click('#openForm button.primary');
     await desk.waitForSelector('.sell');
     await desk.click('[data-tab="checkin"]');
-    await desk.click('#ciStays summary').catch(() => {});
     await desk.waitForSelector('[data-mv="300"]');
     assert.match(await desk.textContent('.ci'), /Natasha Screpante · with Nina Serena Downes/, 'the people checked in show on the line');
     assert.match(await desk.textContent('.ci'), /Tom Berg · with Sara Nilsson/);

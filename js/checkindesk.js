@@ -113,7 +113,7 @@ export async function renderCheckin(root, d) {
   const guestStays = stays.filter(x => !x.house), houseArr = hk.arrivals.filter(x => x.house), houseStays = stays.filter(x => x.house);
   const staying = (guestStays.length ? `<h3>Staying · room cleaning <span class="muted">· ask the guest before the cleaning of every 3 days</span></h3>
     ${dueStays.length ? `<ul class="cilist">${dueStays.map(stayRow).join('')}</ul>` : `<p class="muted">${hk.dueKnown ? 'No room is due for its cleaning today.' : 'The housekeeping app has not said yet which rooms are due.'}</p>`}
-    ${otherStays.length ? `<details ${ci.staysOpen ? 'open' : ''} id="ciStays"><summary class="muted">Other guests staying · ${otherStays.length}</summary><ul class="cilist">${otherStays.map(stayRow).join('')}</ul></details>` : ''}` : '')
+    ${otherStays.length ? `<details ${ci.staysOpen !== false ? 'open' : ''} id="ciStays"><summary class="muted">Other guests staying · ${otherStays.length}</summary><ul class="cilist">${otherStays.map(stayRow).join('')}</ul></details>` : ''}` : '')
     + (houseArr.length || houseStays.length ? `<h3>Volunteers and guests without a booking <span class="muted">· tap Check out when one leaves, any day: the housekeeping is told</span></h3>
       <ul class="cilist">${houseArr.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · arrived today · until ${day(x.departure)}</span></div>
         <span>${untilBtn(x)} ${markBtn(x, 'in')}</span></li>`).join('')}${houseStays.map(houseRow).join('')}</ul>` : '');
@@ -209,7 +209,7 @@ export async function renderCheckin(root, d) {
     ${groups.map(([title, g]) => `<h3>${title}</h3><ul class="cilist">${g.map(b => `<li>
       <div><b>${esc(b.name)}</b> <span class="muted">· ${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}</span>
         ${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}
-        ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(esc).join(', ')}${b.extensionOf ? ` <span class="muted">(extension of booking ${esc(b.extensionOf)}: already checked in)</span>` : ''}</div>` : ''}</div>
+        ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}${b.extensionOf ? ` <span class="muted">(extension of booking ${esc(b.extensionOf)}: already checked in)</span>` : ''}</div>` : ''}</div>
       <span>${b.arrival === ci.today ? mvBtn(b, 1) + ' ' : ''}${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
     </li>`).join('')}</ul>`).join('')}
     ${ci.arrivals && !list.length ? '<p class="muted">No arrivals in Beds24 from yesterday to tomorrow.</p>' : ''}
