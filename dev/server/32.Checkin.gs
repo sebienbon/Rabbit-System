@@ -306,6 +306,27 @@ var CHECKIN = (function () {
     });
     return n;
   }
+  /** Room change of one person (34.Extend.gs, owner 13/12): the people checked in on a booking. */
+  function peopleOf(bookId) {
+    bookId = String(bookId || '');
+    return rows_().filter(function (r) {
+      return String(r[C.book]).replace(/^'/, '') === bookId && String(r[C.status]) === ST.done && !staffRow_(r);
+    }).map(function (r) { return { pid: String(r[C.pid]), name: String(r[C.name]), wa: String(r[C.wa] || ''), departure: cellYmd_(r[C.dep]) }; });
+  }
+  /**
+   * Room change of one person: the check-in row (passport, photo, phone) goes to the new booking, so the person is
+   * not checked in again; the phone keeps working (menu, extend) for the new room. Returns 1 when moved, 0 otherwise.
+   */
+  function movePerson(pid, fromBookId, toBookId, room, departure) {
+    var n = 0;
+    rows_().forEach(function (r) {
+      if (n || String(r[C.pid]) !== String(pid) || String(r[C.book]).replace(/^'/, '') !== String(fromBookId) || String(r[C.status]) !== ST.done) return;
+      var ch = {}; ch[C.book] = safe_(String(toBookId)); ch[C.bookName] = r[C.name]; ch[C.room] = text_(room, 60);
+      if (date_(departure)) { ch[C.dep] = date_(departure); ch[C.photoDel] = addDays_(date_(departure), PHOTO_DAYS); }
+      setCells_(r.rowNo, ch); n++;
+    });
+    return n;
+  }
 
   // ---------- the menu of the bar POS (owner 18/11) ----------
   // The table QR opens menu.html on sebienbon.github.io (the only site that can read the phone key). It asks a pass
@@ -741,7 +762,7 @@ var CHECKIN = (function () {
     throw err_('unknown_action', 'Unknown action');
   }
   return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
-    house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
+    peopleOf: peopleOf, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
     actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 
