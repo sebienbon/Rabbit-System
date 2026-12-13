@@ -212,3 +212,24 @@ test('room change: one person only, a stay that ends today, the gear account', (
   assert.strictEqual(env.call({ action: 'ex_move_options', token: login(env, 'gear1'), bookId: '100' }).error, 'forbidden');
   assert.strictEqual(env.call({ action: 'ex_move', token: login(env, 'ayu'), bookId: '100', choice: 'x' }).error, 'bad_payload');
 });
+
+test('room change on the day the stay ends: one person is enough, she stays on alone until the day chosen', () => {
+  const YESTERDAY = plus(TODAY, -1);
+  const env = env0({ live: true, booking: { roomId: '353330', numAdult: 2, lastNight: YESTERDAY },
+    rooms: { '353950': { avail: 1, price: 97200 }, '460595': { avail: 2, price: 78000 } } });
+  env.book['CI_Guests'].data[1][7] = TODAY;
+  const token = login(env, 'ayu');
+  let o = env.call({ action: 'ex_move_options', token, bookId: '100' }).options;
+  assert.deepStrictEqual([o.why, o.endsToday, o.departure, o.people.length], ['', true, TOMORROW, 1]);
+  o = env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P1', until: plus(TODAY, 2) }).options;
+  assert.deepStrictEqual([o.firstNight, o.departure, o.nights], [TODAY, plus(TODAY, 2), 2]);
+  assert.deepStrictEqual(env.offers.pop(), { propId: '160163', f: TODAY, l: TOMORROW, a: 1, c: 0 });
+  assert.strictEqual(env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P1', until: TODAY }).error, 'bad_until');
+  assert.strictEqual(env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P1', until: plus(TODAY, 31) }).error, 'bad_until');
+  const r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'P1', until: plus(TODAY, 2), choice: 'room353950', rid: 'z1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual([env.created[0].firstNight, env.created[0].lastNight, env.created[0].guestFirstName, env.created[0].guestName], [TODAY, TOMORROW, 'Ana', 'Lopez']);
+  assert.match(env.created[0].notes, /Ana Lopez stays on after booking 100/);
+  const row = env.book['CI_Guests'].data[1];
+  assert.deepStrictEqual([String(row[2]), String(row[7])], ['901', plus(TODAY, 2)], 'her phone works until her new departure');
+});

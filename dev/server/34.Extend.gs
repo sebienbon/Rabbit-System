@@ -14,7 +14,8 @@
  *
  * Guest (device key):  ex_hello {key}  ·  ex_options {key, nights}  ·  ex_book {key, nights, choice, rid}
  * Desk (session token): ex_options {token, bookId, nights}  ·  ex_book {token, bookId, nights, choice, rid}  ·  ex_recent {token}
- *   Room change of one person (owner 13/12): ex_move_options {token, bookId, pid?}  ·  ex_move {token, bookId, pid, choice, rid}
+ *   Room change of one person (owner 13/12): ex_move_options {token, bookId, pid?, until?}  ·  ex_move {token, bookId, pid, until, choice, rid}
+ *   (also on the day the stay ends: the person stays on alone in another room, until the day chosen)
  *
  * Script Properties: EX_LIVE = yes to really create bookings (otherwise ex_book answers what it WOULD create).
  * Before EX_goLive: run EX_probe('<a booking id staying now>') from the editor and read the log (prices, rooms).
@@ -187,19 +188,33 @@ var EXTEND = (function () {
     var w = String(full || '').replace(/\s+/g, ' ').trim().split(' ');
     return w.length > 1 ? { first: w.slice(0, -1).join(' '), last: w[w.length - 1] } : { first: '', last: w[0] || '' };
   }
-  function moveOptions_(bookId, pid) {
+  var MOVE_MAX = 30;                   // nights a room change can book from the desk (more: in Beds24)
+  /**
+   * until: the day the person leaves (yyyy-MM-dd). Default: the departure of the stay, or tomorrow when the stay
+   * ends today (owner 13/12: one person of a booking leaving today stays on in another room, e.g. Monk).
+   */
+  function moveOptions_(bookId, pid, until) {
     var cur = current_(bookId), b = cur.b, api = beds24_();
     var people = people_(cur.root);
     var base = { bookId: cur.root, lastPart: String(b.bookId), room: roomName_(b.roomId), roomId: String(b.roomId), unit: unitName_(b.roomId, b.unitId),
       people: people.map(function (p) { return { pid: p.pid, name: p.name }; }), pid: '', name: '', choices: [], why: '' };
-    var today = ymd_(new Date()), last = String(b.lastNight);
-    base.firstNight = today; base.departure = plus_(last, 1); base.nights = 0;
-    if (last < today) { base.why = 'over'; return base; }              // leaves today: nothing to move
-    if (people.length < 2) { base.why = 'alone'; return base; }          // one person: move the whole booking in Beds24
+    var today = ymd_(new Date()), stayDep = plus_(String(b.lastNight), 1);
+    base.firstNight = today; base.stayDeparture = stayDep; base.endsToday = stayDep === today; base.maxNights = MOVE_MAX;
+    base.departure = stayDep > today ? stayDep : plus_(today, 1); base.nights = 0;
+    if (stayDep < today) { base.why = 'over'; return base; }            // already left
+    if (people.length < 2 && !base.endsToday) { base.why = 'alone'; return base; } // one person mid-stay: move the whole booking in Beds24
+    if (!people.length) { base.why = 'nobody'; return base; }           // nobody checked in on it: in Beds24
+    var u = String(until || '').slice(0, 10);
+    if (u) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(u) || u <= today) throw err_('bad_until', 'The last day must be after today');
+      if (u > plus_(today, MOVE_MAX)) throw err_('bad_until', 'At most ' + MOVE_MAX + ' nights here: longer in Beds24');
+      base.departure = u;
+    }
     if (!pid) return base;
     var p = people.filter(function (x) { return x.pid === String(pid); })[0];
     if (!p) throw err_('not_found', 'This person is not checked in on this booking any more: refresh');
     base.pid = p.pid; base.name = p.name; base._p = p; base._b = b;
+    var last = plus_(base.departure, -1);
     base.nights = Math.round((parse_(base.departure).getTime() - parse_(today).getTime()) / 86400000);
     var offer = api.offer(b.propId || '', today, last, 1, 0).rooms;
     Object.keys(offer).forEach(function (rid) {
@@ -213,14 +228,15 @@ var EXTEND = (function () {
     if (!base.choices.length) base.why = 'full';
     return base;
   }
-  function moveBook_(bookId, pid, choiceId, by, rid) {
+  function moveBook_(bookId, pid, until, choiceId, by, rid) {
     rid = String(rid || '').slice(0, 40);
     var cache = CacheService.getScriptCache();
     if (rid) { var done = cache.get('EX_M_' + rid); if (done) return JSON.parse(done); } // the same tap sent twice
     return lock_(function () {
       if (rid) { var again = cache.get('EX_M_' + rid); if (again) return JSON.parse(again); }
-      var o = moveOptions_(bookId, pid);
-      if (o.why === 'over') throw err_('stay_over', 'This stay ends today: nothing to move');
+      var o = moveOptions_(bookId, pid, until);
+      if (o.why === 'over') throw err_('stay_over', 'This stay is over');
+      if (o.why === 'nobody') throw err_('alone', 'Nobody is checked in on this booking: do it in Beds24');
       if (o.why === 'alone') throw err_('alone', 'Only one person is checked in on this booking: change the room of the booking in Beds24');
       var c = o.choices.filter(function (x) { return x.id === String(choiceId); })[0];
       if (!c) throw err_('gone', o.choices.length ? 'This room is not free any more. Please choose again' : 'No free bed for these nights: see Beds24');
@@ -229,7 +245,7 @@ var EXTEND = (function () {
         guestFirstName: n.first, guestName: n.last, guestMobile: p.wa, guestCountry: String(b.guestCountry || ''),
         price: String(c.total), checkAvailability: true, notifyGuest: false, notifyHost: false,
         refererEditable: 'Room change', flagText: 'Room change',
-        notes: 'Room change: ' + p.name + ' leaves booking ' + o.lastPart + ' (' + o.room + (o.unit ? ' ' + o.unit : '') + '). Already checked in at the reception: no new check-in (reception' + (by ? ', ' + by : '') + '), direct price' };
+        notes: 'Room change: ' + p.name + (o.endsToday ? ' stays on after booking ' : ' leaves booking ') + o.lastPart + ' (' + o.room + (o.unit ? ' ' + o.unit : '') + '). Already checked in at the reception: no new check-in (reception' + (by ? ', ' + by : '') + '), direct price' };
       var out = { bookId: '', from: o.bookId, guest: p.name, room: c.room, unit: '', kind: 'room_change', firstNight: o.firstNight, departure: o.departure,
         nights: o.nights, total: c.total, live: live_() };
       if (out.live) {
@@ -251,11 +267,11 @@ var EXTEND = (function () {
       return out;
     });
   }
-  function deskMoveOptions(body, ui) { deskUser_(body, ui); return { options: public_(moveOptions_(bookId_(body.bookId), body.pid ? String(body.pid) : '')) }; }
+  function deskMoveOptions(body, ui) { deskUser_(body, ui); return { options: public_(moveOptions_(bookId_(body.bookId), body.pid ? String(body.pid) : '', body.until)) }; }
   function deskMove(body, ui) {
     var u = deskUser_(body, ui);
     if (!body.pid) throw err_('bad_payload', 'Choose the person who changes room');
-    return { moved: moveBook_(bookId_(body.bookId), String(body.pid), body.choice, u.name || u.username || '', body.rid) };
+    return { moved: moveBook_(bookId_(body.bookId), String(body.pid), body.until, body.choice, u.name || u.username || '', body.rid) };
   }
 
   // ---------- guest (device key from the check-in) ----------
