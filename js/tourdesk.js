@@ -324,12 +324,14 @@ const SCREENS = {
         'Yes / No', 'Tamu menjawab langsung atau lewat WhatsApp? Tekan *Yes* (bersihkan) atau *No* (tidak dibersihkan). Aplikasi housekeeping menerimanya. *Undo* untuk mengubah.'],
       ['[data-ex]', 'Extend', 'The guest wants more nights: tap *Extend*, choose the number of nights. The app looks in Beds24: same bed, another bed in the same room, or another free room, with the direct price.\nThen *Book the extension*: a new booking is made in Beds24, *Unpaid* at the reception on its day.',
         'Extend (perpanjang)', 'Tamu ingin tambah malam: tekan *Extend*, pilih jumlah malam. Aplikasi mencari di Beds24: kasur yang sama, kasur lain di kamar yang sama, atau kamar lain yang kosong, dengan harga langsung.\nLalu *Book the extension*: pemesanan baru dibuat di Beds24, *Unpaid* di resepsionis pada harinya.', ALWAYS],
-      [h3('Extensions'), 'Extensions · last 24 h', 'The extensions made here or by the guest from the QR code in the room. *Test mode* = nothing was really booked in Beds24.',
+      [h3('Other extensions'), 'Extensions · last 24 h', 'The extensions made here or by the guest from the QR code in the room. *Test mode* = nothing was really booked in Beds24.',
         'Perpanjangan · 24 jam terakhir', 'Perpanjangan yang dibuat di sini atau oleh tamu dari kode QR di kamar. *Test mode* = tidak ada yang benar-benar dipesan di Beds24.'],
       [h3('Volunteers'), 'Volunteers and guests without a booking', 'People who are not in Beds24 (volunteer centre…), until their last day.\n*Change last day*: they stay longer or leave earlier.\n*Check out*: the person leaves now, any day. The last day becomes today and the housekeeping is told to clean.',
         'Relawan dan tamu tanpa pemesanan', 'Orang yang tidak ada di Beds24 (pusat relawan…), sampai hari terakhirnya.\n*Change last day*: menginap lebih lama atau pergi lebih awal.\n*Check out*: orang itu pergi sekarang, hari apa pun. Hari terakhir menjadi hari ini dan housekeeping diberi tahu untuk membersihkan.', ALWAYS],
-      [h3('Arriving today'), 'Arriving today', 'The bookings arriving today in Beds24. Below: *Arrived yesterday* (late arrivals) and *Arriving tomorrow* (early ones).\n*No-show* = marked as not arrived in Beds24.',
-        'Datang hari ini', 'Pemesanan yang datang hari ini di Beds24. Di bawah: *Arrived yesterday* (datang terlambat) dan *Arriving tomorrow* (datang lebih awal).\n*No-show* = ditandai tidak datang di Beds24.', ALWAYS],
+      [h3('Arriving today'), 'Arriving today', 'The bookings arriving today in Beds24, always open at the top.\nA booking of an earlier day with somebody still to check in is under *Arrived before today*; tomorrow’s under *Arriving tomorrow*.\n*No-show* = marked as not arrived in Beds24.',
+        'Datang hari ini', 'Pemesanan yang datang hari ini di Beds24, selalu terbuka di atas.\nPemesanan hari sebelumnya yang masih ada orang belum check-in ada di *Arrived before today*; yang besok di *Arriving tomorrow*.\n*No-show* = ditandai tidak datang di Beds24.', ALWAYS],
+      ['#ciOpenAll', 'Lists folded', 'Only *Arriving today* and *Leaving today* are open. Every other list shows its title, how many lines it has, and an orange note when something waits today. Tap a title (the small arrow ▸) to open it.\n*Open all the lists* keeps them all open on this computer.',
+        'Daftar dilipat', 'Hanya *Arriving today* dan *Leaving today* yang terbuka. Daftar lain hanya menampilkan judul, jumlah barisnya, dan catatan oranye kalau ada yang menunggu hari ini. Tekan judulnya (panah kecil ▸) untuk membukanya.\n*Open all the lists* membuat semuanya tetap terbuka di komputer ini.', ALWAYS],
       ['[data-book]', 'Start check-in', 'Opens the check-in of this booking. Then ask the guest to scan the desk QR code.\nSomeone checked in already? The button says *Add a person*: for a friend who arrives later.\nAnother check-in still open? The app asks if you want to close it.',
         'Start check-in', 'Membuka check-in pemesanan ini. Lalu minta tamu memindai kode QR meja.\nSudah ada yang check-in? Tombolnya *Add a person*: untuk teman yang datang belakangan.\nMasih ada check-in lain yang terbuka? Aplikasi bertanya apakah mau ditutup.', ALWAYS],
       ['[data-hk="in"]', 'In', '*In* = the guest is here. Done by itself when you check the guest in; tap it yourself for a guest who arrived without the check-in.',
@@ -407,6 +409,11 @@ export const deskScreenName = (key, lang) => (SCREENS[key] || SCREENS.sell)[lang
 export function startDeskTour(key, lang, onEnd) {
   const s = SCREENS[key] || SCREENS.sell;
   const id = lang === 'id';
+  // The Check-in lists are folded (owner 15/12): the guide opens them to point inside, and folds them again at the end.
+  const folded = [...document.querySelectorAll('.ci details.cifold:not([open])')];
+  folded.forEach(d => { d.open = true; });
+  const end = onEnd;
+  onEnd = () => { folded.forEach(d => { if (d.isConnected) d.open = false; else { const k = document.querySelector(`.ci details.cifold[data-fold="${d.dataset.fold}"]`); if (k) k.open = false; } }); if (end) end(); };
   // Nothing to point at (no damage today, no commission line…): that step is left out.
   const steps = [...s.steps, END].filter(([el, , , , , o]) => !el || onScreen(el) || (o && o.always))
     .map(([el, te, xe, ti, xi]) => ({ el: el && onScreen(el) ? el : undefined, title: id ? ti : te, text: id ? xi : xe }));

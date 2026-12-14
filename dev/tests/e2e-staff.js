@@ -23,6 +23,7 @@ const step = m => console.log('  ✓ ' + m);
   let answer = null; // what the next prompt / confirm gets
   try {
     const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
     desk.on('pageerror', e => errors.push('desk: ' + e.message));
     desk.on('dialog', d => d.accept(answer == null ? undefined : answer));
     await desk.goto(base);

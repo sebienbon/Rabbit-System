@@ -22,6 +22,7 @@ const JPEG = 'data:image/jpeg;base64,' + Buffer.from('fake jpeg').toString('base
   const errors = [];
   try {
     const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
     desk.on('pageerror', e => errors.push(e.message));
     desk.on('dialog', d => d.type() === 'prompt' ? d.accept(ymd(Date.now() + 9 * 86400000)) : d.accept());
     await desk.goto(base);

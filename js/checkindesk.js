@@ -131,12 +131,23 @@ export async function renderCheckin(root, d) {
         : `<button type="button" class="ghost small" data-clean="yes" data-id="${esc(x.bookId)}">Yes</button> <button type="button" class="ghost small" data-clean="no" data-id="${esc(x.bookId)}">No</button>`}</span></li>`;
   const dueStays = stays.filter(x => !x.house && (x.due || x.askedAt || x.answer)), otherStays = stays.filter(x => !x.house && !(x.due || x.askedAt || x.answer));
   const guestStays = stays.filter(x => !x.house), houseArr = hk.arrivals.filter(x => x.house), houseStays = stays.filter(x => x.house);
-  const staying = (guestStays.length ? `<h3>Staying · room cleaning <span class="muted">· ask the guest before the cleaning of every 3 days</span></h3>
+  // Owner 15/12: the tab was hard to read. Only today's arrivals and departures stay open; every other list is a
+  // title with its count, opened by a tap (remembered while the tab is used). "Open all" keeps them all open on
+  // this computer. A list where something waits today says so beside its count.
+  let openAll = false; try { openAll = localStorage.getItem('rt_ci_open_all') === '1'; } catch { /* private mode */ }
+  ci.folds = ci.folds || {};
+  const fold = (key, title, badge, hint, body, auto) => !body ? '' : `<details class="cifold" data-fold="${key}" ${(key in ci.folds ? ci.folds[key] : (openAll || !!auto)) ? 'open' : ''}>
+    <summary><h3>${title}${badge || ''}</h3></summary>${hint ? `<p class="muted small">${hint}</p>` : ''}${body}</details>`;
+  const count = (n, todo) => ` <span class="badge">${n}</span>${todo ? ` <span class="badge unpaid">${esc(todo)}</span>` : ''}`;
+  const toAsk = dueStays.filter(x => x.due && !x.askedAt && !x.answer).length;
+  const stayBody = guestStays.length ? `
     ${dueStays.length ? `<ul class="cilist">${dueStays.map(stayRow).join('')}</ul>` : `<p class="muted">${hk.dueKnown ? 'No room is due for its cleaning today.' : 'The housekeeping app has not said yet which rooms are due.'}</p>`}
-    ${otherStays.length ? `<details ${ci.staysOpen !== false ? 'open' : ''} id="ciStays"><summary class="muted">Other guests staying · ${otherStays.length}</summary><ul class="cilist">${otherStays.map(stayRow).join('')}</ul></details>` : ''}` : '')
-    + (houseArr.length || houseStays.length ? `<h3>Volunteers and guests without a booking <span class="muted">· tap Check out when one leaves, any day: the housekeeping is told</span></h3>
+    ${otherStays.length ? `<details ${ci.staysOpen !== false ? 'open' : ''} id="ciStays"><summary class="muted">Other guests staying · ${otherStays.length}</summary><ul class="cilist">${otherStays.map(stayRow).join('')}</ul></details>` : ''}` : '';
+  const houseBody = houseArr.length || houseStays.length ? `
       <ul class="cilist">${houseArr.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)} · arrived today · until ${day(x.departure)}</span></div>
-        <span>${untilBtn(x)} ${markBtn(x, 'in')}</span></li>`).join('')}${houseStays.map(houseRow).join('')}</ul>` : '');
+        <span>${untilBtn(x)} ${markBtn(x, 'in')}</span></li>`).join('')}${houseStays.map(houseRow).join('')}</ul>` : '';
+  const staying = fold('staying', 'Staying · room cleaning', count(guestStays.length, toAsk ? toAsk + ' to ask' : ''), 'Ask the guest before the cleaning of every 3 days.', stayBody)
+    + fold('house', 'Volunteers and guests without a booking', count(houseArr.length + houseStays.length), 'Tap Check out when one leaves, any day: the housekeeping is told.', houseBody);
   const ex = ci.ex;
   const coolTag = roomId => { const c = cooling(roomId); return c === 'fan' ? ' <span class="badge noshow">🌀 fan only</span>' : c === 'ac' ? ' <span class="muted">· AC</span>' : ''; };
   const exSel = ex && ex.options && ex.options.choices.find(c => c.id === ex.choice);
@@ -206,15 +217,16 @@ export async function renderCheckin(root, d) {
         <button type="button" class="tool" data-mvclose="1">Cancel</button>`}
       ${mv.error ? `<p class="cinote">${esc(mv.error)}</p>` : ''}</div>` : '';
   const outToday = id => { const x = hk.departures.find(k => k.bookId === id); return !!(x && x.at); };
-  const leaving = hk.departures.length ? `<h3>Leaving today <span class="muted">· tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}</span></h3>
+  const leaving = hk.departures.length ? `<h3>Leaving today <span class="badge">${hk.departures.length}</span> <span class="muted">· tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}</span></h3>
     <ul class="cilist">${hk.departures.map(x => `<li><div>${nameBtn(x, x.name, true)}${withNames(x)}${tag(x)} <span class="muted">· ${where(x)}${guestsNote(x)}</span>${exTags(x)}</div>
-      <span>${exBtn(x)} ${x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1)} ${x.at ? '' : untilBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<p class="muted">Nobody leaves today.</p>' : '');
+      <span>${exBtn(x)} ${x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1)} ${x.at ? '' : untilBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<h3>Leaving today</h3><p class="muted">Nobody leaves today.</p>' : '');
   // owner 14/12: a room change is one line, not a departure plus an arrival
   const changes = hk.changes || [];
-  const changing = changes.length ? `<h3>Changing room today <span class="muted">· already checked in: nothing to scan</span></h3>
+  const toEmpty = changes.filter(x => x.oldBookId && !x.at).length;
+  const changing = fold('changing', 'Changing room today', count(changes.length, toEmpty ? toEmpty + ' old room to empty' : ''), 'Already checked in: nothing to scan.', !changes.length ? '' : `
     <ul class="cilist">${changes.map(x => { const e = recent.find(r => r.bookId === x.bookId); if (e) shownEx.add(e); return `<li><div>${nameBtn(x, x.name, true)}${withNames(x)} <span class="muted">· ${x.fromRoom ? esc(x.fromRoom) + unitOf(x.fromUnit) + (x.person && x.fromName ? ' (with ' + esc(x.fromName) + ')' : '') + ' → ' : ''}<b>${where(x)}</b> · until ${day(x.departure)}${e ? ' · by ' + esc(e.by) + ' ' + hm(e.at) : ''}</span></div>
       <span>${x.oldBookId ? (x.at ? `<span class="cidone">✓ Old room empty ${hm(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</span> <button type="button" class="tool" data-hk="out" data-id="${esc(x.oldBookId)}" data-undo="1">Undo</button>`
-        : `<button type="button" class="primary small" data-hk="out" data-id="${esc(x.oldBookId)}">Old room empty</button>`) : ''}</span></li>`; }).join('')}</ul>` : '';
+        : `<button type="button" class="primary small" data-hk="out" data-id="${esc(x.oldBookId)}">Old room empty</button>`) : ''}</span></li>`; }).join('')}</ul>`);
   // Arrivals: only people who still have something to do here. An extension or a room change is a new Beds24 booking
   // but not an arrival (shown on the person's line); a booking already Out today is not listed again.
   // …and a booking that arrived before today with everybody checked in has nothing left to do here (it is on its own line above)
@@ -223,16 +235,30 @@ export async function renderCheckin(root, d) {
   // with a mention, among today's arrivals. Checked in, it is on its line above (Staying / Leaving today).
   const list = (ci.arrivals || []).filter(b => !(b.extensionOf && b.checkedIn.length) && !outToday(b.bookId)
     && !(b.arrival < ci.today && (b.checkedIn.length >= (b.guests || 1) || b.noShow)));
-  const groups = [['Arriving today', list.filter(b => b.arrival <= ci.today)],
-    ['Arriving tomorrow', list.filter(b => b.arrival > ci.today)]].filter(g => g[1].length);
+  const arrRow = b => `<li>
+      <div><b>${esc(b.name)}</b> <span class="muted">· ${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}</span>
+        ${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived ${day(b.arrival)} · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
+        ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}</div>` : ''}</div>
+      <span>${b.arrival === ci.today ? mvBtn(b, 1) + ' ' : ''}${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
+    </li>`;
+  // Owner 15/12: "Arriving today" is today's bookings only. A booking of an earlier day that still has somebody to
+  // check in is under its own title, folded; tomorrow's too.
+  const arrToday = list.filter(b => b.arrival === ci.today), arrLate = list.filter(b => b.arrival < ci.today), arrNext = list.filter(b => b.arrival > ci.today);
+  const arriving = !ci.arrivals ? '' : `<h3>Arriving today${arrToday.length ? ` <span class="badge">${arrToday.length}</span>` : ''}</h3>
+    ${arrToday.length ? `<ul class="cilist">${arrToday.map(arrRow).join('')}</ul>` : '<p class="muted">Nobody left to check in today.</p>'}`;
+  const arrOther = fold('late', 'Arrived before today · check-in not done', count(arrLate.length, 'check-in to do'), 'Still somebody to check in on these bookings.', arrLate.length ? `<ul class="cilist">${arrLate.map(arrRow).join('')}</ul>` : '')
+    + fold('tomorrow', 'Arriving tomorrow', count(arrNext.length), '', arrNext.length ? `<ul class="cilist">${arrNext.map(arrRow).join('')}</ul>` : '');
   const leavingHtml = leaving, changingHtml = changing, stayingHtml = staying; // drawn first: they mark the extensions they show
   const restEx = recent.filter(e => !shownEx.has(e));
-  const exList = restEx.length ? `<h3>Other extensions and room changes · last 24 h ${ci.exRecent.live ? '' : '<span class="badge noshow">Test mode</span>'}</h3>
+  const exList = fold('ex', 'Other extensions and room changes · last 24 h', count(restEx.length) + (!restEx.length || ci.exRecent.live ? '' : ' <span class="badge noshow">Test mode</span>'), '', !restEx.length ? '' : `
     <ul class="cilist">${restEx.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}${unitOf(x.unit)} · ${x.source === 'booking moved' ? `whole booking moved, until ${day(x.departure)} · ${x.total ? 'price ' + (x.total > 0 ? '+' : '−') + rp(Math.abs(x.total)) : 'same price'}` : `${x.source === 'room change' ? 'own booking ' + day(x.firstNight) + ' → ' + day(x.departure) : '+' + x.nights + ' night' + (x.nights > 1 ? 's' : '') + ' → until ' + day(x.departure)} · ${rp(x.total)}`}
-      · ${x.source === 'guest QR' ? 'by the guest (phone)' : 'by ' + esc(x.by)} ${hm(x.at)}${x.bookId ? ' · booking ' + esc(x.bookId) : ''}</span></div></li>`).join('')}</ul>` : '';
+      · ${x.source === 'guest QR' ? 'by the guest (phone)' : 'by ' + esc(x.by)} ${hm(x.at)}${x.bookId ? ' · booking ' + esc(x.bookId) : ''}</span></div></li>`).join('')}</ul>`);
+  const staffHtml = ci.stOff || ci.errCode === 'no_session' ? '' : fold('staff', 'Staff phones', ci.st ? count(ci.st.phones.length) : '',
+    'Staff order at the bar with their phone, on their own bill (paid from the salary at the end of the month, or cash).', staffPart(ci), ci.stCode || ci.stError || ci.stDone);
   root.innerHTML = `<section class="card ci">
     <div class="cihead"><h2>Check-in</h2>
-      <span class="citools"><a class="tool" href="checkin-qr.html" target="_blank" rel="noopener">Print the desk QR code</a></span></div>
+      <span class="citools"><button type="button" class="tool" id="ciOpenAll" title="Show every list open, or only their titles">${openAll ? 'Fold the lists' : 'Open all the lists'}</button>
+        <a class="tool" href="checkin-qr.html" target="_blank" rel="noopener">Print the desk QR code</a></span></div>
     <p class="muted">Pick the booking, then ask the guest to scan the QR code on the desk <b>with the phone camera</b>. Each person of the booking scans with their own phone.</p>
     ${ci.loading ? '<p class="muted">Loading the arrivals from Beds24…</p>' : ''}
     ${ci.errCode === 'no_session' ? `<p class="cinote">The connection to the sheet has ended on this computer. <button type="button" class="primary small" id="ciRelog">Log in again</button></p>`
@@ -240,19 +266,14 @@ export async function renderCheckin(root, d) {
     ${ci.hkError && ci.hkError !== 'off' ? `<p class="cinote">In / Out: ${esc(ci.hkError)}</p>` : ''}`}
     ${exPanel}
     ${mvPanel}
+    ${arriving}
     ${leavingHtml}
+    ${arrOther}
     ${changingHtml}
     ${stayingHtml}
     ${exList}
-    ${groups.map(([title, g]) => `<h3>${title}</h3><ul class="cilist">${g.map(b => `<li>
-      <div><b>${esc(b.name)}</b> <span class="muted">· ${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}</span>
-        ${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived yesterday · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
-        ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}</div>` : ''}</div>
-      <span>${b.arrival === ci.today ? mvBtn(b, 1) + ' ' : ''}${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
-    </li>`).join('')}</ul>`).join('')}
-    ${ci.arrivals && !list.length ? '<p class="muted">Nobody left to check in today or tomorrow.</p>' : ''}
-    ${ci.stOff || ci.errCode === 'no_session' ? '' : staffPart(ci)}
-    <h3>Guest without a booking in the list · volunteer</h3>
+    ${staffHtml}
+    <details class="cifold" data-fold="walk" ${('walk' in ci.folds ? ci.folds.walk : (openAll || !!ci.wkKind || !!ci.walkin)) ? 'open' : ''}><summary><h3>Guest without a booking in the list · volunteer</h3></summary>
     <form id="ciWalk" class="ciwalk">
       <select id="ciKind" aria-label="Who">
         <option value="" ${!ci.wkKind ? 'selected' : ''}>Walk-in guest (booking made in Beds24)</option>
@@ -263,6 +284,7 @@ export async function renderCheckin(root, d) {
         <label class="muted">Last day <input type="date" id="ciUntil" min="${esc(ci.today || '')}" value="${esc(ci.wkUntil || '')}" required></label>` : ''}
       <button type="submit" class="ghost">Start check-in</button></form>
     ${ci.wkKind ? '<p class="muted">Not in Beds24: the check-in, the guest list (own bill) and the housekeeping (In / Out) know this person until the last day. Tap Check out when the person leaves, even earlier.</p>' : ''}
+    </details>
   </section>`;
   // Extend (34.Extend.gs)
   const exOpts = async n => {
@@ -343,6 +365,9 @@ export async function renderCheckin(root, d) {
     m.busy = false; rerender();
   };
   const sd = root.querySelector('#ciStays'); if (sd) sd.ontoggle = () => { ci.staysOpen = sd.open; };
+  root.querySelectorAll('details[data-fold]').forEach(d => { d.ontoggle = () => { ci.folds[d.dataset.fold] = d.open; }; });
+  const oa = root.querySelector('#ciOpenAll');
+  if (oa) oa.onclick = () => { try { localStorage.setItem('rt_ci_open_all', openAll ? '0' : '1'); } catch { /* private mode */ } ci.folds = {}; rerender(); };
   const hkCall = async (action, body) => { try { ci.hk = await call(action, body); ci.hkError = ''; } catch (e) { ci.hkError = e.message; } rerender(); };
   root.querySelectorAll('[data-wa]').forEach(b => b.onclick = async () => {
     const x = stays.find(s => s.bookId === b.dataset.wa);
@@ -528,7 +553,7 @@ function poll(ci, call, rerender) {
 function staffPart(ci) {
   const st = ci.st;
   const opts = st ? st.names.filter(n => !st.phones.some(p => p.name.toLowerCase() === n.toLowerCase())) : [];
-  return `<h3>Staff phones <span class="muted">· staff order at the bar with their phone, on their own bill (paid from the salary at the end of the month, or cash)</span></h3>
+  return `
     ${ci.stError ? `<p class="cinote">${esc(ci.stError)}</p>` : ''}
     ${ci.stDone ? `<p class="cidone">✓ ${esc(ci.stDone)}</p>` : ''}
     ${!st ? (ci.stLoading ? '<p class="muted">Loading the staff phones…</p>' : '') : `

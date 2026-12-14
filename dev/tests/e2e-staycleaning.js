@@ -43,6 +43,26 @@ const T = ymd(Date.now()), AGO = ymd(Date.now() - 3 * 86400000), TM = ymd(Date.n
     await desk.waitForSelector('.sell');
     await desk.click('[data-tab="checkin"]');
     await desk.waitForSelector('text=Staying · room cleaning');
+    // owner 15/12: only today's arrivals and departures are open; the other lists are a title with an arrow
+    const fold = k => desk.locator(`details.cifold[data-fold="${k}"]`);
+    assert.strictEqual(await fold('staying').getAttribute('open'), null, 'Staying is folded');
+    assert.match(await fold('staying').locator(':scope > summary').innerText(), /Staying · room cleaning\s*2\s*1 to ask/, 'its title says how many guests and that one is to ask');
+    assert.strictEqual(await desk.locator('[data-wa="95817014"]').isVisible(), false);
+    assert.ok(await desk.locator('.ci > h3:has-text("Arriving today")').isVisible() && await desk.locator('.ci > h3:has-text("Leaving today")').isVisible(), 'today\'s arrivals and departures stay open');
+    assert.match(await desk.locator('.ci').innerText(), /Arriving today\s+Nobody left to check in today\.\s+Leaving today\s+Nobody leaves today\./);
+    assert.strictEqual(await fold('walk').getAttribute('open'), null); assert.strictEqual(await fold('staff').getAttribute('open'), null);
+    await desk.screenshot({ path: shots + '/checkin-folded.png' });
+    await fold('staying').locator(':scope > summary').click();
+    await desk.waitForSelector('[data-wa="95817014"]', { state: 'visible' });
+    step('Check-in tab: Arriving today and Leaving today open, every other list folded under its title (Staying: 2 guests, 1 to ask); a tap opens it');
+    await desk.click('#ciOpenAll');
+    await desk.waitForSelector('#ciWalk', { state: 'visible' });
+    assert.strictEqual(await desk.locator('#ciOpenAll').innerText(), 'Fold the lists');
+    await desk.click('#ciOpenAll');
+    await desk.waitForSelector('#ciWalk', { state: 'hidden' });
+    assert.strictEqual(await fold('staying').getAttribute('open'), null);
+    await fold('staying').locator(':scope > summary').click();
+    step('"Open all the lists" opens every list, "Fold the lists" folds them again');
     await desk.waitForSelector('text=Cleaning day');
     assert.strictEqual(await desk.locator('[data-wa="95817014"]').count(), 1);
     assert.ok(await desk.locator('summary:has-text("Other guests staying · 1")').count(), 'the guest not due is folded away');
@@ -61,6 +81,7 @@ const T = ymd(Date.now()), AGO = ymd(Date.now() - 3 * 86400000), TM = ymd(Date.n
 
     await desk.click('[data-wafail]');
     await desk.waitForSelector('text=web.whatsapp.com');
+    assert.strictEqual(await fold('staying').getAttribute('open'), '', 'a list that was opened stays open when the screen is redrawn');
     step('"No" explains to connect WhatsApp Web and try again; nothing is recorded');
     assert.strictEqual(srv.env.book['CI_Moves'].data.length, 1);
     await desk.click('[data-wa="95817014"]');
