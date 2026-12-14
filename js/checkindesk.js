@@ -219,9 +219,11 @@ export async function renderCheckin(root, d) {
   // but not an arrival (shown on the person's line); a booking already Out today is not listed again.
   // …and a booking that arrived before today with everybody checked in has nothing left to do here (it is on its own line above)
   const onLine = id => stays.concat(hk.departures, changes).some(x => x.bookId === id);
+  // No "Arrived yesterday" list (owner 14/12): a booking of yesterday is only shown while somebody still has to check in,
+  // with a mention, among today's arrivals. Checked in, it is on its line above (Staying / Leaving today).
   const list = (ci.arrivals || []).filter(b => !(b.extensionOf && b.checkedIn.length) && !outToday(b.bookId)
-    && !(b.arrival < ci.today && b.checkedIn.length >= (b.guests || 1) && onLine(b.bookId)));
-  const groups = [['Arriving today', list.filter(b => b.arrival === ci.today)], ['Arrived yesterday', list.filter(b => b.arrival < ci.today)],
+    && !(b.arrival < ci.today && (b.checkedIn.length >= (b.guests || 1) || b.noShow)));
+  const groups = [['Arriving today', list.filter(b => b.arrival <= ci.today)],
     ['Arriving tomorrow', list.filter(b => b.arrival > ci.today)]].filter(g => g[1].length);
   const leavingHtml = leaving, changingHtml = changing, stayingHtml = staying; // drawn first: they mark the extensions they show
   const restEx = recent.filter(e => !shownEx.has(e));
@@ -244,11 +246,11 @@ export async function renderCheckin(root, d) {
     ${exList}
     ${groups.map(([title, g]) => `<h3>${title}</h3><ul class="cilist">${g.map(b => `<li>
       <div><b>${esc(b.name)}</b> <span class="muted">· ${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}</span>
-        ${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}
+        ${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived yesterday · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
         ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}</div>` : ''}</div>
       <span>${b.arrival === ci.today ? mvBtn(b, 1) + ' ' : ''}${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
     </li>`).join('')}</ul>`).join('')}
-    ${ci.arrivals && !list.length ? '<p class="muted">No arrivals in Beds24 from yesterday to tomorrow.</p>' : ''}
+    ${ci.arrivals && !list.length ? '<p class="muted">Nobody left to check in today or tomorrow.</p>' : ''}
     ${ci.stOff || ci.errCode === 'no_session' ? '' : staffPart(ci)}
     <h3>Guest without a booking in the list · volunteer</h3>
     <form id="ciWalk" class="ciwalk">

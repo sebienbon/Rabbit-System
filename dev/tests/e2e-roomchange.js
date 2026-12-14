@@ -155,7 +155,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     assert.match(end, /Tom Berg · Double inside building.*→ Tree House/s);
     assert.match(end, /Old room empty/);
     assert.doesNotMatch(end, /Natasha Screpante · with Nina/, 'Nina is not counted with Natasha any more');
-    await (await desk.$('.ci')).screenshot({ path: shots + '/roomchange-5.png' });
+    await desk.screenshot({ path: shots + '/roomchange-5.png', fullPage: true });
     step('one line per person: three room changes of today, nobody listed twice');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-roomchange: all good');

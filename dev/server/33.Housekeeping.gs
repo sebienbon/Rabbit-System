@@ -210,7 +210,7 @@ var HK = (function () {
     setHere_(today, list);
     function line(b, type) {
       var p = place_(b, map), k = marks[b.bookId + '|' + type];
-      return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, guests: b.guests, arrival: b.arrival, departure: b.departure,
+      return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, guests: b.house ? b.guests : guestsOf_(b), arrival: b.arrival, departure: b.departure,
         at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '', names: namesOf_(b, everyone), next: nextOf_(b, everyone) };
     }
     // Changing room today (owner 14/12): not a departure plus an arrival. An arrival that continues a stay (the next
@@ -232,7 +232,7 @@ var HK = (function () {
     var stays = list.filter(function (b) { return b.kind === 'stay'; }).map(function (b) {
       var p = place_(b, map), a = marks[b.bookId + '|ask'], c = marks[b.bookId + '|clean'];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure, names: namesOf_(b, guests),
-        guests: b.guests || 1, due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, askedBy: a ? a.by : '', answer: c ? c.answer : null,
+        guests: b.house ? b.guests || 1 : guestsOf_(b), due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, askedBy: a ? a.by : '', answer: c ? c.answer : null,
         waFail: marks[b.bookId + '|wafail'] && !a ? marks[b.bookId + '|wafail'].by : '',
         answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '', next: nextOf_(b, guests) };
     }).sort(function (a, b) { return (b.due === true) - (a.due === true) || byName(a, b); });
@@ -280,6 +280,12 @@ var HK = (function () {
       });
     });
     return names;
+  }
+  /** Guests of the booking as Beds24 counts them, less the people who left it for their own booking (owner 14/12). */
+  function guestsOf_(b) {
+    var id = String(b.bookId), root = rootOf_(id) || id, mv = movesAll_();
+    var gone = Object.keys(mv).filter(function (n) { return n !== id && mv[n].from === root && (mv[n].first <= here_.today || here_.inHouse[n]); }).length;
+    return Math.max(1, (Number(b.guests) || 1) - gone);
   }
   /** Her own booking that starts later (room change / extension alone booked ahead): shown on the line she is on today. */
   function nextOf_(b, guests) {

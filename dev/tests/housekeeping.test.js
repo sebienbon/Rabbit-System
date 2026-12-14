@@ -386,6 +386,7 @@ test('owner 14/12: Nina has her own booking: off Natasha\'s line, on her own; Ou
   log.appendRow([new Date(), 'room change', 'K', '97374031', '97595566', 'Nina serena downes', 'Single Room', '', TOMORROW, TOMORROW, 1, 131220, 'live']);
   let r = env.call({ action: 'hk_day', token, fresh: true });
   assert.deepStrictEqual(r.departures.map(x => [x.name, x.names]), [['Natasha screpante', ['Natasha screpante']], ['Nina serena downes', ['Nina serena downes']]]);
+  assert.deepStrictEqual(r.departures.map(x => x.guests), [1, 1], 'Natasha\'s booking counts one guest once Nina has her own');
   const b = env.call({ action: 'hk_bills', token });
   assert.deepStrictEqual(b.stays.map(x => x.names), [['Natasha screpante'], ['Nina serena downes']], 'two bills, each under her own booking');
   r = env.call({ action: 'hk_mark', token, type: 'out', bookId: '97595566' });
