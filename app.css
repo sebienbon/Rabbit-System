@@ -764,16 +764,60 @@ textarea.ganote { font: inherit; }
 .ci .citools { display: flex; gap: 8px; flex-wrap: wrap; }
 .ci h3 { font: 800 1rem var(--display); margin: 18px 0 6px; color: var(--ink-soft); }
 .ci .cilist, .ci .cipeople { list-style: none; margin: 0; padding: 0; }
-/* Check-in tab (owner 15/12): every list but today's arrivals and departures is a title with an arrow, opened by a tap */
-.ci .cifold { border-top: 1px solid var(--line); }
-.ci .cifold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 12px 0; min-height: 44px; }
+/* Check-in tab (owner 15/12, "C compacte"): today's arrivals (left) and departures (right) always open, one line per
+   guest; every other list is a tile with an arrow, opened by a tap. */
+.ci .cihead h2 { font-size: 1.65rem; }
+.ci .citoday { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 16px; align-items: start; margin-top: 16px; }
+.ci .ciblk { border: 1.5px solid var(--line); border-radius: 18px; background: var(--paper); min-width: 0; }
+.ci .ciblk > header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 16px 16px 0 0; }
+.ci .ciblk.arr > header { background: linear-gradient(110deg, #087A6E, #137FA3); }
+.ci .ciblk.dep > header { background: linear-gradient(110deg, #C2520F, #B8338A); }
+.ci .ciblk > header .ico { flex: none; width: 26px; height: 26px; background: center / 24px no-repeat; }
+.ci .ciblk.arr .ico { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'/%3E%3Cpolyline points='10 17 15 12 10 7'/%3E%3Cline x1='15' y1='12' x2='3' y2='12'/%3E%3C/svg%3E"); }
+.ci .ciblk.dep .ico { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpolyline points='16 17 21 12 16 7'/%3E%3Cline x1='21' y1='12' x2='9' y2='12'/%3E%3C/svg%3E"); }
+.ci .ciblk > header h3 { margin: 0; font: 700 1.35rem var(--display); color: #fff; }
+.ci .ciblk > header .n { margin-left: auto; background: #fff; color: var(--ink); border-radius: 99px; padding: 1px 13px; font: 800 1rem var(--sans); white-space: nowrap; }
+.ci .ciblk .hint { font-size: .9rem; color: var(--ink-soft); padding: 10px 16px 0; margin: 0; }
+.ci .ciblk .cilist, .ci .ciblk > p.muted { padding: 0 16px; }
+.ci .ciblk > p.muted { margin: 14px 0; }
+.ci .ciblk .cilist li { gap: 10px; padding: 10px 0; }
+.ci .ciblk .cilist li:last-child, .ci .cifold .cilist li:last-child { border-bottom: 0; }
+.ci .cilist li > div:first-child { min-width: 0; flex: 1; }
+.ci .cilist li > div:first-child > b, .ci .cilist li > div:first-child > .linkname { font-size: 1.14rem; font-weight: 800 !important; color: var(--ink); }
+.ci .cimeta { font-size: .93rem; color: var(--ink-soft); margin-top: 2px; }
+.ci .cilist li > span { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex: none; }
+.ci .cifold .cilist li > span { flex-wrap: wrap; flex: 0 1 auto; }
+.ci .cilist li .ghost.small { background: var(--paper); border: 1.5px solid var(--line); color: var(--ink-soft); font-size: .88rem; padding: 7px 12px; box-shadow: none; }
+.ci .cilist li .primary.small { font-size: 1rem; padding: 9px 16px; }
+/* what is done: grey, one line, at the bottom of its column */
+.ci .cilist li.cidonehead { font: 800 .74rem var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); padding: 12px 0 2px; border-bottom: 0; }
+.ci .ciblk .cilist li.done { padding: 6px 0; }
+.ci .ciblk .cilist li.done > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.ci .ciblk .cilist li.done > div:first-child > b, .ci .ciblk .cilist li.done > div:first-child > .linkname { font-size: .98rem; font-weight: 700 !important; color: var(--ink-soft); }
+.ci .ciblk .cilist li.done .cimeta { font-size: .85rem; margin: 0; }
+.ci .ciblk .cilist li.done .cidone { font-size: .85rem; }
+/* "⋯": the rare actions of a line */
+.ci .cimore { position: relative; }
+.ci .cimore > summary { list-style: none; cursor: pointer; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--paper); color: var(--ink-soft); font: 800 1.2rem var(--sans); line-height: 1; }
+.ci .cimore > summary::-webkit-details-marker { display: none; }
+.ci .cimore[open] > summary { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.ci .ciblk .cilist li.done .cimore > summary { width: 32px; height: 32px; font-size: 1rem; }
+.ci .cimenu { position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); z-index: 20; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; width: max-content; max-width: min(430px, 66vw); padding: 8px; background: var(--paper); border: 1.5px solid var(--accent); border-radius: 14px; box-shadow: 0 10px 30px rgba(51, 48, 92, .18); }
+.ci .cimenu .ghost.small { font-size: .95rem; padding: 9px 14px; white-space: nowrap; }
+.ci .cimenu .cidone { white-space: nowrap; }
+/* the other lists: tiles */
+.ci .cilabel { font: 800 .78rem var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); margin: 26px 0 8px; }
+.ci .cifolds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 10px; align-items: start; }
+.ci .cifold { border: 1.5px solid var(--line); border-radius: 14px; background: var(--tint); padding: 0 14px; min-width: 0; }
+.ci .cifold:has(> summary .badge.unpaid) { border-color: #F5B98A; background: #FFF6EE; }
+.ci .cifold[open] { grid-column: 1 / -1; padding-bottom: 12px; background: var(--paper); }
+.ci .cifold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 12px 0; min-height: 58px; }
 .ci .cifold > summary::-webkit-details-marker { display: none; }
 .ci .cifold > summary::before { content: ''; flex: none; width: 0; height: 0; margin: 0 4px 0 2px; border-left: 10px solid var(--accent); border-top: 7px solid transparent; border-bottom: 7px solid transparent; transition: transform .15s; }
 .ci .cifold[open] > summary::before { transform: rotate(90deg); }
-.ci .cifold > summary h3 { margin: 0; }
+.ci .cifold > summary h3 { margin: 0; font: 800 1.04rem var(--sans); color: var(--ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ci .cifold > summary:hover h3 { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .ci .cifold > summary::before { transition: none; } }
-.ci .cifold[open] { padding-bottom: 10px; }
 .ci .cifold .small { font-size: .9rem; margin: 0 0 6px; }
 .ci .cilist li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ci .cilist li .primary.small, .ci .cilist li .ghost.small { min-width: 0; padding: 8px 14px; font-size: .95rem; white-space: nowrap; }

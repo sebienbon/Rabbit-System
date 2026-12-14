@@ -217,9 +217,23 @@ export async function renderCheckin(root, d) {
         <button type="button" class="tool" data-mvclose="1">Cancel</button>`}
       ${mv.error ? `<p class="cinote">${esc(mv.error)}</p>` : ''}</div>` : '';
   const outToday = id => { const x = hk.departures.find(k => k.bookId === id); return !!(x && x.at); };
-  const leaving = hk.departures.length ? `<h3>Leaving today <span class="badge">${hk.departures.length}</span> <span class="muted">· tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}</span></h3>
-    <ul class="cilist">${hk.departures.map(x => `<li><div>${nameBtn(x, x.name, true)}${withNames(x)}${tag(x)} <span class="muted">· ${where(x)}${guestsNote(x)}</span>${exTags(x)}</div>
-      <span>${exBtn(x)} ${x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1)} ${x.at ? '' : untilBtn(x)} ${markBtn(x, 'out')}</span></li>`).join('')}</ul>` : (ci.hk ? '<h3>Leaving today</h3><p class="muted">Nobody leaves today.</p>' : '');
+  // Owner 15/12 ("C compacte"): arrivals on the left, departures on the right. One line per guest with its main
+  // button; the rare actions (Extend, Change room, In…) are behind "⋯"; what is done goes grey to the bottom of
+  // its column, and the title says "n to do · m done".
+  // An open "⋯" stays open when the screen is redrawn under it (a sync, the minute check); picking an action closes it.
+  const more = (key, btns) => { const b = btns.filter(x => x && x.trim()).join(' ');
+    return b ? `<details class="cimore" data-more="${esc(key)}" ${ci.moreOpen === key ? 'open' : ''}><summary aria-label="More actions" title="More actions">⋯</summary><div class="cimenu">${b}</div></details>` : ''; };
+  const withIn = x => { const o = (x.names || []).filter(n => n && n.toLowerCase() !== String(x.name || '').toLowerCase()); return o.length ? `with ${o.map(n => nameBtn(x, n)).join(', ')} · ` : ''; };
+  const blk = (cls, title, todo, done, hint, body) => `<section class="ciblk ${cls}"><header><span class="ico"></span><h3>${title}</h3>${todo + done ? `<span class="n">${todo} to do${done ? ` · ${done} done` : ''}</span>` : ''}</header>
+    ${hint ? `<p class="hint">${hint}</p>` : ''}${body}</section>`;
+  const twoParts = (rows, isDone, row, doneTitle) => { const a = rows.filter(x => !isDone(x)), z = rows.filter(isDone);
+    return `<ul class="cilist">${a.map(row).join('')}${z.length ? `<li class="cidonehead">${doneTitle} · ${z.length}</li>${z.map(row).join('')}` : ''}</ul>`; };
+  const depRow = x => `<li class="${x.at ? 'done' : ''}"><div>${nameBtn(x, x.name, true)}${tag(x)}<div class="cimeta">${withIn(x)}${where(x)}${guestsNote(x)}${exTags(x)}</div></div>
+      <span>${more('dep' + x.bookId, [exBtn(x), x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1), x.at ? '' : untilBtn(x)])} ${markBtn(x, 'out')}</span></li>`;
+  const outN = hk.departures.filter(x => x.at).length;
+  const leaving = !ci.hk ? '' : blk('dep', 'Leaving today', hk.departures.length - outN, outN,
+    hk.departures.length ? `Tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}` : '',
+    hk.departures.length ? twoParts(hk.departures, x => !!x.at, depRow, 'Left') : '<p class="muted">Nobody leaves today.</p>');
   // owner 14/12: a room change is one line, not a departure plus an arrival
   const changes = hk.changes || [];
   const toEmpty = changes.filter(x => x.oldBookId && !x.at).length;
@@ -235,17 +249,21 @@ export async function renderCheckin(root, d) {
   // with a mention, among today's arrivals. Checked in, it is on its line above (Staying / Leaving today).
   const list = (ci.arrivals || []).filter(b => !(b.extensionOf && b.checkedIn.length) && !outToday(b.bookId)
     && !(b.arrival < ci.today && (b.checkedIn.length >= (b.guests || 1) || b.noShow)));
-  const arrRow = b => `<li>
-      <div><b>${esc(b.name)}</b> <span class="muted">· ${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}</span>
-        ${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived ${day(b.arrival)} · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
+  const isIn = b => b.checkedIn.length >= (b.guests || 1); // everybody of the booking is checked in
+  const arrRow = b => { const full = isIn(b), mk = inOf(b.bookId);
+    const start = `<button type="button" class="${full ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button>`;
+    return `<li class="${full ? 'done' : ''}">
+      <div><b>${esc(b.name)}</b>${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived ${day(b.arrival)} · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
+        <div class="cimeta">${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}${mk && mk.at && !full ? ` · <span class="cidone">✓ In ${hm(mk.at)}</span>` : ''}</div>
         ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}</div>` : ''}</div>
-      <span>${b.arrival === ci.today ? mvBtn(b, 1) + ' ' : ''}${inOf(b.bookId) ? markBtn(inOf(b.bookId), 'in') + ' ' : ''}<button type="button" class="${b.checkedIn.length ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button></span>
-    </li>`;
+      <span>${more('arr' + b.bookId, [b.arrival === ci.today ? mvBtn(b, 1) : '', mk ? markBtn(mk, 'in') : '', full ? start : ''])} ${full ? '' : start}</span>
+    </li>`; };
   // Owner 15/12: "Arriving today" is today's bookings only. A booking of an earlier day that still has somebody to
   // check in is under its own title, folded; tomorrow's too.
   const arrToday = list.filter(b => b.arrival === ci.today), arrLate = list.filter(b => b.arrival < ci.today), arrNext = list.filter(b => b.arrival > ci.today);
-  const arriving = !ci.arrivals ? '' : `<h3>Arriving today${arrToday.length ? ` <span class="badge">${arrToday.length}</span>` : ''}</h3>
-    ${arrToday.length ? `<ul class="cilist">${arrToday.map(arrRow).join('')}</ul>` : '<p class="muted">Nobody left to check in today.</p>'}`;
+  const inN = arrToday.filter(isIn).length;
+  const arriving = !ci.arrivals ? '' : blk('arr', 'Arriving today', arrToday.length - inN, inN, '',
+    arrToday.length ? twoParts(arrToday, isIn, arrRow, 'Checked in') : '<p class="muted">Nobody left to check in today.</p>');
   const arrOther = fold('late', 'Arrived before today · check-in not done', count(arrLate.length, 'check-in to do'), 'Still somebody to check in on these bookings.', arrLate.length ? `<ul class="cilist">${arrLate.map(arrRow).join('')}</ul>` : '')
     + fold('tomorrow', 'Arriving tomorrow', count(arrNext.length), '', arrNext.length ? `<ul class="cilist">${arrNext.map(arrRow).join('')}</ul>` : '');
   const leavingHtml = leaving, changingHtml = changing, stayingHtml = staying; // drawn first: they mark the extensions they show
@@ -266,8 +284,9 @@ export async function renderCheckin(root, d) {
     ${ci.hkError && ci.hkError !== 'off' ? `<p class="cinote">In / Out: ${esc(ci.hkError)}</p>` : ''}`}
     ${exPanel}
     ${mvPanel}
-    ${arriving}
-    ${leavingHtml}
+    <div class="citoday">${arriving}${leavingHtml}</div>
+    <p class="cilabel">Other lists · tap to open</p>
+    <div class="cifolds">
     ${arrOther}
     ${changingHtml}
     ${stayingHtml}
@@ -285,6 +304,7 @@ export async function renderCheckin(root, d) {
       <button type="submit" class="ghost">Start check-in</button></form>
     ${ci.wkKind ? '<p class="muted">Not in Beds24: the check-in, the guest list (own bill) and the housekeeping (In / Out) know this person until the last day. Tap Check out when the person leaves, even earlier.</p>' : ''}
     </details>
+    </div>
   </section>`;
   // Extend (34.Extend.gs)
   const exOpts = async n => {
@@ -366,6 +386,15 @@ export async function renderCheckin(root, d) {
   };
   const sd = root.querySelector('#ciStays'); if (sd) sd.ontoggle = () => { ci.staysOpen = sd.open; };
   root.querySelectorAll('details[data-fold]').forEach(d => { d.ontoggle = () => { ci.folds[d.dataset.fold] = d.open; }; });
+  // "⋯" of a line: one open at a time, closed by a tap anywhere else
+  root.querySelectorAll('details.cimore').forEach(d => {
+    d.ontoggle = () => {
+      if (d.open) { ci.moreOpen = d.dataset.more; root.querySelectorAll('details.cimore[open]').forEach(o => { if (o !== d) o.open = false; }); }
+      else if (ci.moreOpen === d.dataset.more) ci.moreOpen = null;
+    };
+    d.querySelectorAll('.cimenu button').forEach(b => b.addEventListener('click', () => { ci.moreOpen = null; }, true));
+  });
+  if (!ci.menuClose) { ci.menuClose = true; document.addEventListener('click', e => { if (!(e.target.closest && e.target.closest('details.cimore'))) document.querySelectorAll('.ci details.cimore[open]').forEach(o => { o.open = false; }); }); }
   const oa = root.querySelector('#ciOpenAll');
   if (oa) oa.onclick = () => { try { localStorage.setItem('rt_ci_open_all', openAll ? '0' : '1'); } catch { /* private mode */ } ci.folds = {}; rerender(); };
   const hkCall = async (action, body) => { try { ci.hk = await call(action, body); ci.hkError = ''; } catch (e) { ci.hkError = e.message; } rerender(); };

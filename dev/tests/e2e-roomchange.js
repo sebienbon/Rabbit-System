@@ -56,7 +56,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
   const errors = [];
   try {
     const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-    await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
+    require('./ci-menu')(desk); await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
     desk.on('pageerror', e => errors.push('desk: ' + e.message));
     desk.on('dialog', d => d.accept());
     await desk.goto(base);
@@ -68,7 +68,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.waitForSelector('.sell');
     await desk.click('[data-tab="checkin"]');
     await desk.waitForSelector('[data-mv="300"]');
-    assert.match(await desk.textContent('.ci'), /Natasha Screpante · with Nina Serena Downes/, 'the people checked in show on the line');
+    assert.match(await desk.textContent('.ci'), /Natasha Screpante\s*with Nina Serena Downes/, 'the people checked in show on the line');
     assert.match(await desk.textContent('.ci'), /Tom Berg · with Sara Nilsson/);
     // tap Sara's name: Change room for her alone, from tonight by default; the first night can be any day up to the end of the stay
     await desk.click('[data-mvname="Sara Nilsson"]');
@@ -155,7 +155,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     assert.match(end, /Nina Serena Downes · Double inside building.*\(with Natasha Screpante\) → Tree House/s);
     assert.match(end, /Tom Berg · Double inside building.*→ Tree House/s);
     assert.match(end, /Old room empty/);
-    assert.doesNotMatch(end, /Natasha Screpante · with Nina/, 'Nina is not counted with Natasha any more');
+    assert.doesNotMatch(end, /Natasha Screpante\s*with Nina/, 'Nina is not counted with Natasha any more');
     await desk.screenshot({ path: shots + '/roomchange-5.png', fullPage: true });
     step('one line per person: three room changes of today, nobody listed twice');
     assert.deepStrictEqual(errors, []);

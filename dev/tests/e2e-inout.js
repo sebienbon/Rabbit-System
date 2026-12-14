@@ -36,7 +36,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
   try {
     for (const [w, h, tag] of [[1280, 900, 'pc'], [390, 844, 'phone']]) {
       const desk = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
-      await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
+      require('./ci-menu')(desk); await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
       desk.on('pageerror', e => errors.push(tag + ': ' + e.message));
       desk.on('dialog', d => d.accept());
       await desk.goto(base);

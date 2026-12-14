@@ -112,7 +112,7 @@ const KEY = 'c'.repeat(64), KEY2 = 'd'.repeat(64);
 
     // 3. desk: Tom (Double) — his room is taken, another room is offered with its price
     const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-    await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
+    require('./ci-menu')(desk); await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
     desk.on('pageerror', e => errors.push('desk: ' + e.message));
     desk.on('dialog', d => d.accept());
     await desk.goto(base);

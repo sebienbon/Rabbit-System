@@ -32,6 +32,7 @@ const T = ymd(Date.now()), AGO = ymd(Date.now() - 3 * 86400000), TM = ymd(Date.n
     // WhatsApp must not really open: keep the address the desk wanted
     await ctx.addInitScript(() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; });
     const desk = await ctx.newPage();
+    require('./ci-menu')(desk);
     desk.on('pageerror', e => errors.push('desk: ' + e.message));
     desk.on('dialog', d => d.accept());
     await desk.goto(base);
@@ -48,8 +49,8 @@ const T = ymd(Date.now()), AGO = ymd(Date.now() - 3 * 86400000), TM = ymd(Date.n
     assert.strictEqual(await fold('staying').getAttribute('open'), null, 'Staying is folded');
     assert.match(await fold('staying').locator(':scope > summary').innerText(), /Staying · room cleaning\s*2\s*1 to ask/, 'its title says how many guests and that one is to ask');
     assert.strictEqual(await desk.locator('[data-wa="95817014"]').isVisible(), false);
-    assert.ok(await desk.locator('.ci > h3:has-text("Arriving today")').isVisible() && await desk.locator('.ci > h3:has-text("Leaving today")').isVisible(), 'today\'s arrivals and departures stay open');
-    assert.match(await desk.locator('.ci').innerText(), /Arriving today\s+Nobody left to check in today\.\s+Leaving today\s+Nobody leaves today\./);
+    assert.ok(await desk.locator('.ci .ciblk.arr h3:has-text("Arriving today")').isVisible() && await desk.locator('.ci .ciblk.dep h3:has-text("Leaving today")').isVisible(), 'today\'s arrivals and departures stay open');
+    assert.match(await desk.locator('.ci .citoday').innerText(), /Arriving today\s+Nobody left to check in today\.\s+Leaving today\s+Nobody leaves today\./);
     assert.strictEqual(await fold('walk').getAttribute('open'), null); assert.strictEqual(await fold('staff').getAttribute('open'), null);
     await desk.screenshot({ path: shots + '/checkin-folded.png' });
     await fold('staying').locator(':scope > summary').click();

@@ -65,6 +65,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
   const errors = [];
   try {
     const desk = await (await browser.newContext({ viewport: { width: 1280, height: 1100 } })).newPage();
+    require('./ci-menu')(desk);
     desk.on('pageerror', e => errors.push('desk: ' + e.message));
     desk.on('dialog', d => d.accept());
     await desk.goto(base);
@@ -77,21 +78,21 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
     await desk.click('[data-tab="checkin"]');
     await desk.waitForSelector('[data-book="800020"]');
     await desk.waitForSelector('text=Leaving today');
-    const open = async () => desk.evaluate(() => { // the text really on the screen (a folded list shows its title only)
-      const el = document.querySelector('.ci'); return el.innerText; });
-    const txt = await open();
-    const part = (from, to) => { const a = txt.indexOf(from), b = to ? txt.indexOf(to, a + 1) : txt.length; assert.ok(a >= 0, from + ' is on the screen'); return txt.slice(a, b < 0 ? txt.length : b); };
-    const arriving = part('Arriving today', 'Leaving today');
+    const text = sel => desk.locator(sel).innerText();
+    const arriving = await text('.ci .ciblk.arr'), leaving = await text('.ci .ciblk.dep'), all = await text('.ci');
     assert.match(arriving, /Greta Lindqvist/);
     assert.doesNotMatch(arriving, /Clara|tomas|Lucy|Marco|Vanessa/, 'only the booking of today is under Arriving today');
-    step('Arriving today: Greta only (not the extension, not the guest of yesterday, not the room change)');
-    const leaving = part('Leaving today', 'Arrived before today');
+    assert.match(arriving, /Arriving today\s*1 to do/);
+    step('Arriving today (left): Greta only — not the extension, not the guest of yesterday, not the room change — "1 to do"');
     assert.match(leaving, /Clara Moreau/); assert.match(leaving, /Lucy anne harper/); assert.match(leaving, /Holly Parker/);
     assert.doesNotMatch(leaving, /tomas|Jonas/);
-    step('Leaving today: Clara, Lucy, Holly — open, right under the arrivals');
-    assert.doesNotMatch(txt, /Arrived yesterday/, 'no "Arrived yesterday" anywhere');
-    const rest = part('Arrived before today');
-    assert.doesNotMatch(rest, /Marco Bianchi|Vanessa Sierra|Jonas Weber|Start check-in/, 'the other lists show their title only');
+    assert.match(leaving, /Leaving today\s*3 to do/);
+    const box = s => desk.locator(s).boundingBox();
+    const [ba, bd] = [await box('.ci .ciblk.arr'), await box('.ci .ciblk.dep')];
+    assert.ok(bd.x > ba.x + ba.width - 2 && Math.abs(bd.y - ba.y) < 2, 'arrivals on the left, departures on the right, side by side');
+    step('Leaving today (right, beside the arrivals): Clara, Lucy, Holly — "3 to do"');
+    assert.doesNotMatch(all, /Arrived yesterday/, 'no "Arrived yesterday" anywhere');
+    assert.doesNotMatch(all, /Marco Bianchi|Vanessa Sierra|Jonas Weber/, 'the other lists show their title only');
     const titles = await desk.locator('details.cifold > summary').allInnerTexts();
     const t = s => titles.map(x => x.replace(/\s+/g, ' ').trim()).find(x => x.startsWith(s));
     assert.strictEqual(t('Arrived before today'), 'Arrived before today · check-in not done 1 check-in to do');
@@ -99,19 +100,55 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
     assert.strictEqual(t('Staying'), 'Staying · room cleaning 2');
     assert.ok(t('Guest without a booking'), 'walk-in / volunteer form folded too');
     assert.strictEqual(await desk.locator('details.cifold[open]').count(), 0, 'every other list is folded');
-    step('folded with their count: Arrived before today (1, check-in to do) · Arriving tomorrow (1) · Staying (2) · Staff phones · Guest without a booking');
+    step('the other lists are tiles with their count: Arrived before today (1, check-in to do) · Arriving tomorrow (1) · Staying (2) · Staff phones · Guest without a booking');
     await desk.screenshot({ path: shots + '/checkin-day-folded.png', fullPage: true });
+
+    // one line per guest: the main button shows, the rare actions are behind "⋯"
+    const clara = desk.locator('.ci .ciblk.dep li', { hasText: 'Clara Moreau' });
+    assert.ok(await clara.locator('[data-hk="out"]').isVisible(), 'Out is on the line');
+    assert.strictEqual(await clara.locator('[data-ex]').isVisible(), false, 'Extend is behind ⋯');
+    await clara.locator('.cimore > summary').click();
+    assert.ok(await clara.locator('[data-ex]').isVisible() && await clara.locator('[data-mv]').isVisible(), '⋯ shows Extend and Change room');
+    await desk.screenshot({ path: shots + '/checkin-day-menu.png', fullPage: true });
+    await desk.evaluate(() => { document.querySelector('#refreshBtn').onclick(); }); // the screen is read again and redrawn, with no tap
+    await desk.waitForTimeout(1500); await desk.waitForSelector('.ci .ciblk.dep [data-hk="out"]');
+    assert.ok(await clara.locator('[data-ex]').isVisible(), '⋯ stays open when the screen is redrawn under it');
+    await desk.locator('.ci .ciblk.dep li', { hasText: 'Holly Parker' }).locator('.cimore > summary').click();
+    await clara.locator('[data-ex]').waitFor({ state: 'hidden', timeout: 5000 }); // opening another ⋯ closes the first
+    assert.strictEqual(await desk.locator('.ci details.cimore[open]').count(), 1);
+    await desk.click('.ci .cihead h2');
+    await desk.waitForFunction(() => !document.querySelector('.ci details.cimore[open]'), null, { timeout: 5000 }); // a tap elsewhere closes ⋯
+    step('⋯ on a line: Extend and Change room; one open at a time, closed by a tap elsewhere');
+
+    // Out: the line goes grey to the bottom of the column, the title counts
+    await clara.locator('[data-hk="out"]').click();
+    await desk.waitForSelector('.ci .ciblk.dep li.done');
+    const dep2 = await text('.ci .ciblk.dep');
+    assert.match(dep2, /Leaving today\s*2 to do · 1 done/);
+    assert.match(dep2, /Holly Parker[\s\S]*LEFT · 1[\s\S]*Clara Moreau[\s\S]*✓ Out/i, 'Clara is under "Left", below the guests still to go');
+    await desk.locator('.ci .ciblk.dep li.done [data-undo]').click();
+    await desk.waitForSelector('.ci .ciblk.dep li.done', { state: 'detached' });
+    assert.match(await text('.ci .ciblk.dep'), /Leaving today\s*3 to do/);
+    step('Out: the guest goes under "Left · 1" at the bottom, the title says "2 to do · 1 done"; Undo puts the line back');
 
     await desk.locator('details.cifold[data-fold="late"] > summary').click();
     await desk.waitForSelector('[data-book="800050"]', { state: 'visible' });
     assert.match(await desk.locator('details.cifold[data-fold="late"]').innerText(), /Marco Bianchi[\s\S]*Arrived \d+\/\d+ · no check-in yet/);
+    const [bl, bc] = [await box('details.cifold[data-fold="late"]'), await box('.ci .cifolds')];
+    assert.ok(Math.abs(bl.width - bc.width) < 2, 'an open tile takes the whole width');
     await desk.locator('details.cifold[data-fold="staying"] > summary').click();
     await desk.waitForSelector('[data-ex="800010"]', { state: 'visible' });
     assert.match(await desk.locator('details.cifold[data-fold="staying"]').innerText(), /tomas[\s\S]*Jonas Weber|Jonas Weber[\s\S]*tomas/);
-    step('a tap on a title opens it: Marco (arrived yesterday, no check-in yet); tomas and Jonas under Staying');
+    step('a tap on a tile opens it over the whole width: Marco (arrived yesterday, no check-in yet); tomas and Jonas under Staying');
     await desk.waitForTimeout(400); // the arrows have turned
     await desk.screenshot({ path: shots + '/checkin-day-open.png', fullPage: true });
-    await desk.locator('details.cifold[data-fold="late"] > summary').screenshot({ path: shots + '/checkin-day-arrow.png' });
+
+    // a narrow screen: one column, arrivals first
+    await desk.setViewportSize({ width: 700, height: 1000 });
+    const [na, nd] = [await box('.ci .ciblk.arr'), await box('.ci .ciblk.dep')];
+    assert.ok(nd.y > na.y + na.height - 2 && Math.abs(nd.x - na.x) < 2, 'narrow screen: departures under the arrivals');
+    assert.strictEqual(await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'nothing sticks out sideways');
+    step('narrow screen (700 px): one column, arrivals first, nothing sticks out');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-checkinday: all good');
   } catch (e) { console.error('FAILED:', e.message, errors); process.exitCode = 1; } finally { await browser.close(); srv.server.close(); }
