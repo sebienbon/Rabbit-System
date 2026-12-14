@@ -81,6 +81,7 @@ export async function renderCheckin(root, d) {
     const mine = recent.filter(e => e.source !== 'room change' && e.source !== 'booking moved' && names.includes(lc(e.guest)) && (e.bookId === x.bookId || e.extended === x.bookId || e.departure === x.departure));
     mine.forEach(e => shownEx.add(e));
     const ext = mine.length ? ` <span class="badge">Extended ${mine.reduce((n, e) => n + (e.nights || 0), 0)} night${mine.reduce((n, e) => n + (e.nights || 0), 0) > 1 ? 's' : ''} · ${mine[0].source === 'guest QR' ? 'by the guest' : esc(mine[0].by)} ${hm(mine[0].at)}</span>` : '';
+    recent.filter(e => e.source === 'room change' && e.bookId === x.bookId).forEach(e => shownEx.add(e)); // her own booking: this line is it
     const next = (x.next || []).map(n => {
       const e = recent.find(r => r.bookId === n.bookId); if (e) shownEx.add(e);
       return ` <span class="badge">${esc(n.name)}: own booking from ${day(n.first)}${e ? ' · ' + esc(e.room) + ' until ' + day(e.departure) : ''}</span>`;
@@ -216,7 +217,10 @@ export async function renderCheckin(root, d) {
         : `<button type="button" class="primary small" data-hk="out" data-id="${esc(x.oldBookId)}">Old room empty</button>`) : ''}</span></li>`; }).join('')}</ul>` : '';
   // Arrivals: only people who still have something to do here. An extension or a room change is a new Beds24 booking
   // but not an arrival (shown on the person's line); a booking already Out today is not listed again.
-  const list = (ci.arrivals || []).filter(b => !(b.extensionOf && b.checkedIn.length) && !outToday(b.bookId));
+  // …and a booking that arrived before today with everybody checked in has nothing left to do here (it is on its own line above)
+  const onLine = id => stays.concat(hk.departures, changes).some(x => x.bookId === id);
+  const list = (ci.arrivals || []).filter(b => !(b.extensionOf && b.checkedIn.length) && !outToday(b.bookId)
+    && !(b.arrival < ci.today && b.checkedIn.length >= (b.guests || 1) && onLine(b.bookId)));
   const groups = [['Arriving today', list.filter(b => b.arrival === ci.today)], ['Arrived yesterday', list.filter(b => b.arrival < ci.today)],
     ['Arriving tomorrow', list.filter(b => b.arrival > ci.today)]].filter(g => g[1].length);
   const leavingHtml = leaving, changingHtml = changing, stayingHtml = staying; // drawn first: they mark the extensions they show
