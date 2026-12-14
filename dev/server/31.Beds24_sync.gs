@@ -367,8 +367,8 @@ var B24 = (function () {
         l.comment = c;
       });
 
-      // Name corrected in Beds24 after the still-to-pay row was written (owner 13/12: "Nina serena" became
-      // "Nina serena downes" a few minutes later): the Unpaid room rows of this booking take the new name, so the
+      // Name corrected in Beds24 after the still-to-pay row was written (owner 13/12: "Lucy anne" became
+      // "Lucy anne harper" a few minutes later): the Unpaid room rows of this booking take the new name, so the
       // bill matches the check-in. A paid row keeps the name it was paid under.
       mine.forEach(function (l) {
         if (l.pay !== PAY_UNPAID || !guest || /^Booking \d+$/.test(guest) || lc_(l.guest) === lc_(guest)) return;

@@ -920,25 +920,25 @@ test('bill_move: unpaid lines go to the bill of another guest (split, then merge
   const env = freshEnv();
   const ayu = login(env, 'ayu');
   openShift(env, ayu);
-  const s = sale(['Nina Downes'], [{ object: 'Laundry', qty: 1, unit: 30000 }, { object: 'Towel', qty: 1, unit: 50000 }], 'Unpaid');
+  const s = sale(['Lucy Harper'], [{ object: 'Laundry', qty: 1, unit: 30000 }, { object: 'Towel', qty: 1, unit: 50000 }], 'Unpaid');
   push(env, ayu, s);
   const [a, b] = s.payload.lines.map(l => l.ts);
-  // split: one line to Natasha
-  let r = push(env, ayu, op('bill_move', { items: [a], guest: 'Natasha Screpante' }));
+  // split: one line to Clara
+  let r = push(env, ayu, op('bill_move', { items: [a], guest: 'Clara Moreau' }));
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
-  assert.deepStrictEqual([findE(env, a)[12], findE(env, a)[13], findE(env, b)[12]], ['Natasha Screpante', 'Unpaid', 'Nina Downes']);
-  assert.match(String(findE(env, a)[16]), /moved from Nina Downes/);
-  assert.strictEqual(findM(env, a)[12], 'Natasha Screpante');
+  assert.deepStrictEqual([findE(env, a)[12], findE(env, a)[13], findE(env, b)[12]], ['Clara Moreau', 'Unpaid', 'Lucy Harper']);
+  assert.match(String(findE(env, a)[16]), /moved from Lucy Harper/);
+  assert.strictEqual(findM(env, a)[12], 'Clara Moreau');
   // merge: everything, the line already there is left alone (no second "moved from")
-  r = push(env, ayu, op('bill_move', { items: [a, b], guest: 'Natasha Screpante' }));
+  r = push(env, ayu, op('bill_move', { items: [a, b], guest: 'Clara Moreau' }));
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
-  assert.deepStrictEqual(entriesRows(env).filter(x => x[12] === 'Nina Downes').length, 0);
+  assert.deepStrictEqual(entriesRows(env).filter(x => x[12] === 'Lucy Harper').length, 0);
   assert.strictEqual(String(findE(env, a)[16]).match(/moved from/g).length, 1);
   // refused: a paid line, no guest
-  assert.strictEqual(push(env, ayu, op('bill_move', { items: [RECENT], guest: 'Natasha Screpante' })).results[0].status, 'rejected');
+  assert.strictEqual(push(env, ayu, op('bill_move', { items: [RECENT], guest: 'Clara Moreau' })).results[0].status, 'rejected');
   assert.strictEqual(push(env, ayu, op('bill_move', { items: [a], guest: ' ' })).results[0].status, 'rejected');
   // paid on the new bill
   r = push(env, ayu, op('settle', { payment: 'Cash', items: [{ oldTs: a, newTs: newTs() }, { oldTs: b, newTs: newTs() }] }));
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
-  assert.deepStrictEqual(entriesRows(env).filter(x => x[12] === 'Natasha Screpante').map(x => x[13]), ['Cash', 'Cash']);
+  assert.deepStrictEqual(entriesRows(env).filter(x => x[12] === 'Clara Moreau').map(x => x[13]), ['Cash', 'Cash']);
 });

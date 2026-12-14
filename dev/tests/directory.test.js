@@ -9,7 +9,7 @@ function freshEnv() {
   const env = makeEnv({ sheets: {} });
   env.ctx.UI_setup();
   const u = env.book['UI_Users'];
-  u.appendRow(['Iky', 'Muhammad Khalqi', 'Staff', 'r1@x', 'pw-iky', '', '', '', '', '1111']);
+  u.appendRow(['Iky', 'Made Surya', 'Staff', 'r1@x', 'pw-iky', '', '', '', '', '1111']);
   u.appendRow(['sebastien', 'Sebastien', 'admin', 'seb@x', 'pw-seb', '', '', '', '', '2222']);
   u.appendRow(['manager', 'Manager', 'manager', 'm@x', 'pw-man', '', '', '', '', '3333']);
   u.appendRow(['Angga', 'Dewa Made Angga Sena', 'gear', '', 'pw-angga', '', '', '', '', '4444']);

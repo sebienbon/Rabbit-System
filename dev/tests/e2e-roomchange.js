@@ -22,11 +22,11 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
   const YEST = ymd(Date.now() - DAY), TOMORROW = ymd(Date.now() + DAY);
   const db0 = { '300': [{ type: '8', qty: '1', price: '1200000', description: 'Double inside building Friday' }] };
   const db = { '500': { bookId: '500', propId: '160163', roomId: '353330', unitId: '2', firstNight: AGO2, lastNight: YEST, numAdult: 2,
-    guestFirstName: 'Natasha', guestName: 'Screpante', guestEmail: 'n@x.com', status: '1' }, '300': { bookId: '300', propId: '160163', roomId: '353330', unitId: '1', firstNight: AGO2, lastNight: ymd(Date.now() + 2 * DAY), numAdult: 2,
+    guestFirstName: 'Clara', guestName: 'Moreau', guestEmail: 'n@x.com', status: '1' }, '300': { bookId: '300', propId: '160163', roomId: '353330', unitId: '1', firstNight: AGO2, lastNight: ymd(Date.now() + 2 * DAY), numAdult: 2,
     guestFirstName: 'Tom', guestName: 'Berg', guestEmail: 't@x.com', guestCountry: 'SE', status: '1' } };
   const created = [];
   env.ctx.B24 = {
-    house: () => [{ bookId: '500', name: 'Natasha Screpante', room: 'Double inside building', roomId: '353330', unitId: '2', kind: 'departure', arrival: AGO2, departure: TODAY, guests: 2, phone: '' },
+    house: () => [{ bookId: '500', name: 'Clara Moreau', room: 'Double inside building', roomId: '353330', unitId: '2', kind: 'departure', arrival: AGO2, departure: TODAY, guests: 2, phone: '' },
       { bookId: '300', name: 'Tom Berg', room: 'Double inside building', roomId: '353330', unitId: '1', kind: (env.short || []).length ? 'departure' : 'stay', arrival: AGO2, departure: (env.short || []).length ? TODAY : DEP, guests: 2, phone: '+46700000000' }]
       // the bookings made here show up in Beds24 as arrivals of today
       .concat(created.filter(f => f.firstNight === TODAY).map(f => ({ bookId: String(9001 + created.indexOf(f)), name: (f.guestFirstName + ' ' + f.guestName).trim(), room: 'Tree House', roomId: f.roomId, unitId: '1',
@@ -46,9 +46,9 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
   const row = (pid, name) => [new Date(), 'CI1', '300', 'Tom Berg', name, 'Double inside building', AGO2, DEP, '', 'X' + pid, 'ph', '', 'checked in', 'Ayu', new Date(), 'en', pid, ''];
   env.book['CI_Guests'].appendRow(row('P1', 'Tom Berg'));
   env.book['CI_Guests'].appendRow(row('P2', 'Sara Nilsson'));
-  // Natasha and Nina leave today (booking 500); Nina stays on alone in another room (owner 13/12)
-  env.book['CI_Guests'].appendRow([new Date(), 'CI2', '500', 'Natasha Screpante', 'Natasha Screpante', 'Double inside building', AGO2, TODAY, '', 'N1', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P5', '']);
-  env.book['CI_Guests'].appendRow([new Date(), 'CI2', '500', 'Natasha Screpante', 'Nina Serena Downes', 'Double inside building', AGO2, TODAY, '', 'N2', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P6', '']);
+  // Clara and Lucy leave today (booking 500); Lucy stays on alone in another room (owner 13/12)
+  env.book['CI_Guests'].appendRow([new Date(), 'CI2', '500', 'Clara Moreau', 'Clara Moreau', 'Double inside building', AGO2, TODAY, '', 'N1', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P5', '']);
+  env.book['CI_Guests'].appendRow([new Date(), 'CI2', '500', 'Clara Moreau', 'Lucy Anne Harper', 'Double inside building', AGO2, TODAY, '', 'N2', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P6', '']);
 
   const base = `http://localhost:${srv.port}/`;
   const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -68,7 +68,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.waitForSelector('.sell');
     await desk.click('[data-tab="checkin"]');
     await desk.waitForSelector('[data-mv="300"]');
-    assert.match(await desk.textContent('.ci'), /Natasha Screpante\s*with Nina Serena Downes/, 'the people checked in show on the line');
+    assert.match(await desk.textContent('.ci'), /Clara Moreau\s*with Lucy Anne Harper/, 'the people checked in show on the line');
     assert.match(await desk.textContent('.ci'), /Tom Berg · with Sara Nilsson/);
     // tap Sara's name: Change room for her alone, from tonight by default; the first night can be any day up to the end of the stay
     await desk.click('[data-mvname="Sara Nilsson"]');
@@ -131,7 +131,7 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     assert.deepStrictEqual([nb.roomId, nb.firstNight, nb.guestName], ['460595', TODAY, 'Berg']);
     assert.match(await desk.textContent('.ciex'), /Booking 300 now ends today/);
     step('Tom alone: Everyone ends booking 300 tonight and books him in Tree House from tonight, new price');
-    // the day the booking ends: from "Leaving today", Nina stays on alone in Tree House for 2 nights
+    // the day the booking ends: from "Leaving today", Lucy stays on alone in Tree House for 2 nights
     await desk.click('[data-mvclose]');
     await desk.click('[data-mv="500"]');
     await desk.waitForSelector('text=1. Who?');
@@ -142,20 +142,20 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.fill('#mvUntil', ymd(Date.now() + 2 * DAY)); await desk.dispatchEvent('#mvUntil', 'change');
     await desk.waitForSelector('text=(2 nights)');
     await desk.check('input[name=mvch][value="room460595"]');
-    await desk.waitForSelector('text=Move Nina Serena Downes to Tree House');
+    await desk.waitForSelector('text=Move Lucy Anne Harper to Tree House');
     await desk.screenshot({ path: shots + '/roomchange-3.png' });
     await desk.click('[data-mvgo]');
     await desk.waitForSelector('text=Booked in Beds24 (booking 9003)');
     const nina = created[created.length - 1];
-    assert.deepStrictEqual([nina.guestFirstName, nina.guestName, nina.firstNight, nina.lastNight], ['Nina Serena', 'Downes', TODAY, TOMORROW]);
-    step('leaving today: Nina stays on alone 2 nights in Tree House, full passport name, no new check-in');
+    assert.deepStrictEqual([nina.guestFirstName, nina.guestName, nina.firstNight, nina.lastNight], ['Lucy Anne', 'Harper', TODAY, TOMORROW]);
+    step('leaving today: Lucy stays on alone 2 nights in Tree House, full passport name, no new check-in');
     await desk.click('[data-mvclose]');
     await desk.waitForSelector('text=Changing room today');
     const end = await desk.textContent('.ci');
-    assert.match(end, /Nina Serena Downes · Double inside building.*\(with Natasha Screpante\) → Tree House/s);
+    assert.match(end, /Lucy Anne Harper · Double inside building.*\(with Clara Moreau\) → Tree House/s);
     assert.match(end, /Tom Berg · Double inside building.*→ Tree House/s);
     assert.match(end, /Old room empty/);
-    assert.doesNotMatch(end, /Natasha Screpante\s*with Nina/, 'Nina is not counted with Natasha any more');
+    assert.doesNotMatch(end, /Clara Moreau\s*with Lucy/, 'Lucy is not counted with Clara any more');
     await desk.screenshot({ path: shots + '/roomchange-5.png', fullPage: true });
     step('one line per person: three room changes of today, nobody listed twice');
     assert.deepStrictEqual(errors, []);

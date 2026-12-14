@@ -6,16 +6,16 @@ import { groupBills, billOf, nameKey } from '../../js/billgroups.js';
 const b = (guest, day, total = 100) => ({ guest, total, count: 1, oldest: day + '100000000', newest: day + '100000000' });
 
 test('here (leaving soonest first, today red / tomorrow orange), no booking, staff, old', () => {
-  const info = { today: '2026-12-11', staff: ['Muhammad Khalqi', 'Boss'], stays: [
+  const info = { today: '2026-12-11', staff: ['Made Surya', 'Boss'], stays: [
     { names: ['Smith Anna'], departure: '2026-12-11', room: 'Tree House', out: false },
     { names: ['Bob Lee', 'Jessica Rossi'], departure: '2026-12-12', room: 'Dorm', out: false },
     { names: ['Cleo Long'], departure: '2026-12-20', out: false },
     { names: ['Left Today'], departure: '2026-12-11', out: true }] };
   const g = groupBills([b('Cleo Long', '20261209'), b('Jessica Rossi', '20261210'), b('Anna Smith', '20261210'), b('Boss', '20261201'),
-    b('Muhammad Khalqi', '20261211'), b('Walk In', '20261211'), b('Gone Guy', '20261120'), b('Left Today', '20261209')], info, '2026-12-11');
+    b('Made Surya', '20261211'), b('Walk In', '20261211'), b('Gone Guy', '20261120'), b('Left Today', '20261209')], info, '2026-12-11');
   assert.deepStrictEqual(g.here.map(x => [x.u.guest, x.when]), [['Anna Smith', 'today'], ['Jessica Rossi', 'tomorrow'], ['Cleo Long', '']]);
   assert.deepStrictEqual(g.others.map(u => u.guest), ['Walk In']);
-  assert.deepStrictEqual(g.staff.map(u => u.guest), ['Boss', 'Muhammad Khalqi']);
+  assert.deepStrictEqual(g.staff.map(u => u.guest), ['Boss', 'Made Surya']);
   assert.deepStrictEqual(g.old.map(u => u.guest), ['Gone Guy', 'Left Today']);
 });
 

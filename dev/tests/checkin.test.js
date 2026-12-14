@@ -325,20 +325,20 @@ test('owner 13/12: an extension booking "arriving" today shows the people alread
   const env = env0();
   const T = ymd(Date.now()), D = ymd(Date.now() + 86400000);
   env.ctx.B24 = { arrivals: () => [
-    { bookId: '97580330', name: 'Natasha screpante', room: 'Double inside building', arrival: T, departure: D, guests: 2 },   // made by Extend
+    { bookId: '80000030', name: 'Clara moreau', room: 'Double inside building', arrival: T, departure: D, guests: 2 },   // made by Extend
     { bookId: '555', name: 'Ana Lopez', room: 'Tree House', arrival: T, departure: D, guests: 1 },                            // made by hand in Beds24
     { bookId: '777', name: 'Someone New', room: 'Bola Bola', arrival: T, departure: D, guests: 1 }] };
   const ci = (book, bookName, name, dep) => env.book['CI_Guests'].appendRow([new Date(), 'CI1', book, bookName, name, 'Room', ymd(Date.now() - 3 * 86400000), dep, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'P' + name, '']);
-  ci('97374031', 'Natasha screpante', 'Natasha screpante', T); ci('97374031', 'Natasha screpante', 'Nina serena downes', T);
+  ci('80000031', 'Clara moreau', 'Clara moreau', T); ci('80000031', 'Clara moreau', 'Lucy anne harper', T);
   ci('444', 'Ana Lopez', 'Ana Lopez', T);
   const ayu = login(env, 'ayu');
   env.call({ action: 'ex_recent', token: ayu });
-  env.book['EX_Log'].appendRow([new Date(), 'reception', 'K', '97374031', '97554737', 'Natasha screpante', '', '', '', '', 1, 0, 'live']);
-  env.book['EX_Log'].appendRow([new Date(), 'reception', 'K', '97554737', '97580330', 'Natasha screpante', '', '', '', '', 1, 0, 'live']);
+  env.book['EX_Log'].appendRow([new Date(), 'reception', 'K', '80000031', '80000037', 'Clara moreau', '', '', '', '', 1, 0, 'live']);
+  env.book['EX_Log'].appendRow([new Date(), 'reception', 'K', '80000037', '80000030', 'Clara moreau', '', '', '', '', 1, 0, 'live']);
   const r = env.call({ action: 'ci_arrivals', token: ayu });
   assert.ok(r.ok, JSON.stringify(r));
   assert.deepStrictEqual(r.arrivals.map(x => [x.bookId, x.checkedIn, x.extensionOf || '']), [
-    ['97580330', ['Natasha screpante', 'Nina serena downes'], '97374031'],
+    ['80000030', ['Clara moreau', 'Lucy anne harper'], '80000031'],
     ['555', ['Ana Lopez'], '444'],
     ['777', [], '']]);
 });
@@ -346,8 +346,8 @@ test('owner 13/12: an extension booking "arriving" today shows the people alread
 test('owner 13/12: her own booking after "extend alone" is recognised as checked in by her passport name', () => {
   const env = env0();
   const T = ymd(Date.now()), D = ymd(Date.now() + 86400000);
-  env.ctx.B24 = { arrivals: () => [{ bookId: '901', name: 'Nina serena downes', room: 'Monk', arrival: T, departure: D, guests: 1 }] };
-  env.book['CI_Guests'].appendRow([new Date(), 'CI1', '97374031', 'Natasha screpante', 'Nina serena downes', 'Double', ymd(Date.now() - 3 * 86400000), D, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'PN', '']);
+  env.ctx.B24 = { arrivals: () => [{ bookId: '901', name: 'Lucy anne harper', room: 'Monk', arrival: T, departure: D, guests: 1 }] };
+  env.book['CI_Guests'].appendRow([new Date(), 'CI1', '80000031', 'Clara moreau', 'Lucy anne harper', 'Double', ymd(Date.now() - 3 * 86400000), D, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(), 'en', 'PN', '']);
   const r = env.call({ action: 'ci_arrivals', token: login(env, 'ayu') });
-  assert.deepStrictEqual([r.arrivals[0].checkedIn, r.arrivals[0].extensionOf], [['Nina serena downes'], '97374031']);
+  assert.deepStrictEqual([r.arrivals[0].checkedIn, r.arrivals[0].extensionOf], [['Lucy anne harper'], '80000031']);
 });

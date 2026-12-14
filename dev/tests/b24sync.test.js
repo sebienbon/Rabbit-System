@@ -134,28 +134,28 @@ test('a still-to-pay row marked Lost: never sent to Beds24 as a payment, no new 
 });
 
 test('a name corrected in Beds24 after the still-to-pay row was written: the Unpaid row takes the new name (owner 13/12)', () => {
-  const b = booking('97581027', 'Nina serena', 'Single Room', 145800);
+  const b = booking('97581027', 'Lucy anne', 'Single Room', 145800);
   const env = setup([b]);
   env.ctx.B24.run();
-  assert.deepStrictEqual(rows(env).map(x => [x[12], x[13]]), [['Nina serena', 'Unpaid']]);
-  b.guestName = 'downes';                                            // completed in Beds24 a few minutes later
+  assert.deepStrictEqual(rows(env).map(x => [x[12], x[13]]), [['Lucy anne', 'Unpaid']]);
+  b.guestName = 'harper';                                            // completed in Beds24 a few minutes later
   env.ctx.B24.run();
-  assert.deepStrictEqual(rows(env).map(x => [x[12], x[7], x[13]]), [['Nina serena downes', 145800, 'Unpaid']], 'renamed, no second row');
-  assert.strictEqual(manual(env)[0][12], 'Nina serena downes', 'Entries Manual follows');
+  assert.deepStrictEqual(rows(env).map(x => [x[12], x[7], x[13]]), [['Lucy anne harper', 145800, 'Unpaid']], 'renamed, no second row');
+  assert.strictEqual(manual(env)[0][12], 'Lucy anne harper', 'Entries Manual follows');
   env.ctx.B24.run();
   assert.strictEqual(rows(env).length, 1);
   // a paid row keeps the name it was paid under
   b.invoice.push(pay('555', 145800)); env.ctx.B24.run();
-  b.guestFirstName = 'Nina'; b.guestName = 'Downes'; env.ctx.B24.run();
-  assert.ok(rows(env).filter(x => x[13] === 'Cash').every(x => x[12] === 'Nina serena downes'));
+  b.guestFirstName = 'Lucy'; b.guestName = 'Harper'; env.ctx.B24.run();
+  assert.ok(rows(env).filter(x => x[13] === 'Cash').every(x => x[12] === 'Lucy anne harper'));
 });
 
 test('owner 14/12: a room line put on another bill at the desk (bill_move) is not renamed back by the sync', () => {
-  const b = booking('97595566', 'Nina serena downes', 'Single Room', 131220);
+  const b = booking('80000066', 'Lucy anne harper', 'Single Room', 131220);
   const env = setup([b]);
   env.ctx.B24.run();
-  const data = env.book['Entries'].data, i = data.findIndex(x => x[12] === 'Nina serena downes');
-  data[i][12] = 'Natasha screpante'; data[i][16] = 'From Beds24: still to pay · moved from Nina serena downes';
+  const data = env.book['Entries'].data, i = data.findIndex(x => x[12] === 'Lucy anne harper');
+  data[i][12] = 'Clara moreau'; data[i][16] = 'From Beds24: still to pay · moved from Lucy anne harper';
   env.ctx.B24.run();
-  assert.deepStrictEqual(rows(env).map(x => [x[12], x[13]]), [['Natasha screpante', 'Unpaid']]);
+  assert.deepStrictEqual(rows(env).map(x => [x[12], x[13]]), [['Clara moreau', 'Unpaid']]);
 });

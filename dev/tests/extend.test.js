@@ -363,7 +363,7 @@ test('Extend always shows the other free rooms, the same room first', () => {
   assert.deepStrictEqual(o.choices.map(c => [c.kind, c.room]), [['same', 'Double inside building'], ['other_room', 'Tree House']]);
 });
 
-test('owner 13/12: extend one person alone after the stay (Nina after Natasha), her check-in stays with the booking until then', () => {
+test('owner 13/12: extend one person alone after the stay (Lucy after Clara), her check-in stays with the booking until then', () => {
   const env = couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: TODAY },
     rooms: { '353330': { avail: 1, price: 297000 }, '353950': { avail: 1, price: 200000 } } });
   const token = login(env, 'ayu');

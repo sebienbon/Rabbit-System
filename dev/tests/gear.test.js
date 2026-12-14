@@ -236,9 +236,9 @@ test('SG tab: own layout built from the old list; a retired number disappears; o
 
 test('QwenWork findings: manager number read from the Note column; a departure of numbers all out opens no trip', () => {
   const env = freshEnv();
-  env.book['Gear_Settings'].data.forEach(r => { if (r[0] === 'Manager WhatsApp') { r[1] = ''; r[2] = '+62881011166142'; } });
+  env.book['Gear_Settings'].data.forEach(r => { if (r[0] === 'Manager WhatsApp') { r[1] = ''; r[2] = '+6281200000000'; } });
   const ayu = login(env, 'ayu'), made = login(env, 'made'); openShift(env, ayu);
-  assert.strictEqual(gearOf(env, made).managerWa, '+62881011166142');
+  assert.strictEqual(gearOf(env, made).managerWa, '+6281200000000');
   rent(env, ayu, 'Ann', ['SG001'], 1);
   const so = push(env, made, op('sunset_out', { trip: id('T'), items: ['SG001'] })).results[0];
   assert.strictEqual(so.status, 'applied');
