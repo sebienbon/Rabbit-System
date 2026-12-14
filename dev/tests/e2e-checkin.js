@@ -21,7 +21,9 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     { bookId: '96071677', name: 'Annika Kirsch', room: 'Tree House', arrival: ymd(Date.now() + 86400000), departure: ymd(Date.now() + 3 * 86400000), guests: 1, channel: 'Hostelworld.com' },
   ] };
   const base = `http://localhost:${srv.port}/`;
-  const browser = await chromium.launch(fs.existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] } : {});
+  // CHROME_PATH: another Chrome to drive (a Mac: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+  const chrome = process.env.CHROME_PATH || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
+  const browser = await chromium.launch(chrome ? { executablePath: chrome, args: ['--no-sandbox'] } : {});
   const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   const phone = (locale) => browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' }).then(c => c.newPage());
@@ -62,6 +64,9 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     step('phone 1 (French) joins, "Je suis Giulia Varcasia" already chosen');
     // owner 08/12: "Connecter mon WhatsApp" once the reception number is set; the robot fills the number
     srv.env.props.CI_WA_NUMBER = '6281234567890'; srv.env.props.CI_WA_SECRET = 'robot-secret-123';
+    // owner 14/12: the guests' group. Its link goes through group.html (here the local one), which notes the opening.
+    srv.env.props.CI_WA_GROUP = 'https://chat.whatsapp.com/e2eGroup123'; srv.env.props.CI_GROUP_PAGE = base + 'group.html';
+    const whatsapp = `<html><body><h1 id="wa">WhatsApp group (stub)</h1></body></html>`;
     await p1.reload(); await p1.waitForSelector('#waConnect');
     const href = await p1.getAttribute('#waConnect', 'href');
     const pid = /RT-(P[a-z0-9]+)/.exec(decodeURIComponent(href))[1];
@@ -86,9 +91,36 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     if (num !== 'L898902C3') await p1.fill('#passport', 'L898902C3');
     step('passport photo sent; number ' + (num === 'L898902C3' ? 'read from the photo' : num ? `read as ${num}, corrected by the guest` : 'typed (OCR failed)'));
     await p1.waitForTimeout(1200);
+    // owner 14/12: everything is filled but the group invitation was not opened: the page does not finish
     await p1.click('#done');
-    await p1.waitForSelector('text=La réception vérifie vos informations');
-    step('phone 1 finished: "Merci !"');
+    await p1.waitForFunction(() => /groupe WhatsApp/.test(document.querySelector('#missing')?.textContent || ''));
+    assert.ok(await p1.isHidden('#groupOk'));
+    await p1.locator('#groupCard').scrollIntoViewIfNeeded();
+    await p1.screenshot({ path: shots + '/checkin-phone-group.png' });
+    assert.match(await p1.textContent('#groupCard'), /Pas de WhatsApp \? Dites-le à la réception/);
+    await desk.waitForFunction(() => /invitation not opened/.test(document.querySelector('.cipeople')?.textContent || ''), null, { timeout: 15000 });
+    step('phone 1: all filled, group invitation not opened → "Il manque encore : le groupe WhatsApp"; the desk sees "invitation not opened"');
+    // the guest taps the link of the robot's WhatsApp message: another page (WhatsApp's browser), same link as the button
+    const link1 = await p1.getAttribute('#groupJoin', 'href');
+    const robot = srv.env.call({ action: 'ci_wa_link', secret: 'robot-secret-123', code: 'RT-' + pid, phone: '+33612345678' });
+    assert.strictEqual(robot.group, link1, 'the robot sends the same link as the page');
+    assert.ok(link1.startsWith(base + 'group.html?c=' + pid + '.'), link1);
+    const g1 = await p1.context().newPage();
+    g1.on('pageerror', e => errors.push('g1: ' + e.message));
+    await g1.context().route('https://chat.whatsapp.com/**', r => r.fulfill({ contentType: 'text/html', body: whatsapp }));
+    await g1.goto(link1);
+    await g1.waitForURL('https://chat.whatsapp.com/e2eGroup123', { timeout: 15000 });
+    await g1.close();
+    // back on the check-in page: it finishes by itself
+    await p1.waitForSelector('text=La réception vérifie vos informations', { timeout: 15000 });
+    await desk.waitForFunction(() => /invitation opened ✓/.test(document.querySelector('.cipeople')?.textContent || ''), null, { timeout: 15000 });
+    step('link of the WhatsApp message opened → sent to the group, noted by the server; phone 1 finishes by itself: "Merci !"');
+    // a link that is not this guest's: no group, a word to ask the reception
+    const gBad = await p1.context().newPage();
+    await gBad.goto(base + 'group.html?c=' + pid + '.0000000000000000');
+    await gBad.waitForSelector('text=Ce lien ne fonctionne plus');
+    await gBad.close();
+    step('a wrong group link: "Ce lien ne fonctionne plus", nothing opened');
 
     // phone 2, Chinese: a companion
     const p2 = await phone('zh-CN');
@@ -110,9 +142,27 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     await p2.click('#waConnect');
     const pid2 = /RT-(P[a-z0-9]+)/.exec(decodeURIComponent(await p2.getAttribute('#waConnect', 'href')))[1];
     assert.strictEqual(srv.env.call({ action: 'ci_wa_link', secret: 'robot-secret-123', code: 'RT-' + pid2, phone: '+8613800138000' }).found, true);
-    await p2.waitForSelector('text=前台正在核对您的信息', { timeout: 15000 });
+    // owner 14/12: WhatsApp connected, but the group is still asked
+    await p2.waitForFunction(() => /WhatsApp 群/.test(document.querySelector('#missing')?.textContent || ''), null, { timeout: 15000 });
     await p2.screenshot({ path: shots + '/checkin-phone-2.png', fullPage: true });
-    step('phone 2: another name, photo, number typed; WhatsApp connected → finished by itself');
+    // the desk's way out (a guest with no WhatsApp): it is asked before checking in someone who did not open the invitation
+    await desk.waitForFunction(() => /YB1234567/.test(document.querySelector('.cipeople')?.textContent || ''), null, { timeout: 15000 });
+    let asked = '';
+    desk.once('dialog', d => { asked = d.message(); d.dismiss(); });
+    await desk.click('#ciValidate');
+    await desk.waitForTimeout(500);
+    assert.match(asked, /Jessica Rossi: the WhatsApp group invitation was not opened/);
+    assert.match(asked, /Check in anyway \(no WhatsApp\)\?/);
+    assert.ok(!/Checked in:/.test(await desk.textContent('body')), 'dismissed: nobody is checked in');
+    await desk.screenshot({ path: shots + '/checkin-desk-group.png', fullPage: true });
+    step('desk: "Jessica Rossi: the WhatsApp group invitation was not opened… Check in anyway (no WhatsApp)?" — dismissed, nobody checked in');
+    // the button of the page: a new tab goes through group.html to WhatsApp; back here it finishes by itself
+    await p2.context().route('https://chat.whatsapp.com/**', r => r.fulfill({ contentType: 'text/html', body: whatsapp }));
+    const [tab] = await Promise.all([p2.context().waitForEvent('page'), p2.click('#groupJoin')]);
+    await tab.waitForURL('https://chat.whatsapp.com/e2eGroup123', { timeout: 15000 });
+    await tab.close();
+    await p2.waitForSelector('text=前台正在核对您的信息', { timeout: 15000 });
+    step('phone 2: another name, photo, number typed, WhatsApp connected; "Join the group" button → group opened → finished by itself');
 
     // the desk sees both, with photos
     await desk.waitForFunction(() => document.querySelectorAll('.cipeople img').length === 2 && /YB1234567/.test(document.querySelector('.cipeople').textContent), null, { timeout: 15000 });

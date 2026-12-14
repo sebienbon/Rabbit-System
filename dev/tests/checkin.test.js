@@ -254,7 +254,9 @@ test('owner 08/12: WhatsApp robot fills the number from the code; button only wh
   assert.strictEqual(env.call({ action: 'ci_wa_link', code, phone: '+33612345678' }).error, 'forbidden');
   // the robot
   let r = env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'Hello! Code: ' + code + ' thanks', phone: '+33612345678' });
-  assert.deepStrictEqual([r.ok, r.found, r.already, r.guest, r.room, r.group], [true, true, false, 'Giulia Varcasia', 'Twin Room', 'https://chat.whatsapp.com/abc']);
+  // owner 14/12: the link the robot sends goes through group.html with the guest's code (see the test below)
+  assert.deepStrictEqual([r.ok, r.found, r.already, r.guest, r.room], [true, true, false, 'Giulia Varcasia', 'Twin Room']);
+  assert.match(r.group, new RegExp('^https://sebienbon\\.github\\.io/Rabbit-System/group\\.html\\?c=' + a.me.pid + '\\.[a-f0-9]{16}$'));
   assert.strictEqual(env.call({ action: 'ci_hello', key: key('a') }).me.whatsapp, '33612345678');
   r = env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code, phone: '+33612345678' });
   assert.strictEqual(r.already, true);
@@ -262,6 +264,61 @@ test('owner 08/12: WhatsApp robot fills the number from the code; button only wh
   r = env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'RT-Pzzzzzzzz', phone: '+33699999999' });
   assert.deepStrictEqual([r.found, r.group], [false, 'https://chat.whatsapp.com/abc']);
   assert.strictEqual(env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'hello', phone: '+336' }).error, 'bad_request');
+});
+
+test("owner 14/12: the guests' WhatsApp group link goes through group.html, which notes that it was opened", () => {
+  const env = env0(), t = login(env, 'ayu');
+  const sid = openFor(env, t);
+  const props = env.ctx.PropertiesService.getScriptProperties();
+  // no group link set: nothing is asked
+  let a = env.call({ action: 'ci_hello', key: key('a') });
+  assert.deepStrictEqual([a.groupStep, a.groupUrl, a.me.group], [false, '', false]);
+  props.setProperty('CI_WA_NUMBER', '+62 812-3456-7890');
+  props.setProperty('CI_WA_SECRET', 's3cret-s3cret-s3cret');
+  props.setProperty('CI_WA_GROUP', 'https://chat.whatsapp.com/abc');
+  a = env.call({ action: 'ci_hello', key: key('a') });
+  const b = env.call({ action: 'ci_hello', key: key('b') });
+  assert.strictEqual(a.groupStep, true);
+  const page = 'https://sebienbon.github.io/Rabbit-System/group.html?c=';
+  assert.ok(a.groupUrl.startsWith(page + a.me.pid + '.'), a.groupUrl);
+  assert.notStrictEqual(a.groupUrl.split('.').pop(), b.groupUrl.split('.').pop(), 'each guest has their own proof');
+  // the robot's answer carries the same link as the page
+  const link = env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'RT-' + a.me.pid, phone: '+33612345678' });
+  assert.strictEqual(link.group, a.groupUrl);
+  // the desk sees who opened it
+  let st = env.call({ action: 'ci_status', token: t, sid });
+  assert.deepStrictEqual([st.groupStep, st.people.map(p => p.group)], [true, [false, false]]);
+  // a wrong code, somebody else's proof, no code: refused, nothing written, no link given
+  const codeA = a.groupUrl.slice(page.length), codeB = b.groupUrl.slice(page.length);
+  for (const c of ['', 'hello', a.me.pid + '.0000000000000000', a.me.pid + '.' + codeB.split('.')[1]]) {
+    const bad = env.call({ action: 'ci_group', c });
+    assert.deepStrictEqual([bad.error, bad.url], ['bad_request', undefined], c);
+  }
+  assert.strictEqual(env.call({ action: 'ci_hello', key: key('a') }).me.group, false);
+  // the guest opens the invitation: the real link comes back, the time is written once
+  let g = env.call({ action: 'ci_group', c: codeA });
+  assert.deepStrictEqual([g.ok, g.url], [true, 'https://chat.whatsapp.com/abc']);
+  const row = () => rows(env).find(r => r[16] === a.me.pid);
+  const first = row()[19];
+  assert.ok(first instanceof Date);
+  g = env.call({ action: 'ci_group', c: codeA });
+  assert.strictEqual(g.url, 'https://chat.whatsapp.com/abc');
+  assert.strictEqual(row()[19], first, 'opened twice: the first time is kept');
+  assert.strictEqual(env.call({ action: 'ci_hello', key: key('a') }).me.group, true);
+  st = env.call({ action: 'ci_status', token: t, sid });
+  assert.deepStrictEqual(st.people.map(p => p.group), [true, false]);
+  // the desk can still check in someone who never opened it (no WhatsApp): the server does not block
+  env.call({ action: 'ci_set', key: key('b'), sid, who: 'other', name: 'Marco Rossi', passport: 'YA1234567' });
+  env.call({ action: 'ci_photo', key: key('b'), sid, data: JPEG });
+  const v = env.call({ action: 'ci_validate', token: t, sid, partial: true });
+  assert.deepStrictEqual(v.checkedIn, ['Marco Rossi']);
+  // switched off: the plain link again, nothing asked
+  props.setProperty('CI_GROUP_STEP', 'no');
+  const sid2 = openFor(env, t, { bookId: '96026083', name: 'Lea Martin' });
+  const c2 = env.call({ action: 'ci_hello', key: key('c') });
+  assert.deepStrictEqual([c2.groupStep, c2.groupUrl], [false, '']);
+  assert.strictEqual(env.call({ action: 'ci_wa_link', secret: 's3cret-s3cret-s3cret', code: 'RT-' + c2.me.pid, phone: '+33700000000' }).group, 'https://chat.whatsapp.com/abc');
+  assert.strictEqual(env.call({ action: 'ci_status', token: t, sid: sid2 }).groupStep, false);
 });
 
 test('owner 13/12: an extension booking "arriving" today shows the people already checked in on the first booking', () => {

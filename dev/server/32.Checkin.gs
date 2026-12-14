@@ -14,6 +14,13 @@
  *   {action:"ci_photo", key, sid, data}        → JPEG as base64 (the page shrinks it to ~1000 px first)
  *   {action:"ci_whoami", key}                   → the checked-in guest of this phone (for the menu)
  *   {action:"ci_menu_pass", key, table}         → one-time pass + POS address (table QR → menu.html → POS)
+ * Guests' WhatsApp group (owner 14/12): many guests never tapped the group link. The link the robot sends, and the
+ * button on the check-in page, now go through group.html: {action:"ci_group", c:"<person id>.<proof>"} writes when
+ * the invitation was opened (column "WhatsApp group opened") and answers the real link (script property
+ * CI_WA_GROUP), where the page sends the phone. The guest's side of the check-in is finished only once the
+ * invitation was opened; the desk sees it per person and can still check in someone with no WhatsApp.
+ * WhatsApp tells nobody when a person really joins a group: "opened" is the most that can be known.
+ * Off: script property CI_GROUP_STEP = no (the robot then sends the plain link again, the page asks nothing).
  * Desk (a reception session token):
  *   ci_arrivals, ci_open, ci_status, ci_photo_get, ci_edit, ci_remove, ci_validate, ci_cancel
  *   ci_house_until {token, bookId, until}       → a person with no Beds24 booking: new last day (or check-out = today)
@@ -51,9 +58,9 @@ var CHECKIN = (function () {
   var SHEET = 'CI_Guests';
   var HEAD = ['Created at', 'Session', 'Booking id', 'Booking name', 'Guest name', 'Room', 'Arrival', 'Departure',
     'Device key (SHA-256)', 'Passport number', 'Passport photo (Drive id)', 'Photo deleted after', 'Status',
-    'Checked in by', 'Checked in at', 'Language', 'Person id', 'WhatsApp', 'Kind'];
+    'Checked in by', 'Checked in at', 'Language', 'Person id', 'WhatsApp', 'Kind', 'WhatsApp group opened'];
   var C = { created: 0, sid: 1, book: 2, bookName: 3, name: 4, room: 5, arr: 6, dep: 7, key: 8, pass: 9, photo: 10,
-    photoDel: 11, status: 12, by: 13, at: 14, lang: 15, pid: 16, wa: 17, kind: 18 };
+    photoDel: 11, status: 12, by: 13, at: 14, lang: 15, pid: 16, wa: 17, kind: 18, group: 19 };
   var KINDS = { volunteer: 'Volunteer', other: 'No booking', staff: 'Staff' };
   var STAFF_KIND = 'Staff';
   function staffRow_(r) { return String(r[C.kind]) === STAFF_KIND; }
@@ -144,7 +151,34 @@ var CHECKIN = (function () {
   function waDesk_() { return String(props_().getProperty('CI_WA_NUMBER') || '').replace(/[^0-9]/g, ''); }
   function person_(r) {
     return { pid: String(r[C.pid]), who: String(r[C.name]) === String(r[C.bookName]) ? 'booking' : 'other', name: String(r[C.name]),
-      passport: String(r[C.pass]), photo: String(r[C.photo]), status: String(r[C.status]), lang: String(r[C.lang]), whatsapp: waOf_(r) };
+      passport: String(r[C.pass]), photo: String(r[C.photo]), status: String(r[C.status]), lang: String(r[C.lang]), whatsapp: waOf_(r),
+      group: !!r[C.group] };
+  }
+  // ---------- guests' WhatsApp group: the invitation goes through group.html (owner 14/12) ----------
+  var GROUP_PAGE = 'https://sebienbon.github.io/Rabbit-System/group.html';
+  function groupLink_() { return String(props_().getProperty('CI_WA_GROUP') || '').trim(); }
+  /** The step is on when there is a group link and a secret to sign with, unless CI_GROUP_STEP = no. */
+  function groupStep_() {
+    return !!groupLink_() && !!props_().getProperty('CI_WA_SECRET') && String(props_().getProperty('CI_GROUP_STEP') || '').toLowerCase() !== 'no';
+  }
+  function groupProof_(pid) {
+    return hex_(Utilities.computeHmacSha256Signature('group|' + pid, String(props_().getProperty('CI_WA_SECRET') || ''))).slice(0, 16);
+  }
+  /** The link a guest gets: the page that notes the opening, then sends the phone to the group. */
+  function groupUrl_(pid) {
+    if (!groupStep_()) return groupLink_();
+    return (String(props_().getProperty('CI_GROUP_PAGE') || '').trim() || GROUP_PAGE) + '?c=' + pid + '.' + groupProof_(pid);
+  }
+  /** {c: "<pid>.<proof>"} → {url}: the invitation was opened by that guest (written once, the first time). No key: the link is opened from WhatsApp. */
+  function groupOpen(body) {
+    var m = /^(P[a-z0-9]{6,20})\.([a-f0-9]{16})$/.exec(String(body.c || ''));
+    var url = groupLink_();
+    if (!m || !url || !props_().getProperty('CI_WA_SECRET') || !sameSecret_(m[2], groupProof_(m[1]))) throw err_('bad_request', 'This link is not valid any more');
+    return lock_(function () {
+      var r = rows_().filter(function (x) { return String(x[C.pid]) === m[1] && String(x[C.status]) !== ST.removed; }).pop();
+      if (r && !r[C.group]) setCells_(r.rowNo, (function () { var o = {}; o[C.group] = new Date(); return o; })());
+      return { url: url };
+    });
   }
   function mine_(sid, hash) {
     return rows_().filter(function (r) { return String(r[C.sid]) === sid && String(r[C.key]) === hash && String(r[C.status]) !== ST.removed; })[0] || null;
@@ -170,7 +204,8 @@ var CHECKIN = (function () {
             s.arrival || '', s.departure || '', hash, '', '', '', s.house === 'staff' ? ST.ready : ST.filling, '', '', lang, pid, '']); // staff: the name is all it needs
           r = mine_(s.id, hash);
         }
-        return { mode: 'session', session: publicSession_(s), me: person_(r), waDesk: waDesk_() };
+        var step = groupStep_() && s.house !== 'staff'; // a staff phone is not a guest
+        return { mode: 'session', session: publicSession_(s), me: person_(r), waDesk: waDesk_(), groupStep: step, groupUrl: step ? groupUrl_(String(r[C.pid])) : '' };
       }
       // No session open at the desk: a phone already checked in is recognised (extension comes later).
       var today = ymd_(new Date());
@@ -463,7 +498,7 @@ var CHECKIN = (function () {
     var s = deskSession_(body, ui);
     if (s.state === 'open') { s.seen = Date.now(); putSession_(s); } // the desk is watching: keep it open
     return { session: publicSession_(s), state: liveSession_(s) ? 'open' : s.state === 'open' ? 'expired' : s.state,
-      active: props_().getProperty('CI_ACTIVE') === s.id, people: people_(s.id) };
+      active: props_().getProperty('CI_ACTIVE') === s.id, people: people_(s.id), groupStep: groupStep_() && s.house !== 'staff' };
   }
   function photoGet(body, ui) {
     var s = deskSession_(body, ui);
@@ -635,8 +670,9 @@ var CHECKIN = (function () {
       if (dep && dep < today) return { found: false, old: true, group: group }; // a stay that is over
       var before = waOf_(r);
       if (before !== phone) setCells_(r.rowNo, (function () { var o = {}; o[C.wa] = safe_('+' + phone); return o; })());
+      // owner 14/12: the group link of the answer goes through group.html, which notes that it was opened
       return { found: true, already: before === phone, guest: String(r[C.name] || r[C.bookName] || ''), room: String(r[C.room] || ''),
-        lang: lang_(r[C.lang]), group: group };
+        lang: lang_(r[C.lang]), group: group && !staffRow_(r) ? groupUrl_(pid) : group };
     });
   }
 
@@ -797,7 +833,7 @@ var CHECKIN = (function () {
     return ST_TEMPLATE + ': ' + (r.status || JSON.stringify(r.error || r).slice(0, 300));
   }
 
-  var GUEST = { ci_hello: hello, ci_set: set, ci_photo: photo, ci_whoami: whoami, ci_menu_pass: menuPass, ci_wa_link: waLink };
+  var GUEST = { ci_hello: hello, ci_set: set, ci_photo: photo, ci_whoami: whoami, ci_menu_pass: menuPass, ci_wa_link: waLink, ci_group: groupOpen };
   var DESK = { ci_arrivals: arrivals, ci_open: open, ci_status: status, ci_photo_get: photoGet, ci_remove: remove,
     ci_validate: validate, ci_cancel: cancel, ci_edit: edit, ci_menu_verify: menuVerify, ci_house_until: houseUntil,
     ci_staff_list: staffList, ci_staff_stop: staffStop, ci_staff_code_ask: staffCodeAsk, ci_staff_code: staffCode, ci_staff_cap: staffCap };

@@ -452,6 +452,7 @@ function renderSession(root, d, ci, call, rerender) {
       return `<li><div class="ciphoto">${ci.photos[p.pid] ? `<a href="${ci.photos[p.pid]}" target="_blank" rel="noopener"><img src="${ci.photos[p.pid]}" alt="${idLabel} of ${esc(p.name)}"></a>` : p.photo ? '<span class="muted">Loading the photo…</span>' : `<span class="muted">${staff ? 'No ID photo (optional)' : 'No photo yet'}</span>`}</div>
         <div class="ciwho"><b>${esc(p.name || 'Name not chosen yet')}</b>${p.who === 'other' && p.name ? ' <span class="muted">(another person)</span>' : ''}
           <div>WhatsApp: <b class="num">${p.whatsapp ? '+' + esc(p.whatsapp) : '—'}</b></div>
+          ${ci.groupStep ? `<div data-group="${p.group ? 'opened' : 'no'}">WhatsApp group: ${p.group ? '<b>invitation opened ✓</b>' : '<b class="cinote" style="display:inline;padding:1px 6px">invitation not opened</b>'}</div>` : ''}
           <div>${idLabel}: <b class="num">${esc(p.passport || '—')}</b> <button type="button" class="tool" data-fix="${esc(p.pid)}" title="Compare with the photo and correct">Correct</button></div>
           <span class="state ${tone}">${label}</span>
           <button type="button" class="ghost small" data-remove="${esc(p.pid)}">Remove</button></div></li>`;
@@ -479,6 +480,9 @@ function renderSession(root, d, ci, call, rerender) {
   root.querySelector('#ciValidate').onclick = async e => {
     const notReady = ci.people.filter(p => p.status !== 'ready');
     if (notReady.length && !confirm(`${notReady.length} person(s) not finished. Check in only the others?`)) return;
+    // Owner 14/12: the guests' WhatsApp group. The desk may still check in someone with no WhatsApp, knowingly.
+    const noGroup = ci.groupStep ? ci.people.filter(p => p.status === 'ready' && !p.group) : [];
+    if (noGroup.length && !confirm(`${noGroup.map(p => p.name).join(', ')}: the WhatsApp group invitation was not opened.\n\nAsk the guest to tap "Join the group on WhatsApp" on their phone.\n\nCheck in anyway (no WhatsApp)?`)) return;
     e.target.disabled = true;
     try {
       const r = await call('ci_validate', { sid: ci.sid, partial: notReady.length > 0 });
@@ -501,7 +505,7 @@ function poll(ci, call, rerender) {
     try {
       const r = await call('ci_status', { sid: ci.sid });
       const key = JSON.stringify([r.people, r.state]);
-      ci.state = r.state; ci.error = '';
+      ci.state = r.state; ci.error = ''; ci.groupStep = !!r.groupStep;
       for (const p of r.people) {
         if (p.photo && ci.photoIds?.[p.pid] !== p.photo) {
           (ci.photoIds = ci.photoIds || {})[p.pid] = p.photo;

@@ -165,7 +165,22 @@ Object.assign(T.id, { staffTitle: 'Ponsel staf', staffName: 'Nama', staffText: '
   idCard: 'Kartu identitas (tidak wajib)', idHelp: 'KTP atau paspor Anda, jika mau. Boleh dilewati.', idNumber: 'Nomor KTP atau paspor',
   staffDone: 'Ponsel ini adalah ponsel staf Anda: pindai kode QR di meja untuk memesan dengan tagihan staf Anda.',
   idShoot: 'Foto kartu identitas Anda', waStaff: 'Tidak wajib. Nomor Anda dengan kode negara, misalnya +62 812 3456 789.' });
+// Owner 14/12: many guests never opened the group link the robot sends. The page now has its own button to the group
+// (through group.html, which notes the opening) and the guest's side is finished only once the invitation was opened.
+// Someone with no WhatsApp tells the reception, which can still check them in.
+Object.assign(T.en, { groupTitle: "Guests' WhatsApp group", groupHelp: 'Events, Family Dinner and boat trips are announced there. Tap the button, tap "Join group" in WhatsApp, then come back to this page.',
+  groupJoin: 'Join the group on WhatsApp', groupOk: 'Group invitation opened ✓', mGroup: 'the WhatsApp group (tap "Join the group on WhatsApp")', noWa: 'No WhatsApp? Tell the reception.' });
+Object.assign(T.id, { groupTitle: 'Grup WhatsApp tamu', groupHelp: 'Acara, Family Dinner dan trip perahu diumumkan di sana. Ketuk tombolnya, ketuk "Gabung ke grup" di WhatsApp, lalu kembali ke halaman ini.',
+  groupJoin: 'Gabung grup di WhatsApp', groupOk: 'Undangan grup dibuka ✓', mGroup: 'grup WhatsApp (ketuk "Gabung grup di WhatsApp")', noWa: 'Tidak punya WhatsApp? Beri tahu resepsionis.' });
+Object.assign(T.fr, { groupTitle: 'Groupe WhatsApp des voyageurs', groupHelp: 'Les événements, le Family Dinner et les sorties en bateau y sont annoncés. Appuyez sur le bouton, puis sur « Rejoindre le groupe » dans WhatsApp, et revenez sur cette page.',
+  groupJoin: 'Rejoindre le groupe sur WhatsApp', groupOk: 'Invitation au groupe ouverte ✓', mGroup: 'le groupe WhatsApp (appuyez sur « Rejoindre le groupe sur WhatsApp »)', noWa: 'Pas de WhatsApp ? Dites-le à la réception.' });
+Object.assign(T.es, { groupTitle: 'Grupo de WhatsApp de huéspedes', groupHelp: 'Allí se anuncian los eventos, el Family Dinner y las salidas en barco. Toca el botón, toca «Unirme al grupo» en WhatsApp y vuelve a esta página.',
+  groupJoin: 'Unirme al grupo en WhatsApp', groupOk: 'Invitación al grupo abierta ✓', mGroup: 'el grupo de WhatsApp (toca «Unirme al grupo en WhatsApp»)', noWa: '¿Sin WhatsApp? Avisa en recepción.' });
+Object.assign(T.zh, { groupTitle: '住客 WhatsApp 群', groupHelp: '活动、Family Dinner 和乘船信息都会在群里通知。请点按按钮，在 WhatsApp 中点按“加入群组”，然后回到此页面。',
+  groupJoin: '在 WhatsApp 加入群', groupOk: '已打开群邀请 ✓', mGroup: 'WhatsApp 群（请点按“在 WhatsApp 加入群”）', noWa: '没有 WhatsApp？请告诉前台。' });
 const isStaff = () => !!(st.session && st.session.kind === 'staff');
+/** The group step is asked when the server says so (a newer script) and never for a staff phone. */
+const groupAsked = () => !!st.groupStep && !!st.groupUrl && !isStaff();
 const t = (k, vars = {}) => (T[st.lang][k] ?? T.en[k]).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? '');
 const fmtDate = ymd => {
   if (!ymd) return '';
@@ -195,6 +210,8 @@ async function hello(join = false) {
     const was = st.mode;
     st.mode = r.mode; st.session = r.session || st.session; st.guest = r.guest || null;
     if (r.waDesk !== undefined) st.waDesk = r.waDesk;
+    if (r.groupStep !== undefined) { st.groupStep = !!r.groupStep; st.groupUrl = r.groupUrl || ''; }
+    const groupBefore = !!(st.me && st.me.group);
     if (r.me && st.me && r.me.pid === st.me.pid && r.me.whatsapp && !st.whatsapp.replace(/[^0-9]/g, '')) {
       st.whatsapp = '+' + r.me.whatsapp; // filled by the WhatsApp robot
       const wa = document.querySelector('#whatsapp');
@@ -209,10 +226,14 @@ async function hello(join = false) {
     if (r.mode === 'known' && was === 'session') st.justDone = true;
     if (r.mode !== was || r.mode !== 'session' || !document.querySelector('#form')) render();
     // Seb 09/12: back from WhatsApp and the robot has linked the number → finish by itself, or say what is missing.
+    const groupNow = groupAsked() && !!(st.me && st.me.group);
+    const gk = document.querySelector('#groupOk'); if (gk) gk.hidden = !groupNow;
     if (st.waWent && r.mode === 'session' && st.me && st.me.whatsapp && !st.finished && document.querySelector('#form')) {
       st.waWent = false;
       finish();
     }
+    // Owner 14/12: the group invitation has just been opened (from this page or from the robot's message) → same.
+    else if (groupNow && !groupBefore && r.mode === 'session' && !st.finished && document.querySelector('#form')) finish();
     else updateStatus();
   } catch (e) {
     if (!e.network) { st.error = e.message; if (st.mode === 'loading') { st.mode = 'error'; render(); } }
@@ -281,6 +302,12 @@ function render() {
         <p class="waok" id="waOk" ${st.whatsapp.replace(/[^0-9]/g, '') && st.me && st.me.whatsapp ? '' : 'hidden'}>${esc(t('waLinked'))}</p>
         <input type="tel" id="whatsapp" inputmode="tel" autocomplete="tel" placeholder="+…" maxlength="24" value="${esc(st.whatsapp)}">
       </div>
+      ${groupAsked() ? `<div class="card" id="groupCard"><h2>${esc(t('groupTitle'))}</h2>
+        <p class="muted" style="font-size:.95rem">${esc(t('groupHelp'))}</p>
+        <a class="btn wabtn" id="groupJoin" target="_blank" rel="noopener" href="${esc(st.groupUrl)}">${esc(t('groupJoin'))}</a>
+        <p class="waok" id="groupOk" ${st.me && st.me.group ? '' : 'hidden'}>${esc(t('groupOk'))}</p>
+        <p class="muted" style="font-size:.9rem;margin:.5rem 0 0">${esc(t('noWa'))}</p>
+      </div>` : ''}
       <div id="missing"></div>
       <button type="button" class="btn go" id="done">${esc(t('done'))}</button>
       <div class="saved" id="saved"></div>
@@ -349,6 +376,7 @@ async function finish() {
   if (!st.who || (st.who === 'other' && !st.name.trim())) miss.push(t('mName'));
   if (!(st.me && st.me.photo)) miss.push(t('mPhoto'));
   if (!st.passport) miss.push(t('mNumber'));
+  if (groupAsked() && !(st.me && st.me.group)) miss.push(t('mGroup'));
   if (miss.length) {
     $('#missing').innerHTML = `<div class="note warn">${esc(t('missing', { what: miss.join(', ') }))}</div>`;
     $('#missing').scrollIntoView({ behavior: 'smooth', block: 'center' });
