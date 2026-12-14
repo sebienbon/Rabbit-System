@@ -371,3 +371,49 @@ test('owner 13/12: a stay on an extension booking carries the people checked in 
   r = env.call({ action: 'hk_bills', token });
   assert.deepStrictEqual(r.stays[0].names, ['Natasha screpante', 'Nina serena downes']);
 });
+
+test('owner 14/12: Nina has her own booking: off Natasha\'s line, on her own; Out ends her check-in today; WhatsApp from the check-in', () => {
+  const env = env0([
+    { bookId: '97580330', name: 'Natasha screpante', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'departure', arrival: YEST, departure: TODAY, guests: 2 },
+    { bookId: '97595566', name: 'Nina serena downes', room: 'Single Room', roomId: '353950', unitId: '1', kind: 'departure', arrival: YEST, departure: TODAY, guests: 1 }]);
+  const token = login(env, 'ayu');
+  const ci = (pid, name, dep, wa) => env.book['CI_Guests'].appendRow([new Date(), 'CI1', '97374031', 'Natasha screpante', name, 'Double inside building', AGO3, dep, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(Date.now() - 4 * 86400000), 'en', pid, wa]);
+  ci('P1', 'Natasha screpante', TODAY, '+61459553667'); ci('P2', 'Nina serena downes', TOMORROW, '+61488163705');
+  env.call({ action: 'ex_recent', token });
+  const log = env.book['EX_Log'];
+  log.appendRow([new Date(), 'reception', 'K', '97374031', '97580330', 'Natasha screpante', 'Double inside building', 'Passion', YEST, TODAY, 1, 297000, 'live']);
+  // booked "from tomorrow" then moved by hand in Beds24 to last night: the booking in the house wins
+  log.appendRow([new Date(), 'room change', 'K', '97374031', '97595566', 'Nina serena downes', 'Single Room', '', TOMORROW, TOMORROW, 1, 131220, 'live']);
+  let r = env.call({ action: 'hk_day', token, fresh: true });
+  assert.deepStrictEqual(r.departures.map(x => [x.name, x.names]), [['Natasha screpante', ['Natasha screpante']], ['Nina serena downes', ['Nina serena downes']]]);
+  const b = env.call({ action: 'hk_bills', token });
+  assert.deepStrictEqual(b.stays.map(x => x.names), [['Natasha screpante'], ['Nina serena downes']], 'two bills, each under her own booking');
+  r = env.call({ action: 'hk_mark', token, type: 'out', bookId: '97595566' });
+  assert.ok(r.ok, JSON.stringify(r));
+  const rows = env.book['CI_Guests'].data;
+  assert.deepStrictEqual([String(rows[1][7]), String(rows[2][7])], [TODAY, TODAY], 'Nina\'s check-in ends today, not tomorrow');
+});
+
+test('owner 14/12: a room change is one line (Changing room today), not a departure plus an arrival', () => {
+  const env = env0([
+    { bookId: '300', name: 'Tom Berg', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'departure', arrival: AGO3, departure: TODAY, guests: 2 },
+    { bookId: '901', name: 'Tom Berg', room: 'Tree House', roomId: '460595', unitId: '2', kind: 'arrival', arrival: TODAY, departure: TOMORROW, guests: 2 },
+    { bookId: '700', name: 'Ana Lopez', room: 'Bola Bola', roomId: '1', unitId: '1', kind: 'stay', arrival: AGO3, departure: TOMORROW, guests: 2 },
+    { bookId: '902', name: 'Marco De Luca', room: 'Tree House', roomId: '460595', unitId: '3', kind: 'arrival', arrival: TODAY, departure: TOMORROW, guests: 1 }]);
+  const token = login(env, 'ayu');
+  env.book['CI_Guests'].appendRow([new Date(), 'CI1', '300', 'Tom Berg', 'Tom Berg', 'Double', AGO3, TOMORROW, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(Date.now() - 4 * 86400000), 'en', 'P1', '']);
+  env.book['CI_Guests'].appendRow([new Date(), 'CI2', '700', 'Ana Lopez', 'Ana Lopez', 'Bola', AGO3, TOMORROW, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(Date.now() - 4 * 86400000), 'en', 'P2', '']);
+  env.book['CI_Guests'].appendRow([new Date(), 'CI2', '902', 'Marco De Luca', 'Marco De Luca', 'Tree House', AGO3, TOMORROW, '', 'X', 'ph', '', 'checked in', 'Ayu', new Date(Date.now() - 4 * 86400000), 'en', 'P3', '']);
+  env.call({ action: 'ex_recent', token });
+  env.book['EX_Log'].appendRow([new Date(), 'booking moved', 'K', '300', '901', 'Tom Berg', 'Tree House', '2', TODAY, TOMORROW, 1, 0, 'live']);
+  env.book['EX_Log'].appendRow([new Date(), 'room change', 'K', '700', '902', 'Marco De Luca', 'Tree House', '', TODAY, TOMORROW, 1, 100000, 'live']);
+  const r = env.call({ action: 'hk_day', token, fresh: true });
+  assert.deepStrictEqual(r.departures.map(x => x.name), [], 'the booking Tom leaves is not a departure');
+  assert.deepStrictEqual(r.changes.map(x => [x.name, x.fromRoom, x.room, x.oldBookId || '', x.person, x.fromName]),
+    [['Marco De Luca', 'Bola Bola', 'Tree House', '', true, 'Ana Lopez'], ['Tom Berg', 'Double inside building', 'Tree House', '300', false, 'Tom Berg']]);
+  assert.deepStrictEqual(r.stays.map(x => x.names), [['Ana Lopez']]);
+  const m = env.call({ action: 'hk_mark', token, type: 'out', bookId: '300' }); // old room empty
+  assert.ok(m.ok, JSON.stringify(m));
+  assert.ok(m.changes.find(x => x.name === 'Tom Berg').at);
+  assert.strictEqual(String(env.book['CI_Guests'].data[1][7]), TOMORROW, 'Tom stays: his check-in is not ended');
+});

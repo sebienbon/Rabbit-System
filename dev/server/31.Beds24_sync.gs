@@ -566,7 +566,7 @@ var B24 = (function () {
     return (Array.isArray(list) ? list : []).filter(function (b) { return !cancelled_(b); }).map(function (b) {
       return { bookId: String(b.bookId), name: guestName0_(b), room: roomName_(b), arrival: String(b.firstNight),
         departure: ymd_(addDays_(Utilities.parseDate(String(b.lastNight), TS_TZ, 'yyyy-MM-dd'), 1)),
-        guests: (Number(b.numAdult) || 0) + (Number(b.numChild) || 0) || 1, noShow: noShow_(b), channel: channel_(b) || '' };
+        guests: (Number(b.numAdult) || 0) + (Number(b.numChild) || 0) || 1, noShow: noShow_(b), channel: /setbooking/i.test(channel_(b)) ? 'Reception' : channel_(b) || '' };
     }).sort(function (a, b) { return a.arrival < b.arrival ? -1 : a.arrival > b.arrival ? 1 : a.name < b.name ? -1 : 1; });
   }
   /**

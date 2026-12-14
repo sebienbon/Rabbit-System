@@ -379,3 +379,18 @@ test('owner 13/12: extend one person alone after the stay (Nina after Natasha), 
   const row = env.book['CI_Guests'].data[2];
   assert.deepStrictEqual([String(row[2]), row[5], String(row[7])], ['100', 'Double inside building', plus(TOMORROW, 2)], 'still on the booking tonight, her last day moved');
 });
+
+test('owner 14/12: Change room is for tonight by default; the first night can be any day up to the end of the stay', () => {
+  const env = couple({ booking: { roomId: '353330', unitId: '2', numAdult: 2, lastNight: plus(TODAY, 2) }, rooms: { '353950': { avail: 1, price: 100000 } } });
+  const token = login(env, 'ayu');
+  let o = env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P2' }).options;
+  assert.deepStrictEqual([o.firstNight, o.departure, o.nights], [TODAY, plus(TODAY, 3), 3]);
+  o = env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P2', first: TOMORROW }).options;
+  assert.deepStrictEqual([o.firstNight, o.departure, o.nights], [TOMORROW, plus(TODAY, 3), 2]);
+  assert.strictEqual(env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P2', first: plus(TODAY, 4) }).error, 'bad_first');
+  assert.strictEqual(env.call({ action: 'ex_move_options', token, bookId: '100', pid: 'P2', first: plus(TODAY, -1) }).error, 'bad_first');
+  const r = env.call({ action: 'ex_move', token, bookId: '100', pid: 'P2', first: TOMORROW, until: plus(TODAY, 3), choice: 'room353950', rid: 'f1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual([env.created[0].firstNight, env.created[0].lastNight], [TOMORROW, plus(TODAY, 2)]);
+  assert.strictEqual(String(env.book['CI_Guests'].data[2][2]), '100', 'not tonight: she stays on the booking until then');
+});

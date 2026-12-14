@@ -168,7 +168,7 @@ var HK = (function () {
       var d = typeof CHECKIN !== 'undefined' && CHECKIN.phone ? CHECKIN.phone(raw) : String(raw || '').replace(/[^0-9]/g, '');
       if (d && !seen[d]) { seen[d] = true; out.push({ label: label, number: d, lang: WA_LANG[String(lang || '')] ? String(lang) : 'en' }); }
     }
-    var mine = guests.filter(function (r) { return String(r[2]) === b.bookId && String(r[12]) === 'checked in'; });
+    var mine = rowsOf_(b, guests).map(function (x) { return x.r; }).filter(function (r) { return String(r[12]) === 'checked in'; });
     mine.sort(function (x, y) { return (String(y[4]) === String(y[3])) - (String(x[4]) === String(x[3])); }); // the booking's own name first
     mine.forEach(function (r) { add(String(r[4]), '+' + String(r[17] || '').replace(/[^0-9]/g, ''), r[15]); });
     add(b.name + ' (Beds24)', b.phone);
@@ -207,11 +207,26 @@ var HK = (function () {
     deskUser_(body, ui);
     var now = new Date(), today = ymd_(now), list = house_(today, !!body.fresh), marks = marks_(today), map = unitMap_();
     var everyone = values_(GUESTS, 18);
+    setHere_(today, list);
     function line(b, type) {
       var p = place_(b, map), k = marks[b.bookId + '|' + type];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, guests: b.guests, arrival: b.arrival, departure: b.departure,
-        at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '', names: namesOf_(b, everyone) };
+        at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '', names: namesOf_(b, everyone), next: nextOf_(b, everyone) };
     }
+    // Changing room today (owner 14/12): not a departure plus an arrival. An arrival that continues a stay (the next
+    // booking of a chain in another room, or one person's own booking) is one line; the booking it continues, when it
+    // ends today, is not listed as leaving (oldBookId: its Out tells the housekeeping the old room is empty).
+    var mvT = movesAll_(), rootId = function (x) { return rootOf_(x.bookId) || x.bookId; }, hidden = {};
+    var changes = list.filter(function (a) { return a.kind === 'arrival' && !a.house && (mvT[a.bookId] || rootOf_(a.bookId)); }).map(function (a) {
+      var person = mvT[a.bookId], from = person ? person.from : rootOf_(a.bookId);
+      var olds = list.filter(function (x) { return x.bookId !== a.bookId && !x.house && rootId(x) === from; });
+      var old = olds.filter(function (x) { return x.kind === 'departure'; })[0] || olds[0] || null;
+      var l = line(a, 'in'), op = old ? place_(old, map) : null, k = null;
+      if (!person && old && old.kind === 'departure') { hidden[old.bookId] = true; l.oldBookId = old.bookId; k = marks[old.bookId + '|out']; }
+      l.at = k ? iso_(k.at) : null; l.by = k ? k.by : '';
+      l.fromRoom = op ? op.room : ''; l.fromUnit = op ? String(op.unit) : ''; l.fromName = old ? old.name : ''; l.person = !!person;
+      return l;
+    });
     var byName = function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; };
     var due = due_(today), guests = values_(GUESTS, 18);
     var stays = list.filter(function (b) { return b.kind === 'stay'; }).map(function (b) {
@@ -219,25 +234,58 @@ var HK = (function () {
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure, names: namesOf_(b, guests),
         guests: b.guests || 1, due: due ? due.indexOf(b.bookId) >= 0 : null, askedAt: a ? iso_(a.at) : null, askedBy: a ? a.by : '', answer: c ? c.answer : null,
         waFail: marks[b.bookId + '|wafail'] && !a ? marks[b.bookId + '|wafail'].by : '',
-        answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '' };
+        answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '', next: nextOf_(b, guests) };
     }).sort(function (a, b) { return (b.due === true) - (a.due === true) || byName(a, b); });
-    return { today: today, checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due,
+    return { today: today, checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due, changes: changes.sort(byName),
       arrivals: list.filter(function (b) { return b.kind === 'arrival'; }).map(function (b) { return line(b, 'in'); }).sort(byName),
-      departures: list.filter(function (b) { return b.kind === 'departure'; }).map(function (b) { return line(b, 'out'); }).sort(byName) };
+      departures: list.filter(function (b) { return b.kind === 'departure' && !hidden[b.bookId]; }).map(function (b) { return line(b, 'out'); }).sort(byName) };
   }
-  /** The names that can carry a bill for a booking (owner 11/12): its own + the people checked in on it. */
-  var roots_ = null; // booking → first booking of its chain (an extension carries the people checked in on the first one); read once per request
+  // ---------- who is on which booking (owner 14/12) ----------
+  // A check-in row carries the booking number it was made for. A person follows her stay through the bookings made
+  // here: an extension (chain of EX_Log: the rows of the first booking count for all of it) and her own booking after
+  // a room change / an extension alone (EX_Log "room change": she leaves the first booking the day hers starts).
+  var roots_ = null, moves_ = null, here_ = { today: '', inHouse: {} }; // read once per request
   function rootOf_(id) {
     if (roots_ === null) roots_ = typeof EXTEND !== 'undefined' && EXTEND.rootMap ? EXTEND.rootMap() : {};
     return roots_[String(id)] || '';
   }
-  function namesOf_(b, guests) {
-    var names = [b.name], root = rootOf_(b.bookId);
+  function movesAll_() {
+    if (moves_ === null) moves_ = typeof EXTEND !== 'undefined' && EXTEND.moveTargets ? EXTEND.moveTargets() : {};
+    return moves_;
+  }
+  function setHere_(today, list) { here_ = { today: today, inHouse: {} }; list.forEach(function (x) { here_.inHouse[x.bookId] = true; }); }
+  /** The check-in rows of the people on booking b now: [{ r, own }] (own: found through her own booking, by her name). */
+  function rowsOf_(b, guests) {
+    var id = String(b.bookId), root = rootOf_(id) || id, mv = movesAll_(), mine = mv[id], out = [];
     guests.forEach(function (r) {
-      var book = String(r[2]).replace(/^'/, '');
-      if ((book === b.bookId || (root && book === root)) && ['removed', 'cancelled', 'expired'].indexOf(String(r[12])) < 0) [String(r[3]), String(r[4])].forEach(function (n) { if (n && names.indexOf(n) < 0) names.push(n); });
+      if (['removed', 'cancelled', 'expired'].indexOf(String(r[12])) >= 0) return;
+      var book = String(r[2]).replace(/^'/, ''), nk = nameKey_(r[4]);
+      if (!book) return;
+      if (book === id || book === root) {
+        var gone = Object.keys(mv).some(function (n) { // she has her own booking now
+          var m = mv[n];
+          return n !== id && (m.from === book || m.from === root) && nk && nameKey_(m.guest) === nk && (m.first <= here_.today || here_.inHouse[n]);
+        });
+        if (!gone) out.push({ r: r, own: false });
+      } else if (mine && nk && nameKey_(mine.guest) === nk && (book === mine.from || rootOf_(book) === mine.from)) out.push({ r: r, own: true });
+    });
+    return out;
+  }
+  /** The names that can carry a bill for a booking (owner 11/12): its own + the people checked in on it. */
+  function namesOf_(b, guests) {
+    var names = [b.name];
+    rowsOf_(b, guests).forEach(function (x) {
+      (x.own ? [String(x.r[4])] : [String(x.r[3]), String(x.r[4])]).forEach(function (n) {
+        if (n && !names.some(function (k) { return k.toLowerCase() === n.toLowerCase(); })) names.push(n);
+      });
     });
     return names;
+  }
+  /** Her own booking that starts later (room change / extension alone booked ahead): shown on the line she is on today. */
+  function nextOf_(b, guests) {
+    var id = String(b.bookId), root = rootOf_(id) || id, mv = movesAll_();
+    return Object.keys(mv).filter(function (n) { return n !== id && mv[n].from === root && mv[n].first > here_.today && !here_.inHouse[n]; })
+      .map(function (n) { return { bookId: n, name: mv[n].guest, first: mv[n].first }; });
   }
   /**
    * Guest bills in groups (owner 11/12): every booking here today (arriving, staying, leaving) with the names that can
@@ -250,8 +298,9 @@ var HK = (function () {
   }
   /** The same for the bar POS (30.UI_api.gs pos_guests, owner 11/12): its open bills in the same groups. */
   function billsInfo() {
-    roots_ = null; // also called by the bar POS (pos_guests)
+    roots_ = null; moves_ = null; // also called by the bar POS (pos_guests)
     var today = ymd_(new Date()), list = house_(today, false), marks = marks_(today), map = unitMap_(), guests = values_(GUESTS, 18);
+    setHere_(today, list);
     var stays = list.map(function (b) {
       return { bookId: b.bookId, names: namesOf_(b, guests), room: place_(b, map).room, departure: b.departure, out: !!marks[b.bookId + '|out'], house: b.house || '' }; // house: 'Volunteer' | 'No booking' (no Beds24 booking)
     });
@@ -285,6 +334,7 @@ var HK = (function () {
         var p = place_(b, unitMap_());
         sheet_(MOVES, MOVES_HEAD).appendRow([now, (body.undo ? 'undo_' : '') + type, id, safe_(b.name), safe_(p.room), safe_(String(p.unit)), safe_(u.name || u.username), today]);
         if (b.house && type === 'out' && !body.undo && b.kind === 'stay' && CHECKIN.setDeparture) CHECKIN.setDeparture(id, today); // leaves before the last day planned
+        if (!b.house && type === 'out' && !body.undo) endStay_(b, today);
         SpreadsheetApp.flush();
       }
     } finally { l.releaseLock(); }
@@ -292,6 +342,24 @@ var HK = (function () {
     return day({ token: body.token }, ui);
   }
 
+  /**
+   * Out (owner 14/12, Nina): the check-in of the people of this booking ends today, whatever was planned (a booking
+   * shortened by hand in Beds24). Not when the stay goes on in another booking (room change, extension), and not for a
+   * person whose own booking starts later.
+   */
+  function endStay_(b, today) {
+    try {
+      if (typeof CHECKIN === 'undefined' || !CHECKIN.endStay) return;
+      var list = house_(today, false), root = rootOf_(b.bookId) || b.bookId, mv = movesAll_();
+      setHere_(today, list);
+      if (list.some(function (x) { return x.bookId !== b.bookId && (rootOf_(x.bookId) || x.bookId) === root && String(x.departure) > today; })) return;
+      var pids = rowsOf_(b, values_(GUESTS, 18)).map(function (x) { return x.r; }).filter(function (r) {
+        var nk = nameKey_(r[4]);
+        return String(r[12]) === 'checked in' && !Object.keys(mv).some(function (n) { return n !== String(b.bookId) && nameKey_(mv[n].guest) === nk && mv[n].first >= today; });
+      }).map(function (r) { return String(r[16]); });
+      CHECKIN.endStay(pids, today);
+    } catch (e) { console.error(e); }
+  }
   function stay_(id, today) {
     function find(fresh) { return house_(today, fresh).filter(function (x) { return x.bookId === id && x.kind === 'stay'; })[0]; }
     return find(false) || find(true);
@@ -507,7 +575,7 @@ var HK = (function () {
 
   function handle(body, ui) {
     var a = String(body.action);
-    roots_ = null;
+    roots_ = null; moves_ = null;
     if (a === 'hk_moves') return moves(body);
     if (a === 'hk_day') return day(body, ui);
     if (a === 'hk_bills') return bills(body, ui);

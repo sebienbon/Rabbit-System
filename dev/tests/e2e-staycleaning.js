@@ -82,13 +82,12 @@ const T = ymd(Date.now()), AGO = ymd(Date.now() - 3 * 86400000), TM = ymd(Date.n
     assert.strictEqual(f.stays.find(s => s.bookId === '95817014').cleaning, 'yes');
     step('the Staff App feed says yes');
 
-    await desk.click('#ciReload');
+    await desk.click('#refreshBtn'); await desk.waitForSelector('#refreshBtn:not(.spin)');
     await desk.waitForSelector('text=Yes, clean · the guest answered');
     await desk.screenshot({ path: shots + '/stay-desk-2.png' });
     step('the desk shows her answer');
 
     // the other guest answered "no" in WhatsApp: the receptionist notes it
-    await desk.click('#ciStays summary');
     await desk.click('[data-clean="no"][data-id="95811650"]');
     await desk.waitForSelector('text=No cleaning');
     assert.strictEqual(srv.env.call({ action: 'hk_moves', key, date: T }).stays.find(s => s.bookId === '95811650').cleaning, 'no');

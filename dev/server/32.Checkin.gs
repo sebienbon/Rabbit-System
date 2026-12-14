@@ -284,6 +284,16 @@ var CHECKIN = (function () {
     });
     return n;
   }
+  /** Out at the desk (owner 14/12): the stay of these people ends today (their phone stops ordering, the photo clock starts). */
+  function endStay(pids, day) {
+    day = date_(day); var ids = (pids || []).map(String), n = 0;
+    if (!day || !ids.length) return 0;
+    rows_().forEach(function (r) {
+      if (ids.indexOf(String(r[C.pid])) < 0 || String(r[C.status]) !== ST.done || staffRow_(r) || !(cellYmd_(r[C.dep]) > day)) return;
+      var ch = {}; ch[C.dep] = day; ch[C.photoDel] = addDays_(day, PHOTO_DAYS); setCells_(r.rowNo, ch); n++;
+    });
+    return n;
+  }
   function houseUntil(body, ui) {
     deskUser_(body, ui);
     var id = text_(body.bookId, 20), until = date_(body.until), today = ymd_(new Date());
@@ -393,6 +403,7 @@ var CHECKIN = (function () {
     // the people are already checked in on the first booking. Made here: EX_Log says which one. Made by hand in
     // Beds24: same booking name, a check-in that ends the day this booking starts (or later).
     var roots = typeof EXTEND !== 'undefined' && EXTEND.rootMap ? EXTEND.rootMap() : {};
+    var own = typeof EXTEND !== 'undefined' && EXTEND.moveTargets ? EXTEND.moveTargets() : {}; // one person's own booking (room change)
     return { today: ymd_(today), arrivals: list.map(function (b) {
       var id = String(b.bookId), root = roots[id];
       b.checkedIn = done[id] || (root && done[root]) || [];
@@ -403,6 +414,7 @@ var CHECKIN = (function () {
         if (!same.length) same = byName.filter(function (x) { return k && x.own === k && x.book !== id && x.dep > String(b.arrival); });
         if (same.length) { b.checkedIn = same.map(function (x) { return x.name; }); b.extensionOf = same[0].book; }
       }
+      if (own[id] && b.checkedIn.length && !b.extensionOf) b.extensionOf = own[id].from;
       return b;
     }) };
   }
@@ -797,7 +809,7 @@ var CHECKIN = (function () {
     throw err_('unknown_action', 'Unknown action');
   }
   return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
-    peopleOf: peopleOf, peopleByName: peopleByName, setRoom: setRoom, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
+    peopleOf: peopleOf, endStay: endStay, peopleByName: peopleByName, setRoom: setRoom, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
     actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 

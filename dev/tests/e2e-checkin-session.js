@@ -39,7 +39,7 @@ const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
     // the session ends on the server (expired, or closed elsewhere)
     Object.keys(env.props).filter(k => k.startsWith('UIS_')).forEach(k => delete env.props[k]);
-    await desk.click('#ciReload');
+    await desk.click('#refreshBtn'); await desk.waitForSelector('#refreshBtn:not(.spin)');
     await desk.waitForSelector('#ciRelog');
     assert.doesNotMatch(await desk.textContent('.ci'), /Session expired/);
     step('session ended: "Log in again" instead of an error that stays');

@@ -33,6 +33,7 @@ const POS_KEY = 'rabbitPosUrl';
 const POS_HERE = 'rabbitPosHere';
 const posHere = () => { try { return localStorage.getItem(POS_HERE); } catch { return null; } };
 let posSaved = null;
+let swReg = null; // the service worker registration: asked for a new version on Refresh
 (() => {
   const q = new URLSearchParams(location.search).get('pos');
   if (q === null) return;
@@ -458,6 +459,9 @@ async function renderNow() {
     b.classList.add('spin'); b.disabled = true;
     try {
       const r = await refreshNow();
+      // the Check-in tab reads its lists again too (its own Refresh button is gone, owner 14/12), fresh from Beds24
+      if (ui.ci) Object.assign(ui.ci, { arrivals: null, error: '', errCode: '', hk: null, hkError: '', exRecent: null, exFailed: false, st: null, stError: '', fresh: true });
+      if (swReg) swReg.update().catch(() => {});
       if (r && r.error) ui.notice = `Sheet refreshed, but Beds24 could not be read: ${r.error}`;
       else if (r && r.live === false) ui.notice = 'Refreshed. Beds24 sync is still in test mode: nothing is written yet.';
       else ui.notice = 'Refreshed: Beds24 and the sheet are up to date.';
@@ -561,7 +565,15 @@ async function boot() {
   warnOtherOutboxes({ labels: OP_LABEL, gear: false }).catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     const hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('./sw.js').then(reg => setInterval(() => reg.update().catch(() => {}), 30 * 60000)).catch(() => {});
+    // A new version is looked for every 5 minutes, each time the page comes back to the front, and on Refresh
+    // (owner 14/12: 30 minutes left the desk on the old screen after an update).
+    navigator.serviceWorker.register('./sw.js').then(reg => {
+      swReg = reg;
+      const look = () => reg.update().catch(() => {});
+      setInterval(look, 5 * 60000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+      window.addEventListener('focus', look);
+    }).catch(() => {});
     // A new version took over: reload once nobody is in the middle of something.
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) return;

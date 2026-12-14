@@ -56,13 +56,13 @@ const JPEG = 'data:image/jpeg;base64,' + Buffer.from('fake jpeg').toString('base
     assert.ok(row && row[18] === 'Volunteer', 'CI_Guests line, Kind = Volunteer');
     assert.ok(srv.env.book['New guest'].data.some(r => r[5] === 'Vera Volunteer'), 'her own bill');
     step('checked in: her line says Volunteer, and she has her own bill');
-    await desk.click('#ciReload');
+    await desk.click('#refreshBtn'); await desk.waitForSelector('#refreshBtn:not(.spin)');
     await desk.waitForSelector('text=✓ In');
     await desk.screenshot({ path: shots + '/volunteer-in.png' });
     step('arrival In shown with the Volunteer badge');
     // the next day she is a stay: simulate by moving her arrival back
     row[6] = ymd(Date.now() - 86400000);
-    await desk.click('#ciReload');
+    await desk.click('#refreshBtn'); await desk.waitForSelector('#refreshBtn:not(.spin)');
     await desk.waitForSelector('text=Volunteers and guests without a booking');
     assert.strictEqual(await desk.locator('[data-ex]').count(), 0, 'no Extend for her');
     await desk.click('[data-until]');

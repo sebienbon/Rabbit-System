@@ -27,7 +27,10 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
   const created = [];
   env.ctx.B24 = {
     house: () => [{ bookId: '500', name: 'Natasha Screpante', room: 'Double inside building', roomId: '353330', unitId: '2', kind: 'departure', arrival: AGO2, departure: TODAY, guests: 2, phone: '' },
-      { bookId: '300', name: 'Tom Berg', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'stay', arrival: AGO2, departure: DEP, guests: 2, phone: '+46700000000' }],
+      { bookId: '300', name: 'Tom Berg', room: 'Double inside building', roomId: '353330', unitId: '1', kind: (env.short || []).length ? 'departure' : 'stay', arrival: AGO2, departure: (env.short || []).length ? TODAY : DEP, guests: 2, phone: '+46700000000' }]
+      // the bookings made here show up in Beds24 as arrivals of today
+      .concat(created.filter(f => f.firstNight === TODAY).map(f => ({ bookId: String(9001 + created.indexOf(f)), name: (f.guestFirstName + ' ' + f.guestName).trim(), room: 'Tree House', roomId: f.roomId, unitId: '1',
+        kind: 'arrival', arrival: TODAY, departure: ymd(Date.parse(f.lastNight + 'T04:00:00Z') + DAY), guests: Number(f.numAdult), phone: '' }))),
     units: () => [{ roomId: '353330', room: 'Double inside building', unitId: '1', unit: 'Passion' }, { roomId: '460595', room: 'Tree House', unitId: '1', unit: '1' },
       { roomId: '353328', room: 'Gd Ma Female Dorm', unitId: '1', unit: 'Gd mother 1' }],
     arrivals: () => [],
@@ -66,15 +69,23 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     await desk.waitForSelector('[data-mv="300"]');
     assert.match(await desk.textContent('.ci'), /Natasha Screpante · with Nina Serena Downes/, 'the people checked in show on the line');
     assert.match(await desk.textContent('.ci'), /Tom Berg · with Sara Nilsson/);
-    // tap Sara's name: a panel for her alone, "extend alone after the stay" chosen
+    // tap Sara's name: Change room for her alone, from tonight by default; the first night can be any day up to the end of the stay
     await desk.click('[data-mvname="Sara Nilsson"]');
-    await desk.waitForSelector('text=Extend one person alone');
     await desk.waitForSelector('input[name=mvch]');
-    assert.match(await desk.textContent('.ciex'), /Extend Sara Nilsson alone after/);
+    assert.match(await desk.textContent('.ciex'), /^Change room/);
+    assert.deepStrictEqual([await desk.inputValue('#mvFirst'), await desk.inputValue('#mvUntil')], [TODAY, DEP]);
+    assert.match(await desk.textContent('.ciex'), /from tonight/);
+    await desk.fill('#mvFirst', DEP); await desk.dispatchEvent('#mvFirst', 'change');
+    await desk.waitForSelector('text=an extension alone');
     assert.strictEqual(await desk.inputValue('#mvUntil'), ymd(Date.now() + 4 * DAY));
     await desk.screenshot({ path: shots + '/roomchange-0.png' });
     await desk.click('[data-mvclose]');
-    step('tapping a name opens Extend alone for that person');
+    // Extend on a booking with two people offers "Sara alone": the same panel, from the end of the stay
+    await desk.click('[data-ex="300"]');
+    await desk.click('[data-exone="Sara Nilsson"]');
+    await desk.waitForSelector('text=an extension alone');
+    await desk.click('[data-mvclose]');
+    step('a name opens Change room for that person from tonight; the first night can be chosen; Extend offers "alone"');
     await desk.click('[data-mv="300"]');
     await desk.waitForSelector('text=1. Who?');
     assert.match(await desk.textContent('.ciex'), /Tom Berg.*Sara Nilsson/s);
@@ -94,13 +105,16 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     assert.match(created[0].notes, /Already checked in/);
     const ci = env.book['CI_Guests'].data;
     assert.deepStrictEqual([String(ci[1][2]), String(ci[2][2]), ci[2][5]], ['300', '9001', 'Tree House']);
-    assert.match(await desk.textContent('.ci'), /room change, by Ayu/);
+    await desk.click('[data-mvclose]');
+    const after = await desk.textContent('.ci');
+    assert.match(after, /Changing room today/); assert.match(after, /Sara Nilsson · Double inside building.*\(with Tom Berg\) → Tree House/s);
+    assert.doesNotMatch(after, /Tom Berg · with Sara/, 'Sara is on her own line only');
+    assert.doesNotMatch(after, /Other extensions and room changes/);
     await desk.screenshot({ path: shots + '/roomchange-2.png' });
     step('booked for Sara alone, her check-in follows the new booking, Tom stays on 300');
     // Tom is alone on his booking now: the whole booking moves (Everyone), with the new price
-    await desk.click('[data-mvclose]');
     await desk.click('[data-mv="300"]');
-    await desk.waitForSelector('text=Only one person is checked in');
+    await desk.waitForSelector('text=1. Who?');
     await desk.click('[data-mvp="all"]');
     await desk.waitForSelector('input[name=mvch]');
     assert.match(await desk.textContent('.ciex'), /The whole booking moves from tonight/);
@@ -134,6 +148,15 @@ const TODAY = ymd(Date.now()), AGO2 = ymd(Date.now() - 2 * DAY), DEP = ymd(Date.
     const nina = created[created.length - 1];
     assert.deepStrictEqual([nina.guestFirstName, nina.guestName, nina.firstNight, nina.lastNight], ['Nina Serena', 'Downes', TODAY, TOMORROW]);
     step('leaving today: Nina stays on alone 2 nights in Tree House, full passport name, no new check-in');
+    await desk.click('[data-mvclose]');
+    await desk.waitForSelector('text=Changing room today');
+    const end = await desk.textContent('.ci');
+    assert.match(end, /Nina Serena Downes · Double inside building.*\(with Natasha Screpante\) → Tree House/s);
+    assert.match(end, /Tom Berg · Double inside building.*→ Tree House/s);
+    assert.match(end, /Old room empty/);
+    assert.doesNotMatch(end, /Natasha Screpante · with Nina/, 'Nina is not counted with Natasha any more');
+    await (await desk.$('.ci')).screenshot({ path: shots + '/roomchange-5.png' });
+    step('one line per person: three room changes of today, nobody listed twice');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-roomchange: all good');
   } catch (e) {
