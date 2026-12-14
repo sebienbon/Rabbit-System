@@ -914,3 +914,31 @@ test('line_lost: owner only; Unpaid → Lost in both sheets, same id; never a wa
   r = push(env, boss, op('line_lost', { items: [today], undo: true }));
   assert.strictEqual(r.results[0].error, 'forbidden');
 });
+
+// Owner 14/12: split and merge of guest bills.
+test('bill_move: unpaid lines go to the bill of another guest (split, then merge); paid lines refused; replay harmless; then paid there', () => {
+  const env = freshEnv();
+  const ayu = login(env, 'ayu');
+  openShift(env, ayu);
+  const s = sale(['Nina Downes'], [{ object: 'Laundry', qty: 1, unit: 30000 }, { object: 'Towel', qty: 1, unit: 50000 }], 'Unpaid');
+  push(env, ayu, s);
+  const [a, b] = s.payload.lines.map(l => l.ts);
+  // split: one line to Natasha
+  let r = push(env, ayu, op('bill_move', { items: [a], guest: 'Natasha Screpante' }));
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  assert.deepStrictEqual([findE(env, a)[12], findE(env, a)[13], findE(env, b)[12]], ['Natasha Screpante', 'Unpaid', 'Nina Downes']);
+  assert.match(String(findE(env, a)[16]), /moved from Nina Downes/);
+  assert.strictEqual(findM(env, a)[12], 'Natasha Screpante');
+  // merge: everything, the line already there is left alone (no second "moved from")
+  r = push(env, ayu, op('bill_move', { items: [a, b], guest: 'Natasha Screpante' }));
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  assert.deepStrictEqual(entriesRows(env).filter(x => x[12] === 'Nina Downes').length, 0);
+  assert.strictEqual(String(findE(env, a)[16]).match(/moved from/g).length, 1);
+  // refused: a paid line, no guest
+  assert.strictEqual(push(env, ayu, op('bill_move', { items: [RECENT], guest: 'Natasha Screpante' })).results[0].status, 'rejected');
+  assert.strictEqual(push(env, ayu, op('bill_move', { items: [a], guest: ' ' })).results[0].status, 'rejected');
+  // paid on the new bill
+  r = push(env, ayu, op('settle', { payment: 'Cash', items: [{ oldTs: a, newTs: newTs() }, { oldTs: b, newTs: newTs() }] }));
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  assert.deepStrictEqual(entriesRows(env).filter(x => x[12] === 'Natasha Screpante').map(x => x[13]), ['Cash', 'Cash']);
+});

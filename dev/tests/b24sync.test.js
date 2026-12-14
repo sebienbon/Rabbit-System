@@ -149,3 +149,13 @@ test('a name corrected in Beds24 after the still-to-pay row was written: the Unp
   b.guestFirstName = 'Nina'; b.guestName = 'Downes'; env.ctx.B24.run();
   assert.ok(rows(env).filter(x => x[13] === 'Cash').every(x => x[12] === 'Nina serena downes'));
 });
+
+test('owner 14/12: a room line put on another bill at the desk (bill_move) is not renamed back by the sync', () => {
+  const b = booking('97595566', 'Nina serena downes', 'Single Room', 131220);
+  const env = setup([b]);
+  env.ctx.B24.run();
+  const data = env.book['Entries'].data, i = data.findIndex(x => x[12] === 'Nina serena downes');
+  data[i][12] = 'Natasha screpante'; data[i][16] = 'From Beds24: still to pay · moved from Nina serena downes';
+  env.ctx.B24.run();
+  assert.deepStrictEqual(rows(env).map(x => [x[12], x[13]]), [['Natasha screpante', 'Unpaid']]);
+});

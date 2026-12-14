@@ -65,6 +65,14 @@ export function applyOps(lines, ops, partnerLabels) {
       const part = (v, base) => { const x = { ...base, total: v }; if (base.qty) x.unit = Math.round(v / base.qty * 100) / 100; if (base.cost && base.total) x.cost = round(base.cost * v / base.total); return x; };
       byTs.set(p.newTs, mark({ ...part(p.amount, l), ts: p.newTs, comment: ((l.comment || '') + ' · split').replace(/^ · /, '') }));
       byTs.set(p.ts, mark(part(l.total - p.amount, l)));
+    } else if (op.type === 'bill_move') {    // owner 14/12: unpaid lines to the bill of another guest (split / merge)
+      for (const ts of p.items || []) {
+        const l = byTs.get(String(ts));
+        if (!l || l.type !== 'Income' || l.payment !== 'Unpaid' || !p.guest || l.guest === p.guest) continue;
+        l.comment = ((l.comment || '') + ' · moved from ' + l.guest).replace(/^ · /, '');
+        l.guest = p.guest;
+        mark(l);
+      }
     } else if (op.type === 'line_lost') {    // owner 07/12: unpaid lines never collected (or back to Unpaid with undo)
       for (const ts of p.items || []) {
         const l = byTs.get(String(ts));

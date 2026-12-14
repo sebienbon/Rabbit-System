@@ -650,6 +650,15 @@ function billList(d) {
   }
 }
 
+/** Who can take lines of a bill: first the people with an open bill and the people sleeping here, then everybody known. */
+function moveNames(d, guest) {
+  const seen = new Set([norm(guest)]), out = [];
+  const add = n => { const k = norm(n); if (n && !seen.has(k)) { seen.add(k); out.push(n); } };
+  [...d.unpaid.keys()].forEach(add);
+  ((billInfo.data && billInfo.data.stays) || []).forEach(s => (s.names || []).forEach(add));
+  d.guests.forEach(add);
+  return out.slice(0, 300);
+}
 function renderBill(root, d, guest) {
   const { ui } = d;
   const lines = d.lines.filter(l => l.guest === guest);
@@ -673,6 +682,15 @@ function renderBill(root, d, guest) {
       <button type="submit" class="primary wide">Record payment</button>
       ${canLost(d.user) ? '<p class="muted" style="margin-top:14px">Owner only: <button type="button" class="link" data-lost title="The ticked lines will never be paid: they leave the bill and are counted as a loss, not as money received">Lost · the ticked lines will never be paid</button></p>' : ''}
       <p class="error" role="alert"></p>
+      <div class="billmove" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line, #e6e0f0)">
+        <h3 class="sub">Split or merge this bill</h3>
+        <p class="muted small">The ticked lines go to the bill of another guest. All ticked = the two bills become one; some ticked = this bill is split. Nothing is paid.</p>
+        <div class="inline" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input id="moveTo" list="moveGuests" autocomplete="off" maxlength="60" placeholder="Guest who takes them (type a name)" value="${esc(ui.billMoveTo || '')}" style="flex:1;min-width:220px" aria-label="Guest who takes the ticked lines">
+          <datalist id="moveGuests">${moveNames(d, guest).map(g => `<option value="${esc(g)}"></option>`).join('')}</datalist>
+          <button type="button" class="ghost" data-billmove>Move the ticked lines</button>
+        </div>
+      </div>
     </form>` : unpaid.length ? '' : '<p class="ok-note">Nothing left to pay.</p>'}
     ${others.length ? `<h3 class="sub">Paid (last 3 weeks)</h3><ul class="lines">${others.map(l => lineRow(l, d, { showDay: true })).join('')}</ul>` : ''}
   </section>`;
@@ -690,6 +708,22 @@ function renderBill(root, d, guest) {
       if (!(a > 0 && a < l.total)) { alert(`Type an amount between 1 and ${money(l.total - 1)}`); return; }
       (async () => { await enqueue('line_split', { ts: l.ts, newTs: await nextTs(), amount: a });
         ui.notice = `Line split: ${money(a)} + ${money(l.total - a)}. Tick each one and record its payment.`; ui.billSel = null; d.render(); })();
+    }
+    // owner 14/12: split / merge. The ticked lines go to the bill of another guest.
+    if (b.dataset.billmove !== undefined) {
+      const chosen = unpaid.filter(l => ui.billSel.has(l.ts)), err = root.querySelector('#payForm .error');
+      const typed = (root.querySelector('#moveTo').value || '').replace(/\s+/g, ' ').trim();
+      if (!chosen.length) { err.textContent = 'Tick the lines to move.'; return; }
+      if (!typed) { err.textContent = 'Type or choose the guest who takes these lines.'; return; }
+      // no "still waiting" refusal here: operations reach the sheet in the order they were made
+      const known = d.guests.find(g => norm(g) === norm(typed)), to = known || typed;
+      if (norm(to) === norm(guest)) { err.textContent = 'These lines are already on this bill.'; return; }
+      const total = chosen.reduce((s, l) => s + (l.total || 0), 0), all = chosen.length === unpaid.length;
+      if (!confirm(`${all ? 'MERGE: the whole bill' : 'SPLIT: ' + chosen.length + ' line' + (chosen.length > 1 ? 's' : '')} of ${guest}, Rp ${money(total)}, ${all ? 'goes' : 'go'} to the bill of ${to}${known ? '' : ' (a NEW name: check the spelling)'}.\nNothing is paid now.`)) return;
+      (async () => { await enqueue('bill_move', { items: chosen.map(l => l.ts), guest: to });
+        ui.notice = `${all ? 'Bills merged' : 'Bill split'}: Rp ${money(total)} of ${guest} is now on the bill of ${to}.`;
+        ui.billSel = null; ui.billPay = null; ui.billMoveTo = ''; ui.billGuest = to; d.render(); })();
+      return;
     }
     // owner 07/12: ticked lines that will never be paid → payment type "Lost" (not money received; account "Pertes")
     if (b.dataset.lost !== undefined) {

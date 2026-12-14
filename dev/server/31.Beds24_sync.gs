@@ -372,6 +372,7 @@ var B24 = (function () {
       // bill matches the check-in. A paid row keeps the name it was paid under.
       mine.forEach(function (l) {
         if (l.pay !== PAY_UNPAID || !guest || /^Booking \d+$/.test(guest) || lc_(l.guest) === lc_(guest)) return;
+        if (/· moved from |^moved from /.test(String(l.comment || ''))) return; // put on another bill at the desk (bill_move): stays there
         act('Rename Unpaid line (name changed in Beds24)', b, l.guest + ' → ' + guest + ' (row ' + l.rowNo + ')');
         if (live) {
           ent.sheet.getRange(l.rowNo, E.guest + 1).setValue(safe_(guest));

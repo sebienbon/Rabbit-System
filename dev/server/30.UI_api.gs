@@ -1713,7 +1713,9 @@ var UIAPI = (function () {
       // product: skip it) or a collision with another line (refuse, nothing written).
       rows.forEach(function (r) {
         var ex = ent.row(r[E.ts]);
-        if (ex && (!same_(ex[E.guest], r[E.guest]) || !same_(ex[E.obj], r[E.obj]))) {
+        // a line moved to another bill (bill_move) is still that line: the bar POS may send it again under its first guest
+        var movedFrom = ex && String(ex[E.comment] || '').indexOf('· moved from ' + String(r[E.guest]).replace(/^'/, '')) >= 0;
+        if (ex && ((!same_(ex[E.guest], r[E.guest]) && !movedFrom) || !same_(ex[E.obj], r[E.obj]))) {
           throw apiError_('ts_collision', 'The sheet already has a different line with this id. Nothing was written; check with a manager before entering the sale again.');
         }
       });
@@ -2026,6 +2028,50 @@ var UIAPI = (function () {
      * says who and when. payload: { items: [ts…], note } or { items, undo: true } = back to Unpaid (a mistake).
      * Entries and Entries Manual, every copy of the line. Can be sent again (lines already done are skipped).
      */
+    /**
+     * Owner 14/12: split and merge of guest bills. The ticked Unpaid lines of a bill go to the bill of another guest
+     * (all of them = the two bills are merged; some = the bill is split). Only the guest of the line changes; its id,
+     * price and booking number stay, so the Beds24 sync and the bar POS still follow it. The comment keeps where it
+     * came from. payload: { items: [ts], guest }. Same rule as a payment: the person on shift or a manager.
+     */
+    bill_move: function (op, me) {
+      var p = op.payload || {};
+      parseAt_(op.at);
+      assertCashRight_(me);
+      var to = text_(p.guest, 120, 'Guest').replace(/^'/, '').replace(/\s+/g, ' ').trim();
+      if (!to) throw apiError_('bad_payload', 'Choose the guest who takes these lines');
+      var items = Array.isArray(p.items) ? p.items.map(String) : [];
+      if (!items.length || items.length > 200) throw apiError_('bad_payload', 'Nothing to move');
+      var ent = entries_(), man = manual_();
+      var todo = items.map(function (ts) {
+        var rowNo = ent.byTs[ts];
+        if (!rowNo) throw apiError_('line_not_found', 'A line is no longer in the sheet: refresh and try again');
+        var row = ent.rows[rowNo - 2].slice();
+        if (String(row[E.type]) !== 'Income' || String(row[E.pay]) !== 'Unpaid') throw apiError_('bad_payload', 'Only unpaid lines move to another bill');
+        return { ts: ts, row: row };
+      });
+      var before = [], moved = 0;
+      todo.forEach(function (x) {
+        var from = String(x.row[E.guest]).replace(/^'/, '');
+        if (from === to) return; // already there (the same tap sent twice)
+        before.push(lineOut_(x.row));
+        var comment = (String(x.row[E.comment] || '').replace(/^'/, '') + ' · moved from ' + from).replace(/^ · /, '').slice(0, 300);
+        (ent.all[x.ts] || []).forEach(function (n) {
+          verify_(ent.sheet, n, E.ts + 1, x.ts);
+          ent.sheet.getRange(n, E.guest + 1).setValue(safe_(to));
+          ent.sheet.getRange(n, E.comment + 1).setValue(safe_(comment));
+        });
+        (man.all[x.ts] || []).forEach(function (n) {
+          verify_(man.sheet, n, M.ts + 1, x.ts);
+          man.sheet.getRange(n, M.guest + 1).setValue(safe_(to));
+          man.sheet.getRange(n, M.comment + 1).setValue(safe_(comment));
+        });
+        var row = x.row.map(safe_); row[E.guest] = safe_(to); row[E.comment] = safe_(comment);
+        gearFollowLine_(op, me, x.ts, row, false); // a rental follows the guest who pays it
+        moved++;
+      });
+      return { moved: moved, audit: { before: before } };
+    },
     line_lost: function (op, me) {
       var p = op.payload || {};
       var at = parseAt_(op.at);
