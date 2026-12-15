@@ -89,11 +89,14 @@ test('kasbon (owner 15/12): to yourself is allowed, same limits; never to Boss o
   assert.strictEqual(kasbonRows(env).length, 1);
 });
 
-test('kasbon (owner 15/12): what the person still owes comes off the limit', () => {
+test('kasbon (owner 15/12): what the person still owes comes off the limit only with KB_DEBTS = yes (off for now)', () => {
   const env = env0(20), ayu = login(env, 'ayu');
   openShift(env, ayu);
   const ts = '20261201101010101';
   env.book['Entries'].appendRow(['01/12/2026', 'Income', 'Service', 'Bar', 1, 105000, 105000, '', 'r1@x', 0, 0, '', 'I Nyoman Yasa', 'Unpaid', ts, '', 'Pocari · Bar POS bill #20 (open)']);
+  const off = env.call({ action: 'sf_kasbon_state', token: ayu }).staff.find(x => x.name === 'I Nyoman Yasa');
+  assert.deepStrictEqual([off.owes, off.left], [0, 800000], 'off: the debt does not count');
+  env.ctx.PropertiesService.getScriptProperties().setProperty('KB_DEBTS', 'yes');
   const st = env.call({ action: 'sf_kasbon_state', token: ayu });
   const y = st.staff.find(x => x.name === 'I Nyoman Yasa');
   assert.deepStrictEqual([y.owes, y.left], [105000, 695000]);

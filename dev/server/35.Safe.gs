@@ -6,7 +6,8 @@
  *   - from the 15th of the month (hostel time), at most 800 000 per person in the calendar month;
  *   - more, or earlier, only with an exception the owner / a manager wrote first (who, how much more, until when, why);
  *   - owner 15/12: the person on shift may give a kasbon to himself (same limits; the line says "to himself");
- *   - owner 15/12: what the person still owes (unpaid staff bill, Entries "Unpaid" lines on his name) comes off the limit;
+ *   - what the person still owes (unpaid staff bill, Entries "Unpaid" lines on his name) comes off the limit ONLY when
+ *     the Script Property KB_DEBTS = yes. Owner 15/12: good idea, kept for later, OFF for now (the staff are not used to it);
  *   - owner 15/12: paid from the reception safe ("Extern Cash") by anyone; from Seb's main safe ("Extern Cash" +
  *     "Main safe" in the comment: not in the count of the reception safe), from the shift's box ("Cash"), or by
  *     transfer ("Transfer/Others", "Wise") only by Seb or a manager — the staff see them greyed with "ask the boss";
@@ -82,7 +83,8 @@ var SAFE = (function () {
     var today = ymd_(now), month = month_(now), dayNo = Number(today.slice(8));
     var lines = kasbons_(ctx, month), allows = allows_();
     var names = ctx.staff(), debts = {};
-    var um = ctx.unpaid ? ctx.unpaid(names) : {};
+    var debtsOn = String(PropertiesService.getScriptProperties().getProperty('KB_DEBTS') || '').toLowerCase() === 'yes';
+    var um = debtsOn && ctx.unpaid ? ctx.unpaid(names) : {};
     Object.keys(um).forEach(function (k) { debts[lc_(k)] = um[k]; });
     var staff = names.filter(function (n) { return lc_(n) !== 'boss'; }).map(function (name) {
       var used = lines.filter(function (l) { return lc_(l.obj) === lc_(name); }).reduce(function (s, l) { return s + l.amount; }, 0);
