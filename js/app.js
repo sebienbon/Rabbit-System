@@ -234,7 +234,10 @@ async function renderShift() {
   const wt = await workTabs({ ui, user: ui.user, shift });
   const gear = await gearView();
   const ga = gearAlerts(gear);
-  const tabs = [['checkin', 'Check-in'], ['sell', 'Sell'], ['bills', 'Guest bills', wt.counts.bills], ['expenses', 'Expenses', wt.counts.expenses], ['cash', 'Cash box', wt.counts.cash], ['safe', 'Safe count'], ['partners', 'Partners', wt.counts.partners], ['card', 'Card'], ['bar', 'Bar cash-out'], /* TEMPORARY (bar cash-out) */ ['gear', 'Gear', ga.diffs + ga.late], ['shift', 'This shift', wt.counts.shift], ['close', 'Close shift']];
+  // owner 15/12: the safe count is inside Cash box; on its day (the 1st) or when late, Cash box shows "!"
+  const meSt = await db.get('monthEnd');
+  const safeDue = !!(meSt && meSt.tasks && meSt.tasks.some(t => t.key === 'safe' && !t.done) && (meSt.phase === 'first' || meSt.tone === 'red'));
+  const tabs = [['checkin', 'Check-in'], ['sell', 'Sell'], ['bills', 'Guest bills', wt.counts.bills], ['expenses', 'Expenses', wt.counts.expenses], ['cash', 'Cash box', wt.counts.cash || (safeDue ? '!' : 0)], ['partners', 'Partners', wt.counts.partners], ['card', 'Card'], ['bar', 'Bar cash-out'], /* TEMPORARY (bar cash-out) */ ['gear', 'Gear', ga.diffs + ga.late], ['shift', 'This shift', wt.counts.shift], ['close', 'Close shift']];
   html += `<section class="card shift">
     <div class="shifthead">
       <h2>${mine ? 'Your shift' : `${esc(shift.userName && shift.userName !== shift.user ? shift.userName : nameOf(shift.user))}'s shift`}</h2>
@@ -403,7 +406,8 @@ async function renderShift() {
 
 function bindTabs() {
   main().querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
-    ui.tab = b.dataset.tab; ui.closing = null; ui.editing = ui.deleting = ui.refunding = ui.solving = null; ui.supplyConfirm = false; ui.sellView = ui.commMove = ui.actEdit = null; ui.billPay = ui.billDel = ui.billPayType = null;
+    ui.tab = b.dataset.tab; ui.closing = null;
+    if (ui.tab === 'safe') { ui.tab = 'cash'; ui.cashView = 'safe'; } else if (ui.tab === 'cash') ui.cashView = null; ui.editing = ui.deleting = ui.refunding = ui.solving = null; ui.supplyConfirm = false; ui.sellView = ui.commMove = ui.actEdit = null; ui.billPay = ui.billDel = ui.billPayType = null;
     if (!expenseBusy(ui)) ui.expense = null;
     render();
   });
@@ -556,6 +560,7 @@ async function guideKey() {
   if (t === 'bills') return ui.billGuest ? 'bill' : 'bills';
   if (t === 'close') return ui.closing ? 'closing' : 'close';
   if (t === 'checkin') return ui.ci && ui.ci.sid ? 'checkinsession' : 'checkin';
+  if (t === 'cash' && ui.cashView === 'safe') return 'safe';
   return t;
 }
 async function openGuide(anchor) {

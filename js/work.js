@@ -9,7 +9,7 @@ import { renderCommissions, renderActivities, catalogWithPending, hasFeature } f
 import { renderCheckin } from './checkindesk.js';
 import { renderKasbon, kasbonBusy } from './kasbon.js';
 import { sameExpenses, duplicateText } from './duplicate.js';
-import { renderSafe, safeBusy } from './safe.js';
+import { renderSafe, safeBusy, renderSafeSummary } from './safe.js';
 import { groupBills } from './billgroups.js';
 import { api } from './api.js';
 import { tokenFor } from './auth.js';
@@ -83,6 +83,9 @@ export async function workTabs(ctx) {
     expenses: mine.filter(l => l.type === 'Expense' && l.comment !== 'Refunding' && l.object !== 'Cash Supply').length }, totals: t };
 }
 
+// A new, empty copy of the work area: the listeners of the previous screen (Cash box adds some on the area itself) go away.
+function freshRoot(root) { const r = root.cloneNode(false); root.replaceWith(r); return r; }
+
 export async function renderWork(root, ctx) {
   const d = await load(ctx);
   const tab = ctx.ui.tab || 'sell';
@@ -96,8 +99,14 @@ export async function renderWork(root, ctx) {
   else if (tab === 'bills') renderBills(root, d);
   else if (tab === 'shift') renderShiftLines(root, d);
   else if (tab === 'expenses') renderExpenses(root, d);
+  // owner 15/12: the safe count lives inside Cash box (no tab of its own)
+  else if (tab === 'safe' || (tab === 'cash' && ctx.ui.cashView === 'safe')) {
+    ctx.ui.tab = 'cash'; ctx.ui.cashView = 'safe';
+    root.innerHTML = '<p class="scback"><button class="link" type="button" id="scBack">‹ Back to Cash box</button></p><div id="scHost"></div>';
+    root.querySelector('#scBack').onclick = () => { ctx.ui.cashView = null; renderWork(freshRoot(root), ctx); };
+    await renderSafe(root.querySelector('#scHost'), d);
+  }
   else if (tab === 'cash') await renderCash(root, d);
-  else if (tab === 'safe') await renderSafe(root, d);
   else if (tab === 'partners') await renderPartners(root, d);
   else if (tab === 'card') await renderCard(root, d);
   else if (tab === 'bar') await renderBar(root, d); // TEMPORARY (bar cash-out)
@@ -960,10 +969,13 @@ async function renderCash(root, d) {
           <span class="amt num">${signed(e.diff)}</span><span class="acts">${wait(e)}</span></li>`).join('')}</ul>
           <div class="ctotal"><span>Phantom cash in the box</span><b class="num">${signed(net)}</b></div>` : '<p class="muted">No phantom cash in this shift.</p>'}
       </section>
+      <section class="card" id="scCard"></section>
     </div>
   </div>`;
 
   const kbEl = root.querySelector('#kbCard'); if (kbEl) renderKasbon(kbEl, d);
+  const scEl = root.querySelector('#scCard');
+  if (scEl) renderSafeSummary(scEl, d, () => { ui.cashView = 'safe'; renderWork(freshRoot(root), d); });
   root.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (!b) return;

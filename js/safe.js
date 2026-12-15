@@ -32,7 +32,34 @@ const store = {
 };
 const newId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 
-export const safeBusy = ui => ui.tab === 'safe' && !!(ui.sc && (ui.sc.dirty || ui.sc.confirm || ui.sc.finishing || ui.sc.edit));
+// owner 15/12: no tab of its own any more: it opens inside Cash box (ui.tab 'cash' + ui.cashView 'safe').
+export const inSafeView = ui => ui.tab === 'safe' || (ui.tab === 'cash' && ui.cashView === 'safe');
+export const safeBusy = ui => inSafeView(ui) && !!(ui.sc && (ui.sc.dirty || ui.sc.confirm || ui.sc.finishing || ui.sc.edit));
+
+/** The small card in Cash box (right column, under "In this shift"): last count, or the count in progress. */
+export async function renderSafeSummary(el, d, open) {
+  const { ui } = d;
+  const sc = ui.sc = ui.sc || { st: null, loading: false, error: '', draft: null, edit: null, start: { from: '', second: '', opening: null }, msg: '', dirty: false };
+  const draw = () => {
+    if (!el.isConnected) return;
+    const st = sc.st, cur = st && st.current, last = st && st.history && st.history[0];
+    let body;
+    if (!st) body = sc.error ? `<p class="muted small">${esc(sc.error)}</p>` : '<p class="muted small">Loading…</p>';
+    else if (cur) body = `<p><b>A count is in progress</b> · started by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''}, ${esc(isoWhen(cur.at))}.</p>`;
+    else if (last) body = `<p class="muted">Last count: <b>${esc(tsWhen(last.to))}</b> by ${esc(last.by)}${last.second ? ` with ${esc(last.second)}` : ''}${last.counted != null ? ` · Rp ${money(last.counted)} counted` : ''}${last.status === 'checked' ? ' · checked' : ''}${last.unjustified ? ` · <span class="neg">${last.unjustified} gap${last.unjustified > 1 ? 's' : ''} not explained</span>` : ''}.</p>`;
+    else body = '<p class="muted">No count yet.</p>';
+    el.innerHTML = `<h2>Count of the reception/bar safe</h2>${body}
+      <button class="ghost wide" type="button" data-safeopen>${cur ? 'Continue the count' : 'Count the safe'}</button>`;
+    el.querySelector('[data-safeopen]').onclick = open;
+  };
+  if (!sc.st && !sc.loading) {
+    sc.loading = true; sc.error = '';
+    const token = await tokenFor(d.user.username);
+    api('sf_count_state', { token }, 45000).then(r => { sc.st = r; }).catch(e => { sc.error = e.network ? 'No connection: the count of the safe needs the Internet.' : e.message; })
+      .finally(() => { sc.loading = false; draw(); });
+  }
+  draw();
+}
 
 export async function renderSafe(root, d) {
   const { ui } = d;

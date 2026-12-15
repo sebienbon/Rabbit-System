@@ -70,16 +70,16 @@ const TEXT = {
   },
   safe: {
     en: { title: 'Count of the safe', how: [
-      'The <b>1st of the month at the shift handover (~14:00)</b>: tab <b>Safe count</b>, the two receptionists together (alone if you are alone).',
+      'The <b>1st of the month at the shift handover (~14:00)</b>: tab <b>Cash box</b> › <b>Count the safe</b>, the two receptionists together (alone if you are alone).',
       'This task ticks itself when the count is finished. The month is closed automatically the night after.'] },
     id: { title: 'Hitung brankas', how: [
-      '<b>Tanggal 1 saat ganti shift (~14:00)</b>: tab <b>Safe count</b>, dua resepsionis bersama (sendiri kalau sendirian).',
+      '<b>Tanggal 1 saat ganti shift (~14:00)</b>: tab <b>Cash box</b> › <b>Count the safe</b>, dua resepsionis bersama (sendiri kalau sendirian).',
       'Tugas ini tercentang sendiri kalau hitungan selesai. Bulan ditutup otomatis malam berikutnya.'] },
   },
 };
 // The tab each task opens (needs an open shift: the tabs are there only then).
 const OPENS = { partners: { tab: 'partners', en: 'Open Partners', id: 'Buka Partners' }, commissions: { tab: 'sell', view: 'comm', en: 'Open Commissions', id: 'Buka Commissions' },
-  safe: { tab: 'safe', en: 'Open Safe count', id: 'Buka Safe count' }, unpaid: { tab: 'bills', en: 'Open Guest bills', id: 'Buka Guest bills' } };
+  safe: { tab: 'cash', cashView: 'safe', en: 'Open the safe count', id: 'Buka hitung brankas' }, unpaid: { tab: 'bills', en: 'Open Guest bills', id: 'Buka Guest bills' } };
 
 const W = {
   en: { soon: m => `Tomorrow is the last day of ${m}: you can already start the month-end tasks.`,
@@ -175,7 +175,7 @@ export function bindMonthEnd(getUi, render) {
     if (a === 'lang') { ui.meLang = lang(ui) === 'en' ? 'id' : 'en'; render(); return; }
     if (a === 'go') {
       const go = OPENS[key]; if (!go) return;
-      ui.meOpen = false; ui.tab = go.tab; ui.sellView = go.view || null; ui.billGuest = null; render(); return;
+      ui.meOpen = false; ui.tab = go.tab; ui.cashView = go.cashView || null; ui.sellView = go.view || null; ui.billGuest = null; render(); return;
     }
     if (a !== 'tick' && a !== 'undo') return;
     const note = (document.querySelector(`[data-menote="${key}"]`) || {}).value || ''; // read before any wait
