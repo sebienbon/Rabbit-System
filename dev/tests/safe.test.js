@@ -67,16 +67,19 @@ test('kasbon: staff list, from the 15th, 800 000 a month, written as an Expense 
   assert.strictEqual(over.error, 'over_limit'); assert.match(over.message, /300\.000/);
   assert.ok(give(env, ayu, 'Dewa Ketut Sutama', 300000).ok, 'up to 800 000');
   st = env.call({ action: 'sf_kasbon_state', token: ayu });
-  assert.deepStrictEqual(st.staff.find(s => s.name === 'Dewa Ketut Sutama'), { name: 'Dewa Ketut Sutama', used: 800000, extra: 0, left: 0, exceptions: [], self: false });
+  assert.deepStrictEqual(st.staff.find(s => s.name === 'Dewa Ketut Sutama'), { name: 'Dewa Ketut Sutama', used: 800000, owes: 0, extra: 0, left: 0, exceptions: [], self: false });
   assert.strictEqual(st.given.length, 2);
   assert.strictEqual(env.mails.length, 0, 'no email for a normal kasbon');
 });
 
-test('kasbon: never to yourself, never to Boss or someone not in the list; same id twice = once', () => {
+test('kasbon (owner 15/12): to yourself is allowed, same limits; never to Boss or someone not in the list; same id twice = once', () => {
   const env = env0(20), ayu = login(env, 'ayu');
   openShift(env, ayu);
   const self = give(env, ayu, 'Ayu Lestari', 100000);
-  assert.strictEqual(self.error, 'self');
+  assert.ok(self.ok, JSON.stringify(self));
+  assert.match(kasbonRows(env)[0][15], /^Kasbon · given by Ayu \(to himself\) \[KB-/);
+  assert.strictEqual(give(env, ayu, 'Ayu Lestari', 800000).error, 'over_limit', 'same limit as anyone');
+  kasbonRows(env)[0][15] = 'x'; // keep the count below simple
   assert.strictEqual(give(env, ayu, 'Boss', 100000).error, 'bad_staff');
   assert.strictEqual(give(env, ayu, 'Somebody', 100000).error, 'bad_staff');
   const id = rid();
@@ -84,6 +87,42 @@ test('kasbon: never to yourself, never to Boss or someone not in the list; same 
   const b = env.call({ action: 'sf_kasbon', token: ayu, rid: id, staff: 'I Nyoman Yasa', amount: 200000 });
   assert.ok(a.ok && b.ok && b.already);
   assert.strictEqual(kasbonRows(env).length, 1);
+});
+
+test('kasbon (owner 15/12): what the person still owes comes off the limit', () => {
+  const env = env0(20), ayu = login(env, 'ayu');
+  openShift(env, ayu);
+  const ts = '20261201101010101';
+  env.book['Entries'].appendRow(['01/12/2026', 'Income', 'Service', 'Bar', 1, 105000, 105000, '', 'r1@x', 0, 0, '', 'I Nyoman Yasa', 'Unpaid', ts, '', 'Pocari · Bar POS bill #20 (open)']);
+  const st = env.call({ action: 'sf_kasbon_state', token: ayu });
+  const y = st.staff.find(x => x.name === 'I Nyoman Yasa');
+  assert.deepStrictEqual([y.owes, y.left], [105000, 695000]);
+  const r = give(env, ayu, 'I Nyoman Yasa', 700000);
+  assert.strictEqual(r.error, 'over_limit');
+  assert.match(r.message, /695\.000.*owes Rp 105\.000/);
+  assert.ok(give(env, ayu, 'I Nyoman Yasa', 695000).ok);
+});
+
+test('kasbon (owner 15/12): from the safe for anyone; another payment type only for Seb / a manager', () => {
+  const env = env0(20), ayu = login(env, 'ayu'), boss = login(env, 'boss');
+  openShift(env, ayu);
+  let st = env.call({ action: 'sf_kasbon_state', token: ayu });
+  assert.strictEqual(st.pays[0], 'Extern Cash');
+  assert.ok(st.pays.includes('Cash') && !st.pays.includes('Unpaid') && !st.pays.includes('Paid to Partner'));
+  assert.strictEqual(st.otherPays, false);
+  const no = give(env, ayu, 'I Nyoman Yasa', 100000, { pay: 'Cash' });
+  assert.strictEqual(no.error, 'forbidden'); assert.match(no.message, /ask the boss/);
+  assert.strictEqual(give(env, ayu, 'I Nyoman Yasa', 100000, { pay: 'Bitcoin' }).error, 'bad_payload');
+  st = env.call({ action: 'sf_kasbon_state', token: boss });
+  assert.strictEqual(st.otherPays, true);
+  const r = give(env, boss, 'I Nyoman Yasa', 100000, { pay: 'Cash' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.strictEqual(r.receipt.pay, 'Cash');
+  assert.strictEqual(kasbonRows(env)[0][13], 'Cash');
+  assert.ok(give(env, ayu, 'I Nyoman Yasa', 100000).ok, 'no pay given = the safe');
+  assert.strictEqual(kasbonRows(env)[1][13], 'Extern Cash');
+  st = env.call({ action: 'sf_kasbon_state', token: ayu });
+  assert.strictEqual(st.staff.find(x => x.name === 'I Nyoman Yasa').used, 200000, 'both count in the month');
 });
 
 test('kasbon exception: only Seb / a manager writes it; then more, or earlier, until its day; an email', () => {

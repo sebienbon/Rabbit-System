@@ -3013,6 +3013,8 @@ var UIAPI = (function () {
         catch (e) { console.error(e); }
       },
       people: function () { return readUsers_().map(function (u) { return { username: u.username, name: u.name, author: u.author }; }); },
+      unpaid: unpaidMap_,          // owner 15/12: what each staff still owes comes off the kasbon limit
+      payments: readPayments_,
       tsOf: tsOf_,
       lock: withLock_
     };

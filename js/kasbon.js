@@ -1,5 +1,7 @@
 // Kasbon (owner 02/12): advance on salary, given in cash from the reception safe, in the Cash box tab.
 // From the 15th, at most Rp 800.000 a month per person; more or earlier only with an exception Seb or a manager wrote.
+// owner 15/12: the person on shift may give one to himself; what he still owes comes off the limit; paid from the
+// safe by anyone, any other way only by Seb or a manager (greyed for the staff: "ask the boss").
 // Online only: the server checks the limit on the sheet when the money is given. A receipt is printed to sign by hand.
 import { api } from './api.js';
 import { tokenFor } from './auth.js';
@@ -7,6 +9,7 @@ import { money, parseMoney } from './shift.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dm = ymd => { if (!ymd) return ''; const [y, m, d] = ymd.split('-'); return `${d}/${m}/${y}`; };
+const PAY_NAME = { 'Extern Cash': 'Safe (Extern Cash)', 'Credit / Debit Card': 'Card', 'Transfer/Others': 'Transfer' };
 const newRid = () => 'KB-' + Date.now().toString(36) + '-' + crypto.randomUUID().slice(0, 6);
 
 export const kasbonBusy = ui => !!(ui.kb && ((ui.kb.form && (ui.kb.form.staff || ui.kb.form.amount)) || ui.kb.confirm));
@@ -24,6 +27,7 @@ export function printKasbon(r) {
       <tr><th>Amount</th><td><b>Rp ${money(r.amount)}</b></td></tr>
       ${r.monthTotal ? `<tr><th>Total this month</th><td>Rp ${money(r.monthTotal)}</td></tr>` : ''}
       <tr><th>Given by</th><td>${esc(r.by)}</td></tr>
+      ${r.pay && r.pay !== 'Extern Cash' ? `<tr><th>Paid with</th><td>${esc(PAY_NAME[r.pay] || r.pay)}</td></tr>` : ''}
       ${r.note ? `<tr><th>Note</th><td>${esc(r.note)}</td></tr>` : ''}
       <tr><th>Ref.</th><td>${esc(r.id || '')}</td></tr>
     </table>
@@ -36,7 +40,7 @@ export function printKasbon(r) {
 
 export async function renderKasbon(el, d) {
   const { ui } = d;
-  const kb = ui.kb = ui.kb || { state: null, loading: false, error: '', form: { staff: '', amount: null, note: '' }, confirm: false, allow: null, msg: '' };
+  const kb = ui.kb = ui.kb || { state: null, loading: false, error: '', form: { staff: '', amount: null, note: '', pay: 'Extern Cash' }, confirm: false, allow: null, msg: '' };
   const token = await tokenFor(d.user.username);
   const call = (action, body = {}) => api(action, { token, ...body }, 30000);
   const rerender = () => { if (el.isConnected) renderKasbon(el, d); };
@@ -49,7 +53,9 @@ export async function renderKasbon(el, d) {
   const st = kb.state, f = kb.form;
   const allowed = d.user.role !== 'staff' || (d.shift && d.shift.user === d.user.username);
   const person = st && st.staff.find(s => s.name === f.staff);
-  const left = p => `Rp ${money(p.left)} left${p.used ? ` · had Rp ${money(p.used)}` : ''}${p.extra ? ' · exception' : ''}`;
+  const left = p => `Rp ${money(p.left)} left${p.used ? ` · had Rp ${money(p.used)}` : ''}${p.owes ? ` · owes Rp ${money(p.owes)}` : ''}${p.extra ? ' · exception' : ''}`;
+  if (!f.pay) f.pay = 'Extern Cash';
+  const pays = (st && st.pays) || ['Extern Cash'];
   const rule = st ? (st.open ? `From the ${st.fromDay}th: up to Rp ${money(st.cap)} a month per person.` : `Kasbon starts on the ${st.fromDay}th of the month (up to Rp ${money(st.cap)} per person). Before that, only with an exception from Seb or a manager.`) : '';
 
   el.innerHTML = `<h2>Kasbon <span class="muted small">· advance on salary</span></h2>
@@ -59,11 +65,15 @@ export async function renderKasbon(el, d) {
     ${kb.msg ? `<p class="note ok">${esc(kb.msg)}</p>` : ''}
     ${st && allowed ? `<form id="kbForm" novalidate>
       <label class="field"><span>Who receives it</span>
-        <select id="kbStaff"><option value="">Choose…</option>${st.staff.map(p => `<option value="${esc(p.name)}" ${p.name === f.staff ? 'selected' : ''} ${p.self ? 'disabled' : ''}>${esc(p.name)} — ${p.self ? 'not to yourself' : left(p)}</option>`).join('')}</select></label>
+        <select id="kbStaff"><option value="">Choose…</option>${st.staff.map(p => `<option value="${esc(p.name)}" ${p.name === f.staff ? 'selected' : ''}>${esc(p.name)}${p.self ? ' (you)' : ''} — ${left(p)}</option>`).join('')}</select></label>
       <label class="field money"><span>Amount</span>
         <span class="moneybox"><span class="cur">Rp</span><input id="kbAmount" inputmode="numeric" autocomplete="off" value="${f.amount ? money(f.amount) : ''}"></span></label>
+      <fieldset class="field"><legend>Paid with</legend>
+        <div class="pays">${pays.map(p => { const off = p !== 'Extern Cash' && !st.otherPays; return `<button type="button" class="pay${f.pay === p ? ' on' : ''}" data-kbpay="${esc(p)}" aria-pressed="${f.pay === p}"${off ? ' disabled title="Ask the boss (Seb or a manager)"' : ''}>${esc(PAY_NAME[p] || p)}</button>`; }).join('')}</div>
+        ${st.otherPays ? '' : '<p class="muted small">Another way to pay (cash from the box, transfer…): ask the boss (Seb or a manager).</p>'}
+      </fieldset>
       <label class="field"><span>Note <span class="reqif">optional</span></span><input id="kbNote" maxlength="120" value="${esc(f.note)}"></label>
-      ${kb.confirm ? `<div class="inline warn"><span>Give Rp ${money(f.amount)} to ${esc(f.staff)} from the safe? The receipt prints: both of you sign it, and it goes in the safe.</span>
+      ${kb.confirm ? `<div class="inline warn"><span>Give Rp ${money(f.amount)} to ${esc(f.staff)}${person && person.self ? ' (yourself)' : ''} ${f.pay === 'Extern Cash' ? 'from the safe' : 'paid ' + esc(PAY_NAME[f.pay] || f.pay)}? The receipt prints: ${person && person.self ? 'sign it' : 'both of you sign it'}, and it goes in the safe.</span>
         <button class="primary small" type="submit">Give and print</button><button class="ghost small" type="button" data-kbcancel>Cancel</button></div>`
       : '<button class="ghost wide" type="submit">Give kasbon</button>'}
       <p class="error" role="alert">${person && f.amount > person.left ? `${esc(person.name)} can receive Rp ${money(person.left)} now. More only with an exception from Seb or a manager.` : ''}</p>
@@ -77,6 +87,7 @@ export async function renderKasbon(el, d) {
     if (!b) return;
     if (b.dataset.kbretry !== undefined) { kb.error = ''; kb.state = null; rerender(); }
     else if (b.dataset.kbcancel !== undefined) { kb.confirm = false; rerender(); }
+    else if (b.dataset.kbpay) { if (!b.disabled) { f.pay = b.dataset.kbpay; kb.confirm = false; rerender(); } }
     else if (b.dataset.kbprint) {
       const g = st.given.find(x => x.ts === b.dataset.kbprint);
       if (g) printKasbon({ day: g.day, name: g.name, amount: g.amount, by: (g.comment.match(/given by ([^·\[]+)/) || [])[1]?.trim() || g.by,
@@ -104,8 +115,8 @@ export async function renderKasbon(el, d) {
       if (!kb.confirm) { kb.confirm = true; kb.rid = newRid(); rerender(); return; }
       form.querySelectorAll('button').forEach(x => { x.disabled = true; });
       try {
-        const r = await call('sf_kasbon', { rid: kb.rid, staff: f.staff, amount: f.amount, note: f.note.trim() });
-        kb.state = r.state; kb.form = { staff: '', amount: null, note: '' }; kb.confirm = false;
+        const r = await call('sf_kasbon', { rid: kb.rid, staff: f.staff, amount: f.amount, note: f.note.trim(), pay: f.pay });
+        kb.state = r.state; kb.form = { staff: '', amount: null, note: '', pay: 'Extern Cash' }; kb.confirm = false;
         kb.msg = `Kasbon given: Rp ${money(r.receipt.amount)} to ${r.receipt.name}. Both of you sign the receipt now; it goes in the safe (it is the ticket of this money).`;
         rerender();
         printKasbon(r.receipt);
