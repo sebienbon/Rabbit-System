@@ -107,8 +107,7 @@ test('kasbon (owner 15/12): from the safe for anyone; another payment type only 
   const env = env0(20), ayu = login(env, 'ayu'), boss = login(env, 'boss');
   openShift(env, ayu);
   let st = env.call({ action: 'sf_kasbon_state', token: ayu });
-  assert.strictEqual(st.pays[0], 'Extern Cash');
-  assert.ok(st.pays.includes('Cash') && !st.pays.includes('Unpaid') && !st.pays.includes('Paid to Partner'));
+  assert.deepStrictEqual(st.pays, ['Extern Cash', 'Main safe', 'Cash', 'Transfer/Others']);
   assert.strictEqual(st.otherPays, false);
   const no = give(env, ayu, 'I Nyoman Yasa', 100000, { pay: 'Cash' });
   assert.strictEqual(no.error, 'forbidden'); assert.match(no.message, /ask the boss/);
@@ -121,8 +120,12 @@ test('kasbon (owner 15/12): from the safe for anyone; another payment type only 
   assert.strictEqual(kasbonRows(env)[0][13], 'Cash');
   assert.ok(give(env, ayu, 'I Nyoman Yasa', 100000).ok, 'no pay given = the safe');
   assert.strictEqual(kasbonRows(env)[1][13], 'Extern Cash');
+  assert.strictEqual(give(env, ayu, 'I Nyoman Yasa', 100000, { pay: 'Main safe' }).error, 'forbidden');
+  assert.ok(give(env, boss, 'I Nyoman Yasa', 100000, { pay: 'Main safe' }).ok);
+  assert.deepStrictEqual([kasbonRows(env)[2][13], /· Main safe/.test(kasbonRows(env)[2][15])], ['Extern Cash', true]);
+  assert.strictEqual(give(env, boss, 'I Nyoman Yasa', 100000, { pay: 'Credit / Debit Card' }).error, 'bad_payload', 'no card for a kasbon');
   st = env.call({ action: 'sf_kasbon_state', token: ayu });
-  assert.strictEqual(st.staff.find(x => x.name === 'I Nyoman Yasa').used, 200000, 'both count in the month');
+  assert.strictEqual(st.staff.find(x => x.name === 'I Nyoman Yasa').used, 300000, 'all count in the month');
 });
 
 test('kasbon exception: only Seb / a manager writes it; then more, or earlier, until its day; an email', () => {

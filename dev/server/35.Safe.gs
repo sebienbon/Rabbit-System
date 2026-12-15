@@ -7,8 +7,9 @@
  *   - more, or earlier, only with an exception the owner / a manager wrote first (who, how much more, until when, why);
  *   - owner 15/12: the person on shift may give a kasbon to himself (same limits; the line says "to himself");
  *   - owner 15/12: what the person still owes (unpaid staff bill, Entries "Unpaid" lines on his name) comes off the limit;
- *   - owner 15/12: paid from the safe ("Extern Cash") by anyone; any other payment type (the shift's box "Cash",
- *     transfer…) only by Seb or a manager — the staff see them greyed with "ask the boss";
+ *   - owner 15/12: paid from the reception safe ("Extern Cash") by anyone; from Seb's main safe ("Extern Cash" +
+ *     "Main safe" in the comment: not in the count of the reception safe), from the shift's box ("Cash"), or by
+ *     transfer ("Transfer/Others", "Wise") only by Seb or a manager — the staff see them greyed with "ask the boss";
  *   - written as an Expense line of Entries + Entries Manual: C "Staff", D the person, L the amount, N "Extern Cash"
  *     (the safe, not the shift's box), P "Kasbon · given by … [KB-…]" — the payroll (GAJI › Potongan Kasbon) reads
  *     the month's kasbon per person from there;
@@ -100,10 +101,11 @@ var SAFE = (function () {
   }
 
   /** Ways to pay a kasbon: the safe first, then the other payment types of the sheet (owner 15/12). */
-  var SAFE_PAY = 'Extern Cash';
+  var SAFE_PAY = 'Extern Cash', MAIN_SAFE = 'Main safe';
+  var OTHER_PAYS = ['Cash', 'Transfer/Others', 'Wise'];
   function pays_(ctx) {
-    var list = (ctx.payments ? ctx.payments() : []).filter(function (p) { return p && p !== 'Unpaid' && p !== 'Paid to Partner' && p !== SAFE_PAY; });
-    return [SAFE_PAY].concat(list);
+    var sheet = ctx.payments ? ctx.payments() : [];
+    return [SAFE_PAY, MAIN_SAFE].concat(OTHER_PAYS.filter(function (p) { return sheet.indexOf(p) >= 0; }));
   }
 
   function kasbonState(body, ctx) {
@@ -134,8 +136,8 @@ var SAFE = (function () {
             (p.used || p.owes ? ' (' + [p.used ? 'already ' + rp(p.used) : '', p.owes ? 'owes ' + rp(p.owes) : ''].filter(String).join(', ') + ')' : '') + '.';
         throw err_('over_limit', why + ' More only with an exception from Seb or a manager.');
       }
-      var comment = TAG + ' · given by ' + me.name + (p.self ? ' (to himself)' : '') + (note ? ' · ' + note : '') + ' [' + rid + ']';
-      var line = ctx.addExpense({ at: now, sub: 'Staff', obj: p.name, amount: amount, pay: pay, author: me.author, comment: comment });
+      var comment = TAG + ' · given by ' + me.name + (p.self ? ' (to himself)' : '') + (pay === MAIN_SAFE ? ' · ' + MAIN_SAFE : '') + (note ? ' · ' + note : '') + ' [' + rid + ']';
+      var line = ctx.addExpense({ at: now, sub: 'Staff', obj: p.name, amount: amount, pay: pay === MAIN_SAFE ? SAFE_PAY : pay, author: me.author, comment: comment });
       var after = state_(ctx, me, now);
       if (p.extra || amount > cap_()) {
         ctx.mail('Kasbon with an exception: ' + p.name + ' Rp ' + amount, 'Given by ' + me.name + ' at ' +
@@ -242,7 +244,7 @@ var SAFE = (function () {
         if (m) { source = 'Bar POS'; what = 'service #' + m[1] + (by ? ', taken out' : ', closing'); if (by) who = by[1].trim(); else who = 'Bar POS'; }
         else what = 'bar cash-out written at the reception';
       } else if (r.type === 'Cash-out') { kind = 'desk'; what = 'shift closing'; }
-      else if (r.type === 'Expense' && /^kasbon\b/i.test(r.comment) && /^extern cash$/i.test(r.pay)) {
+      else if (r.type === 'Expense' && /^kasbon\b/i.test(r.comment) && /^extern cash$/i.test(r.pay) && !/main safe/i.test(r.comment)) {
         kind = 'kasbon'; what = 'kasbon to ' + r.obj; var g = r.comment.match(/given by ([^·\[]+)/); if (g) who = g[1].trim();
       } else if (r.type === 'Expense' && r.obj === 'Cash Supply' && /extern cash/i.test(r.pay) && !/main safe/i.test(r.comment)) { kind = 'supply'; what = 'cash supply'; }
       else if (r.type === 'Expense' && /extern cash/i.test(r.pay) && !/main safe/i.test(r.comment)) {
