@@ -1,4 +1,4 @@
-// Kasbon (owner 02/12): advance on salary, given in cash from the reception safe, in the Cash box tab.
+// Kasbon (owner 02/12): advance on salary, given in cash from the reception/bar safe, in the Cash box tab.
 // From the 15th, at most Rp 800.000 a month per person; more or earlier only with an exception Seb or a manager wrote.
 // owner 15/12: the person on shift may give one to himself; what he still owes comes off the limit; paid from the
 // safe by anyone, any other way only by Seb or a manager (greyed for the staff: "ask the boss").
@@ -9,7 +9,7 @@ import { money, parseMoney } from './shift.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dm = ymd => { if (!ymd) return ''; const [y, m, d] = ymd.split('-'); return `${d}/${m}/${y}`; };
-const PAY_NAME = { 'Extern Cash': 'Reception safe', 'Main safe': 'Main safe (Seb)', 'Cash': 'Reception box (cash)', 'Transfer/Others': 'Transfer', 'Wise': 'Wise' };
+const PAY_NAME = { 'Extern Cash': 'Reception/bar safe', 'Main safe': 'Main safe', 'Cash': 'Cash', 'Transfer/Others': 'Transfer', 'Wise': 'Wise' };
 const newRid = () => 'KB-' + Date.now().toString(36) + '-' + crypto.randomUUID().slice(0, 6);
 
 export const kasbonBusy = ui => !!(ui.kb && ((ui.kb.form && (ui.kb.form.staff || ui.kb.form.amount)) || ui.kb.confirm));
@@ -59,7 +59,7 @@ export async function renderKasbon(el, d) {
   const rule = st ? (st.open ? `From the ${st.fromDay}th: up to Rp ${money(st.cap)} a month per person.` : `Kasbon starts on the ${st.fromDay}th of the month (up to Rp ${money(st.cap)} per person). Before that, only with an exception from Seb or a manager.`) : '';
 
   el.innerHTML = `<h2>Kasbon <span class="muted small">· advance on salary</span></h2>
-    <p class="muted">Cash from the <b>reception safe</b> to a staff member, taken from the next salary. ${esc(rule)}</p>
+    <p class="muted">Money to a staff member, taken from the next salary. ${esc(rule)}</p>
     ${kb.loading && !st ? '<p class="muted">Loading…</p>' : ''}
     ${kb.error ? `<p class="error" role="alert">${esc(kb.error)} <button class="link" type="button" data-kbretry>Try again</button></p>` : ''}
     ${kb.msg ? `<p class="note ok">${esc(kb.msg)}</p>` : ''}
@@ -70,10 +70,10 @@ export async function renderKasbon(el, d) {
         <span class="moneybox"><span class="cur">Rp</span><input id="kbAmount" inputmode="numeric" autocomplete="off" value="${f.amount ? money(f.amount) : ''}"></span></label>
       <fieldset class="field"><legend>Paid with</legend>
         <div class="pays">${pays.map(p => { const off = p !== 'Extern Cash' && !st.otherPays; return `<button type="button" class="pay${f.pay === p ? ' on' : ''}" data-kbpay="${esc(p)}" aria-pressed="${f.pay === p}"${off ? ' disabled title="Ask the boss (Seb or a manager)"' : ''}>${esc(PAY_NAME[p] || p)}</button>`; }).join('')}</div>
-        ${st.otherPays ? '' : '<p class="muted small">Main safe, reception box or transfer: ask the boss (Seb or a manager).</p>'}
+        ${st.otherPays ? '' : '<p class="muted small">Main safe, cash or transfer: ask the boss (Seb or a manager).</p>'}
       </fieldset>
       <label class="field"><span>Note <span class="reqif">optional</span></span><input id="kbNote" maxlength="120" value="${esc(f.note)}"></label>
-      ${kb.confirm ? `<div class="inline warn"><span>Give Rp ${money(f.amount)} to ${esc(f.staff)}${person && person.self ? ' (yourself)' : ''} ${f.pay === 'Extern Cash' ? 'from the reception safe' : 'paid with ' + esc(PAY_NAME[f.pay] || f.pay)}? The receipt prints: ${person && person.self ? 'sign it' : 'both of you sign it'}, and it goes in the safe.</span>
+      ${kb.confirm ? `<div class="inline warn"><span>Give Rp ${money(f.amount)} to ${esc(f.staff)}${person && person.self ? ' (yourself)' : ''} ${f.pay === 'Extern Cash' ? 'from the reception/bar safe' : 'paid with ' + esc(PAY_NAME[f.pay] || f.pay)}? The receipt prints: ${person && person.self ? 'sign it' : 'both of you sign it'}, and it goes in the safe.</span>
         <button class="primary small" type="submit">Give and print</button><button class="ghost small" type="button" data-kbcancel>Cancel</button></div>`
       : '<button class="ghost wide" type="submit">Give kasbon</button>'}
       <p class="error" role="alert">${person && f.amount > person.left ? `${esc(person.name)} can receive Rp ${money(person.left)} now. More only with an exception from Seb or a manager.` : ''}</p>

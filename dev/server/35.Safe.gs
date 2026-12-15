@@ -123,7 +123,7 @@ var SAFE = (function () {
     var amount = amount_(body.amount), note = text_(body.note, 120);
     var pay = String(body.pay || SAFE_PAY);
     if (pays_(ctx).indexOf(pay) < 0) throw err_('bad_payload', 'Choose how it is paid');
-    if (pay !== SAFE_PAY && !manager_(me)) throw err_('forbidden', 'Only from the safe. Another way to pay: ask the boss (Seb or a manager).');
+    if (pay !== SAFE_PAY && !manager_(me)) throw err_('forbidden', 'Only from the reception/bar safe. Main safe, cash or transfer: ask the boss (Seb or a manager).');
     return ctx.lock(function () {
       var now = clock_();
       var done = ctx.manualRows().filter(function (r) { return r.comment.indexOf('[' + rid + ']') >= 0; })[0];

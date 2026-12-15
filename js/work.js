@@ -926,11 +926,11 @@ async function renderCash(root, d) {
       </section>
       <section class="card">
         <h2>Cash supply</h2>
-        <p class="muted">Cash taken from the reception safe and put in the box, for change.</p>
+        <p class="muted">Cash taken from the reception/bar safe and put in the box, for change.</p>
         ${allowed ? `<form id="supForm" novalidate>
           <label class="field money"><span>Amount put in the box</span>
             <span class="moneybox"><span class="cur">Rp</span><input id="supAmount" inputmode="numeric" autocomplete="off" value="${sup.amount ? money(sup.amount) : ''}"></span></label>
-          <label class="check small"><input type="checkbox" id="supMain" ${sup.main ? 'checked' : ''}> Taken from the main safe (Seb's), not the reception safe</label>
+          <label class="check small"><input type="checkbox" id="supMain" ${sup.main ? 'checked' : ''}> Taken from the main safe (Seb's), not the reception/bar safe</label>
           ${ui.supplyConfirm ? `<div class="inline warn"><span>Add Rp ${money(sup.amount)} to the box${sup.main ? ', from the MAIN safe' : ''}?</span>
             <button class="primary small" type="submit">Add</button><button class="ghost small" type="button" data-supcancel>Cancel</button></div>`
           : '<button class="ghost wide" type="submit">Add cash supply</button>'}

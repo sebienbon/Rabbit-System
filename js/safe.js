@@ -1,4 +1,4 @@
-// Tab "Safe count" (owner 02/12): the count of the reception safe, at the end of the month (sometimes of the week).
+// Tab "Safe count" (owner 02/12): the count of the reception/bar safe, at the end of the month (sometimes of the week).
 //   1. Blind: the staff type every ticket found in the safe and the cash counted. Nothing of the system is shown.
 //   2. Sent: the first count is kept for ever; the differences with the sheet appear, each with the time, the
 //      person and where it came from (bar POS or reception).
@@ -53,7 +53,7 @@ export async function renderSafe(root, d) {
     rerender();
   };
 
-  let html = `<section class="card safe"><h2>Count of the reception safe</h2>`;
+  let html = `<section class="card safe"><h2>Count of the reception/bar safe</h2>`;
   if (sc.error) html += `<p class="error" role="alert">${esc(sc.error)} <button class="link" type="button" data-sc="retry">Try again</button></p>`;
   if (sc.msg) html += `<p class="note ok">${esc(sc.msg)}</p>`;
   if (sc.finished) html += `<div class="sctip big"><b>Count finished — the corrected count is printing.</b><br>

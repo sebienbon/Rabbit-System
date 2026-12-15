@@ -1,4 +1,4 @@
-// End-to-end (owner 02/12): the count of the reception safe — blind, differences, the staff fix and explain, finish and print.
+// End-to-end (owner 02/12): the count of the reception/bar safe — blind, differences, the staff fix and explain, finish and print.
 // Run: node dev/tests/e2e-safe.js
 const { chromium } = (() => { try { return require('playwright-core'); } catch { return require('playwright'); } })();
 const assert = require('assert');
