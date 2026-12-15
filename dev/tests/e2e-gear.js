@@ -30,7 +30,14 @@ const step = m => console.log('  ✓ ' + m);
   const log = () => book['Gear_Log'].data.slice(1);
   const sg = id => book['SG'].data.find(r => r[0] === id);
   const idle = p => until(async () => /Connected|Terhubung/.test(await p.textContent('#sync')) && !/Sending|Mengirim/.test(await p.textContent('#sync')), 'synced');
-  const tab = async k => { await desk.click(`[data-tab="${k}"]`); await desk.waitForSelector(`[data-tab="${k}"][aria-selected="true"]`); };
+  // owner 15/12: 7 tabs — Partners is a button of Sell; This shift, Card and Bar cash-out are in the Shift tab ('close')
+  const tab = async k => {
+    if (k === 'partners') { await desk.click('[data-tab="sell"]'); await desk.waitForSelector('[data-tab="sell"][aria-selected="true"]'); await desk.click('.selltools .partners'); await desk.waitForSelector('#pBack'); return; }
+    const t = ({ shift: 'close', card: 'close', bar: 'close' })[k] || k;
+    if (t === 'close' && await desk.$(`[data-tab=\"${t}\"][aria-selected=\"true\"]`)) { if (k === 'bar' && !(await desk.$eval('details.spbar', e => e.open))) await desk.click('details.spbar > summary'); return; } // already there
+    await desk.click(`[data-tab="${t}"]`); await desk.waitForSelector(`[data-tab="${t}"][aria-selected="true"]`);
+    if (k === 'bar' && !(await desk.$eval('details.spbar', e => e.open))) await desk.click('details.spbar > summary');
+  };
 
   try {
     // Reception: register, open a shift.

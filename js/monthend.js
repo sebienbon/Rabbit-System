@@ -60,11 +60,11 @@ const TEXT = {
   },
   partners: {
     en: { title: 'Partner bills', how: [
-      'In <b>Partners</b>: make the bill of the month for each partner (syhaka, Semaya, Wijaya Lombok, Wijaya Bali…) and send it.',
+      'In <b>Sell</b> › <b>Partners</b>: make the bill of the month for each partner (syhaka, Semaya, Wijaya Lombok, Wijaya Bali…) and send it.',
       'Ask each partner for their bill to us.',
       'Less urgent than the rest: it can be done until the evening.'] },
     id: { title: 'Tagihan partner', how: [
-      'Di <b>Partners</b>: buat tagihan bulan ini untuk setiap partner (syhaka, Semaya, Wijaya Lombok, Wijaya Bali…) dan kirim.',
+      'Di <b>Sell</b> › <b>Partners</b>: buat tagihan bulan ini untuk setiap partner (syhaka, Semaya, Wijaya Lombok, Wijaya Bali…) dan kirim.',
       'Minta tagihan mereka ke kita dari setiap partner.',
       'Tidak seurgent yang lain: bisa sampai malam.'] },
   },
@@ -78,7 +78,7 @@ const TEXT = {
   },
 };
 // The tab each task opens (needs an open shift: the tabs are there only then).
-const OPENS = { partners: { tab: 'partners', en: 'Open Partners', id: 'Buka Partners' }, commissions: { tab: 'sell', view: 'comm', en: 'Open Commissions', id: 'Buka Commissions' },
+const OPENS = { partners: { tab: 'sell', view: 'partners', en: 'Open Partners', id: 'Buka Partners' }, commissions: { tab: 'sell', view: 'comm', en: 'Open Commissions', id: 'Buka Commissions' },
   safe: { tab: 'cash', cashView: 'safe', en: 'Open the safe count', id: 'Buka hitung brankas' }, unpaid: { tab: 'bills', en: 'Open Guest bills', id: 'Buka Guest bills' } };
 
 const W = {

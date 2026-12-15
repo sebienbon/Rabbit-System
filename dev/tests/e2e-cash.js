@@ -27,7 +27,14 @@ const step = m => console.log('  ✓ ' + m);
   };
   const waitNotice = re => page.waitForFunction(r => new RegExp(r).test(document.querySelector('.notice')?.textContent || ''), re.source, { timeout: 15000 });
   const figure = async i => (await page.$$eval('.figures.row4 dd', els => els.map(e => e.textContent)))[i];
-  const tab = async k => { await page.click(`[data-tab="${k}"]`); await page.waitForSelector(`[data-tab="${k}"][aria-selected="true"]`); };
+  // owner 15/12: 7 tabs — Partners is a button of Sell; This shift, Card and Bar cash-out are in the Shift tab ('close')
+  const tab = async k => {
+    if (k === 'partners') { await page.click('[data-tab="sell"]'); await page.waitForSelector('[data-tab="sell"][aria-selected="true"]'); await page.click('.selltools .partners'); await page.waitForSelector('#pBack'); return; }
+    const t = ({ shift: 'close', card: 'close', bar: 'close' })[k] || k;
+    if (t === 'close' && await page.$(`[data-tab=\"${t}\"][aria-selected=\"true\"]`)) { if (k === 'bar' && !(await page.$eval('details.spbar', e => e.open))) await page.click('details.spbar > summary'); return; } // already there
+    await page.click(`[data-tab="${t}"]`); await page.waitForSelector(`[data-tab="${t}"][aria-selected="true"]`);
+    if (k === 'bar' && !(await page.$eval('details.spbar', e => e.open))) await page.click('details.spbar > summary');
+  };
   const cashRows = () => book['Cashouts&Cor'].data.slice(1).filter(r => r[8]);
   // A legacy phantom, written by the old dialog before the interface existed.
   book['Cashouts&Cor'].appendRow(['19/10/2026', '10:52:17', '', -25000, 0, '', 'r2@x', 'kembalian water refill', 'Phantom']);

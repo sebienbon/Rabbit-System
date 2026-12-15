@@ -27,7 +27,14 @@ const step = m => console.log('  ✓ ' + m);
   };
   const waitNotice = re => page.waitForFunction(r => new RegExp(r).test(document.querySelector('.notice')?.textContent || ''), re.source, { timeout: 15000 });
   const figure = async i => (await page.$$eval('.figures.row4 dd', els => els.map(e => e.textContent)))[i];
-  const tab = async k => { await page.click(`[data-tab="${k}"]`); await page.waitForSelector(`[data-tab="${k}"][aria-selected="true"]`); };
+  // owner 15/12: 7 tabs — Partners is a button of Sell; This shift, Card and Bar cash-out are in the Shift tab ('close')
+  const tab = async k => {
+    if (k === 'partners') { await page.click('[data-tab="sell"]'); await page.waitForSelector('[data-tab="sell"][aria-selected="true"]'); await page.click('.selltools .partners'); await page.waitForSelector('#pBack'); return; }
+    const t = ({ shift: 'close', card: 'close', bar: 'close' })[k] || k;
+    if (t === 'close' && await page.$(`[data-tab=\"${t}\"][aria-selected=\"true\"]`)) { if (k === 'bar' && !(await page.$eval('details.spbar', e => e.open))) await page.click('details.spbar > summary'); return; } // already there
+    await page.click(`[data-tab="${t}"]`); await page.waitForSelector(`[data-tab="${t}"][aria-selected="true"]`);
+    if (k === 'bar' && !(await page.$eval('details.spbar', e => e.open))) await page.click('details.spbar > summary');
+  };
   const settlements = () => book['Settlements'].data.slice(1);
 
   try {
@@ -50,6 +57,15 @@ const step = m => console.log('  ✓ ' + m);
     await waitStrip(/Connected/);
     await tab('card');
     assert.match(await page.textContent('.ctotal'), /Rp 300\.000/);
+    // owner 15/12: no closing with card payments not settled
+    assert.match(await page.textContent('#cardFirst'), /Card settlement first.*1 card payment \(Rp 300\.000\)/);
+    await page.fill('#closeForm #cash', '1000000');
+    await page.click('#closeForm button.primary');
+    await page.waitForFunction(() => /Card settlement first/.test(document.querySelector('#closeForm .error')?.textContent || ''));
+    assert.strictEqual(await page.$('#confirmClose'), null, 'the close does not go on');
+    await page.fill('#closeForm #cash', '');
+    await page.screenshot({ path: `${shots}/k00-shift-tab.png`, fullPage: true });
+    step('Shift tab: card payments not settled = the shift cannot close');
     await page.fill('#cs1', '288000');
     assert.match(await page.textContent('#cardDiff'), /more than 5\.000/);
     await page.click('#cardForm button[type=submit]');
@@ -73,6 +89,7 @@ const step = m => console.log('  ✓ ' + m);
     assert.ok(srv.env.mails.some(m => m.subject === 'Settlement Data Transferred'));
     assert.ok(!srv.env.mails.some(m => /^Attention/.test(m.subject)));
     step('back online: Settlements row like the old one, confirmation email to the author');
+    assert.strictEqual(await page.$('#cardFirst'), null, 'settled: the close is free again');
 
     assert.deepStrictEqual(errors, []);
     step('no errors in the browser console');

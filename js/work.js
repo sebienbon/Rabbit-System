@@ -83,6 +83,23 @@ export async function workTabs(ctx) {
     expenses: mine.filter(l => l.type === 'Expense' && l.comment !== 'Refunding' && l.object !== 'Cash Supply').length }, totals: t };
 }
 
+/** owner 15/12: the Shift tab = the lines of this shift, the card settlement, the bar cash-out (option); Close below. */
+export async function renderShiftPage(root, ctx) {
+  const d = await load(ctx);
+  root.innerHTML = `<div id="work"><div id="spLines"></div><div id="spCard" class="spblock"></div>
+    <details class="card spbar"${ctx.ui.barOpen ? ' open' : ''}><summary><b>Bar cash-out</b> <span class="muted small">· cash taken out of the bar cash (also written in the bar POS)</span></summary><div id="spBar"></div></details></div>`;
+  root.querySelector('details.spbar').ontoggle = e => { ctx.ui.barOpen = e.target.open; };
+  renderShiftLines(root.querySelector('#spLines'), d);
+  await renderCard(root.querySelector('#spCard'), d);
+  await renderBar(root.querySelector('#spBar'), d);
+}
+/** Card payments recorded since the last card settlement (owner 15/12: none left = the shift may close). */
+export async function cardToSettle() {
+  const last = await lastSettlementView();
+  const lines = cardLines(await ledgerView(), last && last.ts);
+  return { n: lines.length, total: lines.reduce((s, l) => s + cardAmount(l), 0) };
+}
+
 // A new, empty copy of the work area: the listeners of the previous screen (Cash box adds some on the area itself) go away.
 function freshRoot(root) { const r = root.cloneNode(false); root.replaceWith(r); return r; }
 
@@ -92,7 +109,12 @@ export async function renderWork(root, ctx) {
   if (tab === 'sell') {
     // Commissions and the activities editor: only with a server that supports them.
     const view = ctx.ui.sellView;
-    if (view === 'comm' && hasFeature(d.features, 'commissions')) await renderCommissions(root, d, helpTip);
+    if (view === 'partners') {
+      root.innerHTML = '<p class="scback"><button class="link" type="button" id="pBack">‹ Back to Sell</button></p><div id="pHost"></div>';
+      root.querySelector('#pBack').onclick = () => { ctx.ui.sellView = null; ctx.ui.partner = null; d.render(); };
+      await renderPartners(root.querySelector('#pHost'), d);
+    }
+    else if (view === 'comm' && hasFeature(d.features, 'commissions')) await renderCommissions(root, d, helpTip);
     else if (view === 'acts' && hasFeature(d.features, 'catalog_edit')) await renderActivities(root, d, helpTip);
     else { ctx.ui.sellView = null; renderSell(root, d); }
   }
@@ -118,6 +140,9 @@ export async function renderWork(root, ctx) {
 /** Two discreet links next to "Products" (rarely used), when the server supports them. */
 function sellTools(d) {
   const t = [];
+  // owner 15/12: Partners is no longer a tab; well visible here, with the sales not billed yet
+  const pn = d.ui.partnerCount || 0;
+  t.unshift(`<button type="button" class="tool partners" data-sellview="partners">Partners${pn ? `<span class="count">${pn}</span>` : ''}</button>`);
   if (hasFeature(d.features, 'commissions')) t.push('<button type="button" class="tool" data-sellview="comm">Commissions</button>');
   if (hasFeature(d.features, 'catalog_edit')) t.push('<button type="button" class="tool" data-sellview="acts">Edit tours &amp; transport</button>');
   return t.length ? `<span class="selltools">${t.join('')}</span>` : '';
@@ -453,7 +478,7 @@ function bindLineActions(root, d) {
     if (!b) return;
     if (b.dataset.edit) { ui.editing = b.dataset.edit; ui.deleting = ui.refunding = null; d.render(); }
     else if (b.dataset.billedit) { // Seb 06/12: an unpaid line of a guest bill is fixed where it was recorded, in This shift
-      const ts = b.dataset.billedit, t = document.querySelector('[data-tab="shift"]');
+      const ts = b.dataset.billedit, t = document.querySelector('[data-tab="close"]'); // owner 15/12: the lines are in the Shift tab
       if (t) t.click();
       ui.editing = ts; ui.deleting = ui.refunding = null; d.render();
     }
@@ -1220,7 +1245,7 @@ function printBill(id, ls, user) {
   window.print();
 }
 
-export const partnerBusy = ui => ui.tab === 'partners' && !!((ui.partner && ui.partner.confirm) || ui.billPay || ui.billDel);
+export const partnerBusy = ui => (ui.tab === 'partners' || (ui.tab === 'sell' && ui.sellView === 'partners')) && !!((ui.partner && ui.partner.confirm) || ui.billPay || ui.billDel);
 
 // ---------------------------------------------------------------- card terminal
 // The old Card Trans. sheet: the terminal's settlement totals against the card payments
@@ -1310,4 +1335,4 @@ async function renderCard(root, d) {
     d.render();
   });
 }
-export const cardBusy = ui => ui.tab === 'card' && !!(ui.card && (ui.card.s1 || ui.card.s2 || ui.card.local || ui.card.comment));
+export const cardBusy = ui => (ui.tab === 'card' || ui.tab === 'close') && !!(ui.card && (ui.card.s1 || ui.card.s2 || ui.card.local || ui.card.comment));

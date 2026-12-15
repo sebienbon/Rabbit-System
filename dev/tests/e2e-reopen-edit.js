@@ -45,7 +45,7 @@ const step = m => console.log('  ✓ ' + m);
     await desk.waitForTimeout(6000);
 
     // manager closes his shift
-    await mgr.click('[data-tab="shift"]').catch(() => {});
+    await mgr.click('[data-tab="close"]').catch(() => {});
     const closeBtn = await mgr.$('button:has-text("Close shift")') || await mgr.$('[data-act="close"]');
 
     await mgr.evaluate(async () => {
@@ -65,7 +65,7 @@ const step = m => console.log('  ✓ ' + m);
     await desk.click('button.prod:has-text("Towel")');
     await desk.click('[data-pay="Unpaid"]'); await desk.click('#recordSale');
     await idle(desk);
-    await desk.click('[data-tab="shift"]'); await desk.waitForSelector('li.line:has-text("Towel") [data-edit]');
+    await desk.click('[data-tab="close"]'); await desk.waitForSelector('li.line:has-text("Towel") [data-edit]');
     step('Edit shown on the staff\'s own sale in This shift');
     // Guest bills: Edit on her own unpaid line, not on the manager's
     await desk.click('[data-tab="bills"]'); await desk.click('[data-open="Alice Example"]');
@@ -74,7 +74,7 @@ const step = m => console.log('  ✓ ' + m);
     assert.ok(billRows.some(([t, e]) => /Towel/.test(t) && e), JSON.stringify(billRows));
     assert.ok(billRows.some(([t, e]) => /Laundry/.test(t) && !e), JSON.stringify(billRows));
     await desk.click('#payForm li.line:has-text("Towel") [data-billedit]');
-    await desk.waitForSelector('[data-tab="shift"][aria-selected="true"]');
+    await desk.waitForSelector('[data-tab="close"][aria-selected="true"]');
     await desk.waitForSelector('form[data-editform]:not([data-payonly])');
     await desk.click('form[data-editform] [data-cancel]');
     step('guest bill: Edit on her own unpaid line opens it in This shift; none on a colleague\'s line');
@@ -86,7 +86,7 @@ const step = m => console.log('  ✓ ' + m);
     await desk.uncheck('#payForm li.line:has-text("Towel") input[type=checkbox]');
     await desk.click('[data-bpay="Credit / Debit Card"]'); await desk.click('#payForm button[type=submit]');
     await idle(desk);
-    await desk.click('[data-tab="shift"]');
+    await desk.click('[data-tab="close"]');
     const payLine = desk.locator('li.line', { hasText: 'Laundry' }).filter({ hasText: /Card/ });
     await payLine.locator('[data-edit]').first().click();
     await desk.waitForSelector('form[data-editform][data-payonly]');

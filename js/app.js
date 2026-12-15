@@ -4,7 +4,7 @@ import { login, logout, currentUser, isRegistered, outboxOwners, cleanupTokens, 
 import { api } from './api.js';
 import { startSync, onStatus, pushNow, pullNow, refreshNow, dismissRejected, waitingCount, sheetReachable, warnOtherOutboxes, status as syncStatus, opDetails, copyText, CLOCK_WARN_MS } from './sync.js';
 import { currentShift, cashInBoxBeforeOpening, expectedCash, cashMovements, openShift, closeShift, canClose, canTakeOver, takeOverShift, TAKEOVER_HOURS, reconcile, money, parseMoney } from './shift.js';
-import { renderWork, workTabs, cartBusy as saleBusy, expenseBusy, cashBusy, partnerBusy, cardBusy } from './work.js';
+import { renderWork, workTabs, cartBusy as saleBusy, expenseBusy, cashBusy, partnerBusy, cardBusy, renderShiftPage, cardToSettle } from './work.js';
 import { barBusy } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearBusy, gearAlerts } from './gear.js';
 import { checkinBusy } from './checkindesk.js';
@@ -237,7 +237,11 @@ async function renderShift() {
   // owner 15/12: the safe count is inside Cash box; on its day (the 1st) or when late, Cash box shows "!"
   const meSt = await db.get('monthEnd');
   const safeDue = !!(meSt && meSt.tasks && meSt.tasks.some(t => t.key === 'safe' && !t.done) && (meSt.phase === 'first' || meSt.tone === 'red'));
-  const tabs = [['checkin', 'Check-in'], ['sell', 'Sell'], ['bills', 'Guest bills', wt.counts.bills], ['expenses', 'Expenses', wt.counts.expenses], ['cash', 'Cash box', wt.counts.cash || (safeDue ? '!' : 0)], ['partners', 'Partners', wt.counts.partners], ['card', 'Card'], ['bar', 'Bar cash-out'], /* TEMPORARY (bar cash-out) */ ['gear', 'Gear', ga.diffs + ga.late], ['shift', 'This shift', wt.counts.shift], ['close', 'Close shift']];
+  const tabs = [['checkin', 'Check-in'], ['sell', 'Sell'], ['bills', 'Guest bills', wt.counts.bills], ['expenses', 'Expenses', wt.counts.expenses], ['cash', 'Cash box', wt.counts.cash || (safeDue ? '!' : 0)], ['gear', 'Gear', ga.diffs + ga.late], ['close', 'Shift', wt.counts.shift]];
+  // owner 15/12: 7 tabs. Partners → a button in Sell; This shift + Card + Bar cash-out + Close shift → one tab "Shift".
+  ui.partnerCount = wt.counts.partners;
+  if (ui.tab === 'partners') { ui.tab = 'sell'; ui.sellView = 'partners'; }
+  if (ui.tab === 'shift' || ui.tab === 'card' || ui.tab === 'bar') ui.tab = 'close';
   html += `<section class="card shift">
     <div class="shifthead">
       <h2>${mine ? 'Your shift' : `${esc(shift.userName && shift.userName !== shift.user ? shift.userName : nameOf(shift.user))}'s shift`}</h2>
@@ -316,9 +320,15 @@ async function renderShift() {
     return;
   }
 
+  // The lines of this shift, the card settlement and the bar cash-out, drawn off-screen first.
+  const page = document.createElement('div'); page.id = 'shiftPage';
+  if (!ui.closing) await renderShiftPage(page, { ui, user: ui.user, shift, render });
+  const putPage = () => { const ph = $('#shiftPage'); if (ph) ph.replaceWith(page); };
   if (!canClose(ui.user, shift)) {
+    html += '<div id="shiftPage"></div>';
     html += `<section class="card"><p>Only ${esc(nameOf(shift.user))} or a manager can close this shift. After ${TAKEOVER_HOURS} hours, anyone can close it when opening their own.</p></section>`;
     main().innerHTML = html + attention(rejected);
+    putPage();
     bindTabs();
     bindAttention();
     return;
@@ -365,8 +375,12 @@ async function renderShift() {
     return;
   }
 
+  // owner 15/12: no closing with card payments not settled
+  const toSettle = await cardToSettle();
+  html += '<div id="shiftPage"></div>';
   html += `<section class="card"><h2>Close the shift</h2>
     <form id="closeForm" novalidate>
+      ${toSettle.n ? `<p class="phwarn" id="cardFirst"><b>Card settlement first.</b> ${toSettle.n} card payment${toSettle.n > 1 ? 's' : ''} (Rp ${money(toSettle.total)}) since the last settlement: settle the card terminal and send it above, then close.</p>` : ''}
       ${gear && !gear.countedToday && new Date(Date.now() + 8 * 3600000).getUTCHours() >= 17 ? `<p class="phwarn">The gear evening check is not done today. Ask the gear staff to do it in their app before you leave.</p>` : ''}
       ${phantom ? `<p class="phwarn">Phantom cash of this shift is included: ${phantom < 0 ? '−' : '+'}${money(Math.abs(phantom))}. Count only the cash really in the box.</p>` : ''}
       ${moneyField('cash', 'Cash counted in the box')}
@@ -376,6 +390,7 @@ async function renderShift() {
       <button class="primary" type="submit">Review and close</button>
     </form></section>`;
   main().innerHTML = html + attention(rejected);
+  putPage();
   bindTabs();
   const f = $('#closeForm');
   // owner 15/12: the figure can change while the person counts (a sale from another computer
@@ -392,6 +407,8 @@ async function renderShift() {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!calc()) { $('#cash').focus(); return; }
+    const cs = await cardToSettle();
+    if (cs.n) { showError(f, new Error(`Card settlement first: ${cs.n} card payment${cs.n > 1 ? 's' : ''} (Rp ${money(cs.total)}) not settled yet. Settle the terminal and send the settlement above.`)); return; }
     const now = await expectedCash(shift);
     if (now !== exp) {
       exp = now; calc();
@@ -556,7 +573,7 @@ async function renderNow() {
 async function guideKey() {
   if (!(await currentShift())) return 'open';
   const t = ui.tab;
-  if (t === 'sell') return ui.sellView === 'comm' ? 'sellcomm' : ui.sellView === 'acts' ? 'sellacts' : 'sell';
+  if (t === 'sell') return ui.sellView === 'comm' ? 'sellcomm' : ui.sellView === 'acts' ? 'sellacts' : ui.sellView === 'partners' ? 'partners' : 'sell';
   if (t === 'bills') return ui.billGuest ? 'bill' : 'bills';
   if (t === 'close') return ui.closing ? 'closing' : 'close';
   if (t === 'checkin') return ui.ci && ui.ci.sid ? 'checkinsession' : 'checkin';

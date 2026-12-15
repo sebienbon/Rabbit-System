@@ -50,6 +50,8 @@ const SCREENS = {
       [null, 'Sell', 'Everything a guest buys is recorded here: services, transport, tours, masks and bikes.',
         'Sell (Jual)', 'Semua yang dibeli tamu dicatat di sini: layanan, transport, tur, masker dan sepeda.'],
       ...HEAD,
+      ['.selltools .partners', 'Partners', 'Tours and transport done by partners: once a month, put their sales on one bill, print it, then record when it is paid. A number = sales not billed yet.',
+        'Partners', 'Tur dan transport oleh partner: sebulan sekali, masukkan penjualannya ke satu tagihan, cetak, lalu catat saat dibayar. Angka = penjualan yang belum ditagih.'],
       ['#guestIn', '1. The guest', 'Type the first letters of the name and pick the guest. A guest not in Beds24 (walk-in)? Pick *New guest*. You can add several guests to the same sale.',
         '1. Tamu', 'Ketik huruf pertama nama dan pilih tamunya. Tamu tidak ada di Beds24 (walk-in)? Pilih *New guest*. Bisa beberapa tamu dalam satu penjualan.'],
       ['#prodIn', '2. The products', 'Tap a product to add it, tap again for one more. Search here when the list is long.',
@@ -60,8 +62,8 @@ const SCREENS = {
         '4. Cara tamu membayar', '*Cash*, *Card*, *Transfer*.\n*Unpaid* = tamu bayar nanti: masuk ke tagihan tamu (Guest bills).\n*Paid to Partner* = tamu sudah bayar langsung ke partner.'],
       ['#saleComment', 'Comment', 'Anything useful to know later (time of the shuttle, special price…).',
         'Komentar', 'Informasi yang berguna nanti (jam shuttle, harga khusus…).'],
-      ['#recordSale', '5. Record sale', 'Records the sale. Without Internet it waits on this computer and is sent by itself. A mistake? Fix it in *This shift*.',
-        '5. Record sale', 'Mencatat penjualan. Tanpa internet, menunggu di komputer ini dan dikirim otomatis. Salah? Perbaiki di *This shift*.'],
+      ['#recordSale', '5. Record sale', 'Records the sale. Without Internet it waits on this computer and is sent by itself. A mistake? Fix it in the *Shift* tab.',
+        '5. Record sale', 'Mencatat penjualan. Tanpa internet, menunggu di komputer ini dan dikirim otomatis. Salah? Perbaiki di tab *Shift*.'],
       ['[data-sellview="comm"]', 'Commissions', 'See the commissions of this period, and give a tour to the colleague who really sold it.',
         'Komisi', 'Lihat komisi periode ini, dan berikan tur ke rekan yang benar-benar menjualnya.'],
       ['[data-sellview="acts"]', 'Tours & transport', 'Change the name, price or cost of a tour or transport, or add a new one.',
@@ -272,24 +274,16 @@ const SCREENS = {
         'Pengeluaran', 'Uang yang dibayar untuk hostel (restoran, perawatan, kebersihan, laundry…). Pengeluaran cash mengurangi uang yang seharusnya ada di kotak.'],
       ['[data-tab="cash"]', 'Cash box', 'Money in the box that is not a sale or an expense: change we still owe someone, money someone owes us (*phantom cash*), cash taken from the safe for change (*cash supply*), the *kasbon* (advance on salary), and the *count of the reception/bar safe* (end of the month: *Count the safe*, blind, then explain the differences; the sheet prints to sign).',
         'Kotak kas', 'Uang di kotak yang bukan penjualan atau pengeluaran: kembalian yang masih kita utang, uang yang diutang ke kita (*phantom cash*), uang dari brankas untuk kembalian (*cash supply*), *kasbon* (uang muka gaji), dan *hitung brankas resepsi/bar* (akhir bulan: *Count the safe*, tanpa melihat angka sistem, lalu jelaskan selisihnya; lembarnya dicetak untuk ditandatangani).'],
-      ['[data-tab="partners"]', 'Partners', 'Tours and transport done by partners: put their sales on one bill, print it, then record when it is paid.',
-        'Partner', 'Tur dan transport oleh partner: masukkan penjualannya ke satu tagihan, cetak, lalu catat saat dibayar.'],
-      ['[data-tab="card"]', 'Card', 'Once a day: settle the card terminal and type the totals it printed. The sheet compares with the card payments recorded.',
-        'Kartu', 'Sekali sehari: settlement mesin kartu dan ketik total yang dicetaknya. Sheet membandingkan dengan pembayaran kartu yang tercatat.'],
-      ['[data-tab="bar"]', 'Bar cash-out', 'Cash taken out of the bar cash at the end of the day.',
-        'Bar cash-out', 'Uang yang diambil dari kas bar di akhir hari.'],
       ['[data-tab="gear"]', 'Gear', 'Where each mask and bike is: out now, returns, late ones, broken ones, damage to charge, and the evening check of the gear staff.',
         'Gear', 'Posisi setiap masker dan sepeda: yang keluar, pengembalian, yang terlambat, yang rusak, kerusakan yang ditagih, dan cek malam staf gear.'],
-      ['[data-tab="shift"]', 'This shift', 'Everything recorded in your shift. The place to *Edit*, *Delete* or *Refund* a line while your shift is open.',
-        'Shift ini', 'Semua yang dicatat di shift Anda. Tempat untuk *Edit*, *Delete* atau *Refund* baris selama shift Anda masih buka.'],
-      ['[data-tab="close"]', 'Close shift', 'At the end: count the box and close. Only the person of the shift or a manager can close it. Needs Internet.',
-        'Tutup shift', 'Di akhir: hitung kotak dan tutup. Hanya orang yang punya shift atau manajer yang bisa menutupnya. Perlu internet.'],
+      ['[data-tab="close"]', 'Shift', 'Everything recorded in your shift (*Edit*, *Delete* or *Refund* a line while it is open), the *card settlement*, the *bar cash-out*, and at the bottom: count the box and close. No closing with card payments not settled. Only the person of the shift or a manager can close it. Needs Internet.\n*Partners* is a button in *Sell*; the *count of the safe* is in *Cash box*.',
+        'Shift', 'Semua yang dicatat di shift Anda (*Edit*, *Delete* atau *Refund* baris selama masih buka), *settlement kartu*, *bar cash-out*, dan di bawah: hitung kotak dan tutup. Tidak bisa tutup kalau ada pembayaran kartu yang belum di-settle. Hanya orang yang punya shift atau manajer yang bisa menutupnya. Perlu internet.\n*Partners* ada di tombol di *Sell*; *hitung brankas* ada di *Cash box*.'],
       ['.gearnote', 'Reminders', 'A yellow line like this one = something to do now (gear evening check not done, a difference to solve). Its button opens the right screen.',
         'Pengingat', 'Baris kuning seperti ini = ada yang harus dilakukan sekarang (cek malam gear belum, selisih yang harus diselesaikan). Tombolnya membuka layar yang tepat.'],
-      [null, 'Your day at the desk', '*Start*: count the cash box, open your shift.\n*Morning*: guests leaving → *Out* when they left with the bags; their bills paid before they go.\n*All day*: check-ins, sales, cleaning question to the guests who stay, expenses with a comment.\n*Once a day*: card settlement.\n*Evening*: around 20:00 the gear staff count the gear; bar cash-out.\n*End*: count the box, close your shift.',
-        'Hari Anda di resepsi', '*Mulai*: hitung kotak kas, buka shift.\n*Pagi*: tamu yang pergi → *Out* saat sudah pergi dengan tasnya; tagihannya dibayar sebelum pergi.\n*Sepanjang hari*: check-in, penjualan, pertanyaan pembersihan ke tamu yang menginap, pengeluaran dengan komentar.\n*Sekali sehari*: settlement kartu.\n*Malam*: sekitar 20:00 staf gear menghitung gear; bar cash-out.\n*Akhir*: hitung kotak, tutup shift.', ALWAYS],
-      [null, 'Golden rules', '1. New night or extension → always in Beds24 (or *Extend* in Check-in).\n2. Guest pays the room right away → record it in Beds24 only. Guest pays later → here only.\n3. *Never change a payment in Beds24*: fix it here.\n4. Every money difference gets a comment: who and why.\n5. A mistake → fix it in *This shift*, never by recording the opposite.',
-        'Aturan emas', '1. Malam baru atau perpanjangan → selalu di Beds24 (atau *Extend* di Check-in).\n2. Tamu langsung bayar kamar → catat di Beds24 saja. Tamu bayar nanti → di sini saja.\n3. *Jangan pernah mengubah pembayaran di Beds24*: perbaiki di sini.\n4. Setiap selisih uang diberi komentar: siapa dan kenapa.\n5. Salah → perbaiki di *This shift*, jangan mencatat kebalikannya.', ALWAYS],
+      [null, 'Your day at the desk', '*Start*: count the cash box, open your shift.\n*Morning*: guests leaving → *Out* when they left with the bags; their bills paid before they go.\n*All day*: check-ins, sales, cleaning question to the guests who stay, expenses with a comment.\n*Before closing*: card settlement (tab *Shift*).\n*Evening*: around 20:00 the gear staff count the gear; bar cash-out.\n*End*: count the box, close your shift.',
+        'Hari Anda di resepsi', '*Mulai*: hitung kotak kas, buka shift.\n*Pagi*: tamu yang pergi → *Out* saat sudah pergi dengan tasnya; tagihannya dibayar sebelum pergi.\n*Sepanjang hari*: check-in, penjualan, pertanyaan pembersihan ke tamu yang menginap, pengeluaran dengan komentar.\n*Sebelum tutup*: settlement kartu (tab *Shift*).\n*Malam*: sekitar 20:00 staf gear menghitung gear; bar cash-out.\n*Akhir*: hitung kotak, tutup shift.', ALWAYS],
+      [null, 'Golden rules', '1. New night or extension → always in Beds24 (or *Extend* in Check-in).\n2. Guest pays the room right away → record it in Beds24 only. Guest pays later → here only.\n3. *Never change a payment in Beds24*: fix it here.\n4. Every money difference gets a comment: who and why.\n5. A mistake → fix it in the *Shift* tab, never by recording the opposite.',
+        'Aturan emas', '1. Malam baru atau perpanjangan → selalu di Beds24 (atau *Extend* di Check-in).\n2. Tamu langsung bayar kamar → catat di Beds24 saja. Tamu bayar nanti → di sini saja.\n3. *Jangan pernah mengubah pembayaran di Beds24*: perbaiki di sini.\n4. Setiap selisih uang diberi komentar: siapa dan kenapa.\n5. Salah → perbaiki di tab *Shift*, jangan mencatat kebalikannya.', ALWAYS],
       [null, 'Internet cut', 'Keep working: sales, expenses and payments are kept on this computer and sent by themselves when the Internet is back (the line at the top turns green).\nWhat needs the Internet: check-in, Extend, closing the shift, logging in for the first time on a computer.\nA red box *the sheet did not accept* → tell a manager.',
         'Internet mati', 'Tetap bekerja: penjualan, pengeluaran dan pembayaran disimpan di komputer ini dan dikirim sendiri saat internet kembali (garis di atas jadi hijau).\nYang perlu internet: check-in, Extend, menutup shift, login pertama kali di sebuah komputer.\nKotak merah *the sheet did not accept* → beri tahu manajer.', ALWAYS],
       ['#posBtn', 'Bar POS', 'Opens the bar POS in a new window, already logged in with your name. Without Internet it still opens: log in there with your PIN.',
@@ -382,7 +376,7 @@ const SCREENS = {
     ],
   },
   close: {
-    en: 'Close shift', id: 'Tutup shift',
+    en: 'Shift', id: 'Shift',
     steps: [
       [null, 'End of your shift', 'Count the cash box and close your shift. Needs Internet: without it, keep working and close when it is back.',
         'Akhir shift Anda', 'Hitung kotak kas dan tutup shift Anda. Perlu internet: kalau tidak ada, tetap bekerja dan tutup saat internet kembali.'],
@@ -407,6 +401,19 @@ const SCREENS = {
 };
 
 const END = ['#who [data-help]', 'Done', 'Press *?* on any screen for its own guide.', 'Selesai', 'Tekan *?* di layar mana pun untuk panduannya.'];
+
+// owner 15/12: one tab "Shift" = the lines of the shift, the card settlement, the bar cash-out, then the close.
+SCREENS.close.steps = [
+  [null, 'Shift', 'One screen for your shift: the lines you recorded (to fix a mistake), the *card settlement*, the *bar cash-out*, and at the bottom the close.',
+    'Shift', 'Satu layar untuk shift Anda: baris yang Anda catat (untuk memperbaiki salah), *settlement kartu*, *bar cash-out*, dan di bawah penutupan shift.', ALWAYS],
+  ...SCREENS.shift.steps.slice(1),
+  ...SCREENS.card.steps,
+  ['.spbar summary', 'Bar cash-out', 'Cash taken out of the bar cash: open this line, type the amount. It is written in the bar POS too.',
+    'Bar cash-out', 'Uang yang diambil dari kas bar: buka baris ini, ketik jumlahnya. Tercatat juga di POS bar.'],
+  ['#cardFirst', 'Card settlement first', 'Card payments not settled yet: the shift cannot close. Settle the terminal and send the settlement above first.',
+    'Settlement kartu dulu', 'Ada pembayaran kartu yang belum di-settle: shift tidak bisa ditutup. Settle mesin kartu dan kirim settlement di atas dulu.'],
+  ...SCREENS.close.steps.slice(1),
+];
 
 export const deskScreenName = (key, lang) => (SCREENS[key] || SCREENS.sell)[lang === 'id' ? 'id' : 'en'];
 

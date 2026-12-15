@@ -26,7 +26,7 @@ const step = m => console.log('  ✓ ' + m);
     };
     await sell('Ann Cash', 'Cash', 'Cash');
     await sell('Ben Card', 'Credit / Debit Card', 'Card');
-    await page.click('[data-tab="shift"]');
+    await page.click('[data-tab="close"]');
     await page.waitForSelector('.shiftfilter');
     const n = () => page.$$eval('.lines li', x => x.length);
     assert.strictEqual(await n(), 2);

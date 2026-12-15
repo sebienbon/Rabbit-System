@@ -65,13 +65,13 @@ const at = (y, m, d, h = 10, min = 0) => new Date(Date.UTC(y, m - 1, d, h - 8, m
     await p.click('[data-me="close"]');
     await p.waitForFunction(() => !document.querySelector('.monthend'));
     await p.fill('#cash', '1387750'); await p.click('#openForm button.primary');
-    await p.waitForSelector('[data-tab="partners"]');
+    await p.waitForSelector('[data-tab="sell"]');
     assert.match(await p.innerText('.mebanner'), /3 month-end tasks/);
     await p.click('.mebanner');
     await p.waitForSelector('.monthend');
     await p.click('[data-me="go"][data-task="partners"]');
-    await p.waitForSelector('[data-tab="partners"][aria-selected="true"]');
-    step('"Open Partners" goes to the Partners tab');
+    await p.waitForSelector('[data-tab="sell"][aria-selected="true"]'); await p.waitForSelector('#pBack');
+    step('"Open Partners" goes to Sell › Partners (owner 15/12: no Partners tab)');
 
     await p.click('.mebanner');
     await p.waitForSelector('.monthend');

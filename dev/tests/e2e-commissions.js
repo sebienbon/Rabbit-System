@@ -42,7 +42,7 @@ const step = m => console.log('  ✓ ' + m);
     await page.fill('#cash', '1387750'); await page.click('#openForm button.primary');
     await page.waitForSelector('.sell');
     await waitStrip(/Connected/);
-    assert.strictEqual(await page.$$eval('[data-sellview]', x => x.length), 0);
+    assert.strictEqual(await page.$$eval('[data-sellview]:not([data-sellview="partners"])', x => x.length), 0); // owner 15/12: Partners is always there
     step('server without the features: no Commissions / Edit tours links, Sell as before');
 
     // A sale of a tour: Seller (T) = Ayu's email.

@@ -77,10 +77,16 @@ const shots = __dirname + '/shots/desk'; fs.mkdirSync(shots, { recursive: true }
     assert.ok(await p.$('#cart [data-rm]'), 'the cart is still there after the guides');
     await tab('bills'); await both('bills');
     await p.click('[data-open="Alice Example"]'); await p.waitForTimeout(500); await both('bill');
-    for (const t of ['expenses', 'cash', 'partners']) { await tab(t); await both(t); }
+    for (const t of ['expenses', 'cash']) { await tab(t); await both(t); }
+    // owner 15/12: Partners = a button of Sell
+    assert.strictEqual(await p.locator('[data-tab="partners"], [data-tab="card"], [data-tab="bar"], [data-tab="shift"]').count(), 0, '7 tabs');
+    await tab('sell'); await p.click('.selltools .partners'); await p.waitForSelector('#pBack'); await p.waitForTimeout(400); await both('partners');
     await p.click('[data-pobj^="-Horse"]'); await p.waitForTimeout(400); await both('partners+picked');
-    for (const t of ['card', 'bar', 'gear', 'shift']) { await tab(t); await both(t); }
+    await p.click('#pBack'); await p.waitForTimeout(300);
+    await tab('gear'); await both('gear');
+    // owner 15/12: Shift = lines + card settlement + bar cash-out + close
     await tab('close');
+    assert.ok(await p.$('#shiftPage #cardForm') && await p.$('#shiftPage details.spbar') && await p.$('#closeForm'));
     await p.fill('#cash', '1500000'); await p.fill('#comment', 'typed before the guide');
     await both('close');
     assert.strictEqual(await p.inputValue('#cash'), '1.500.000', 'what was typed stays after the guide');

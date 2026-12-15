@@ -76,4 +76,4 @@ export async function renderBar(root, d) {
     d.render();
   });
 }
-export const barBusy = ui => ui.tab === 'bar' && !!(ui.bar && (ui.bar.amount || ui.bar.comment));
+export const barBusy = ui => (ui.tab === 'bar' || ui.tab === 'close') && !!(ui.bar && (ui.bar.amount || ui.bar.comment));
