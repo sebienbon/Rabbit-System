@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { login, logout, currentUser, isRegistered, outboxOwners, cleanupTokens, tokenFor, loginWithPass } from './auth.js';
 import { api } from './api.js';
 import { startSync, onStatus, pushNow, pullNow, refreshNow, dismissRejected, waitingCount, sheetReachable, warnOtherOutboxes, status as syncStatus, opDetails, copyText, CLOCK_WARN_MS } from './sync.js';
-import { currentShift, cashInBoxBeforeOpening, expectedCash, cashMovements, openShift, closeShift, canClose, reconcile, money, parseMoney } from './shift.js';
+import { currentShift, cashInBoxBeforeOpening, expectedCash, cashMovements, openShift, closeShift, canClose, canTakeOver, takeOverShift, TAKEOVER_HOURS, reconcile, money, parseMoney } from './shift.js';
 import { renderWork, workTabs, cartBusy as saleBusy, expenseBusy, cashBusy, partnerBusy, cardBusy } from './work.js';
 import { barBusy } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearBusy, gearAlerts } from './gear.js';
@@ -249,6 +249,9 @@ async function renderShift() {
     <nav class="tabs" role="tablist">${tabs.map(([k, label, n]) => `<button type="button" role="tab" aria-selected="${ui.tab === k}" data-tab="${k}">${label}${n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}</nav>
   </section>`;
   html += gearBanner(gear, ga);
+  // owner 15/12: someone else's shift forgotten open: say it on every tab, the way out is in Close shift.
+  const stale = canTakeOver(ui.user, shift);
+  if (stale && ui.tab !== 'close') html += `<section class="card phwarn" style="margin-top:12px"><b>${esc(nameOf(shift.user))}'s shift is still open (since ${esc(dayTime(shift.openedAt))}).</b> What you record now goes into it. Count the box and open your own: <button type="button" class="link" data-tab="close">Close it and open mine</button></section>`;
 
   if (ui.tab !== 'close') {
     // Built off-screen first, so the tab never shows empty while its data loads.
@@ -263,8 +266,55 @@ async function renderShift() {
     return;
   }
 
+  if (!canClose(ui.user, shift) && stale) {
+    const owner = esc(nameOf(shift.user));
+    html += `<section class="card"><h2>Close ${owner}'s shift and open yours</h2>
+      <p class="muted">${owner} forgot to close the shift (open since ${esc(dayTime(shift.openedAt))}). Count the cash in the box: this one count closes ${owner}'s shift and opens yours. A difference goes on ${owner}'s shift and the owner is told.</p>
+      <div class="figure"><span>Should be in the box</span><b class="num" id="tkExp">Rp ${money(expected)}</b></div>
+      <form id="takeForm" novalidate>
+        ${moneyField('cash', 'Cash counted in the box now')}
+        <p class="diff" id="diff" hidden></p>
+        <label class="field"><span>Comment <em>optional</em></span><input id="comment" maxlength="300"></label>
+        <button class="primary" type="submit">Close ${owner}'s shift and open mine</button>
+      </form></section>`;
+    main().innerHTML = html + attention(rejected);
+    bindTabs();
+    const f = $('#takeForm');
+    let exp = expected;
+    const calc = () => {
+      const v = parseMoney($('#cash').value), d = $('#diff');
+      d.hidden = v === null; if (v === null) return null;
+      d.textContent = diffText(v - exp); d.dataset.tone = diffTone(v - exp);
+      return v;
+    };
+    bindMoney(f, calc);
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = calc();
+      if (v === null) { $('#cash').focus(); return; }
+      const btn = f.querySelector('button.primary'); btn.disabled = true;
+      if (!(await sheetReachable())) { showError(f, new Error('No internet: wait for the connection, then try again.')); btn.disabled = false; return; }
+      const now = await expectedCash(shift);
+      if (now !== exp) { // a payment arrived while counting: show the new figure first
+        exp = now; $('#tkExp').textContent = 'Rp ' + money(now); calc();
+        showError(f, new Error(`A payment just arrived: the box should now have Rp ${money(now)}. Check your count, then click again.`));
+        btn.disabled = false; return;
+      }
+      if (v !== exp && !confirm(`${diffText(v - exp)} on ${nameOf(shift.user)}'s shift. The owner will be told. Continue?`)) { btn.disabled = false; return; }
+      try {
+        await takeOverShift(ui.user, shift, { cashCounted: v, comment: $('#comment').value.trim() });
+        ui.tab = 'checkin';
+        ui.notice = `${nameOf(shift.user)}'s shift is closed (${diffText(v - exp)}). Your shift is open.`;
+        render();
+      } catch (err) { showError(f, err); btn.disabled = false; }
+    });
+    $('#cash').focus();
+    bindAttention();
+    return;
+  }
+
   if (!canClose(ui.user, shift)) {
-    html += `<section class="card"><p>Only ${esc(nameOf(shift.user))} or a manager can close this shift.</p></section>`;
+    html += `<section class="card"><p>Only ${esc(nameOf(shift.user))} or a manager can close this shift. After ${TAKEOVER_HOURS} hours, anyone can close it when opening their own.</p></section>`;
     main().innerHTML = html + attention(rejected);
     bindTabs();
     bindAttention();
@@ -294,6 +344,12 @@ async function renderShift() {
         $('#confirmClose').disabled = false;
         return;
       }
+      if ((await expectedCash(shift)) !== c.expected) {
+        ui.closing = null;
+        ui.notice = 'A payment arrived meanwhile: the amount that should be in the box changed. Check your count again.';
+        render();
+        return;
+      }
       try {
         const closed = await closeShift(ui.user, shift, c);
         ui.closing = null; ui.tab = 'sell';
@@ -319,19 +375,27 @@ async function renderShift() {
   main().innerHTML = html + attention(rejected);
   bindTabs();
   const f = $('#closeForm');
+  // owner 15/12: the figure can change while the person counts (a sale from another computer
+  // arrives): the difference always uses the latest one, checked again on each click.
+  let exp = expected;
   const calc = () => {
     const v = parseMoney($('#cash').value), out = parseMoney($('#cashout').value) || 0, d = $('#diff');
     d.hidden = v === null; if (v === null) return null;
-    const diff = v + out - expected;
+    const diff = v + out - exp;
     d.textContent = diffText(diff); d.dataset.tone = diffTone(diff);
-    return { cashCounted: v, cashout: out, diff };
+    return { cashCounted: v, cashout: out, diff, expected: exp };
   };
   bindMoney(f, calc);
-  f.addEventListener('submit', e => {
+  f.addEventListener('submit', async e => {
     e.preventDefault();
-    const r = calc();
-    if (!r) { $('#cash').focus(); return; }
-    ui.closing = { ...r, comment: $('#comment').value.trim() };
+    if (!calc()) { $('#cash').focus(); return; }
+    const now = await expectedCash(shift);
+    if (now !== exp) {
+      exp = now; calc();
+      showError(f, new Error(`A payment just arrived: the box should now have Rp ${money(now)}. Check your count, then click again.`));
+      return;
+    }
+    ui.closing = { ...calc(), comment: $('#comment').value.trim() };
     render();
   });
   bindAttention();

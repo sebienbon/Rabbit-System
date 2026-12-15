@@ -2824,7 +2824,9 @@ var UIAPI = (function () {
         if (String(rec[COL.comment]).indexOf('{' + op.id + '}') >= 0) return { shiftId: p.shiftId, already: true };
         throw apiError_('shift_not_open', 'Shift already closed by ' + rec[COL.closedBy]);
       }
-      if (rec[COL.user] !== me.username && me.role === 'staff') throw apiError_('forbidden', 'Only the shift owner or a manager can close it');
+      // owner 15/12: a shift forgotten open for 12 h or more may be closed by any staff opening their own.
+      var takeover = p.takeover === true && at.getTime() - new Date(rec[COL.openedAt]).getTime() >= TAKEOVER_MS;
+      if (rec[COL.user] !== me.username && me.role === 'staff' && !takeover) throw apiError_('forbidden', 'Only the shift owner or a manager can close it');
       var shifts = sheet_(SHEETS.shifts), cash = sheet_(SHEETS.cash), manual = sheet_(SHEETS.manual);
       // Expected cash from the sheet itself: opening + cash sales - cash paid out in the shift.
       var from = tsOf_(new Date(rec[COL.openedAt])), to = tsOf_(at);
@@ -2866,7 +2868,7 @@ var UIAPI = (function () {
       var open = cashRows_().filter(function (c) { return c.type === 'Phantom'; });
       var warn = '';
       if (diff !== 0 || open.length) {
-        warn = mailOnce_(op, 'close', { to: ALERT_TO.concat([MAIL.alerts]), subject: 'Shift closed with ' + (diff !== 0 ? 'a cash difference of ' + diff : 'open phantom cash') + ' — ' + author,
+        warn = mailOnce_(op, 'close', { to: ALERT_TO.concat([MAIL.alerts]), subject: 'Shift closed with ' + (diff !== 0 ? 'a cash difference of ' + diff : 'open phantom cash') + ' — ' + author + (takeover ? ' (closed by ' + me.username + ', forgotten open)' : ''),
           body: 'Shift ' + p.shiftId + ' of ' + rec[COL.user] + ' (' + author + ') closed by ' + me.username + ' at ' + fmt_(at, 'dd/MM/yyyy HH:mm') + '.\n\n' +
             'Expected cash (sheet): ' + sheetExpected + '\nExpected on the screen: ' + expected + '\nCounted: ' + counted + '\nCash-out: ' + cashout +
             '\nDifference (counted + cash-out - expected): ' + diff + '\n\nPhantom cash not solved: ' + (open.length ? '\n' + open.map(function (c) {
@@ -2883,6 +2885,7 @@ var UIAPI = (function () {
     }
   };
 
+  var TAKEOVER_MS = 12 * 3600000; // same as TAKEOVER_HOURS on the screen (js/shift.js)
   var PUSH_BUDGET_MS = 18000; // stop cleanly well before the Apps Script / client timeouts
   // Bugs on bad data (a field of the wrong type): the op is refused, the queue goes on.
   var DATA_ERRORS = ['TypeError', 'RangeError', 'SyntaxError'];

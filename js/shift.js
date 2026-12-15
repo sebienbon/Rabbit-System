@@ -61,6 +61,30 @@ export function canClose(user, shift) {
   return !!shift && (shift.user === user.username || user.role !== 'staff');
 }
 
+// owner 15/12: a shift forgotten open blocks the next person. After this long, any staff
+// may close it with their own count and open their own shift (the sheet re-checks the age).
+export const TAKEOVER_HOURS = 12;
+export function canTakeOver(user, shift, now = Date.now()) {
+  return !!shift && shift.user !== user.username && user.role === 'staff' &&
+    now - Date.parse(shift.openedAt) >= TAKEOVER_HOURS * 3600000;
+}
+
+/** One count closes the forgotten shift and opens the person's own. */
+export async function takeOverShift(user, shift, { cashCounted, comment }) {
+  if (!canTakeOver(user, shift)) throw new Error('This shift can only be closed by its owner or a manager.');
+  const note = `Closed by ${user.name || user.username} when opening their shift`;
+  const expected = await expectedCash(shift);
+  const closed = {
+    ...shift, status: 'closed', closedAt: new Date().toISOString(), closedBy: user.username,
+    closingCash: cashCounted, cashout: 0, expectedCash: expected, difference: cashCounted - expected,
+    comment: [shift.comment, note, comment].filter(Boolean).join(' | '),
+  };
+  await db.put('shifts', closed);
+  await enqueue('shift_close', { shiftId: shift.id, cashCounted, cashout: 0, expectedCash: expected, takeover: true, comment: [note, comment].filter(Boolean).join(' | ') });
+  const mine = await openShift(user, cashCounted, comment);
+  return { closed, opened: mine };
+}
+
 export async function closeShift(user, shift, { cashCounted, cashout, comment }) {
   if (!canClose(user, shift)) throw new Error('Only the person who opened the shift or a manager can close it.');
   const expected = await expectedCash(shift);
@@ -96,6 +120,10 @@ export async function reconcile() {
       await db.put('shifts', { ...s, status: 'closed', closedElsewhere: true, closedAt: new Date().toISOString() });
     } else if (server.open && server.id === s.id && s.status !== 'open') {
       await db.put('shifts', { ...s, status: 'open', reopened: true });
+    }
+    // owner 15/12: an opening count corrected in the sheet (UI_Shifts) is taken here too.
+    else if (server.open && server.id === s.id && typeof server.openingCash === 'number' && server.openingCash !== s.openingCash) {
+      await db.put('shifts', { ...s, openingCash: server.openingCash });
     }
   }
   if (server.open && !waiting.has(server.id) && !list.some(s => s.id === server.id)) {
