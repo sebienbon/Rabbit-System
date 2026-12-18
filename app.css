@@ -977,3 +977,9 @@ textarea.ganote { font: inherit; }
 #shiftPage details.spbar > summary { cursor: pointer; list-style: revert; }
 #shiftPage details.spbar[open] > summary { margin-bottom: 10px; }
 .selltools .tool .count { font-weight: 800; background: #FFE8D6; border: 1px solid var(--line); border-radius: 99px; padding: 0 7px; font-size: .78rem; color: var(--ink); }
+
+/* Guest bills: Staff and Old bills folded (owner 18/12) */
+details.bfold > summary { cursor: pointer; list-style: none; }
+details.bfold > summary::-webkit-details-marker { display: none; }
+details.bfold > summary .bgroup::after { content: '▸'; display: inline-block; margin-left: 8px; color: var(--accent); transition: transform .15s; }
+details.bfold[open] > summary .bgroup::after { transform: rotate(90deg); }

@@ -644,6 +644,8 @@ async function loadBillInfo(d, redraw) {
   } catch (e) { billInfo.failed = e.code === 'unknown_action' ? 'off' : (e.message || 'offline'); billInfo.at = Date.now(); }
   finally { billInfo.loading = false; redraw(); }
 }
+const billFoldOpen = new Set();
+if (typeof document !== 'undefined') document.addEventListener('toggle', e => { const k = e.target && e.target.dataset && e.target.dataset.bfold; if (k) (e.target.open ? billFoldOpen.add(k) : billFoldOpen.delete(k)); }, true);
 const ddmm = ymd => ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : '';
 function billRow(u, opt = {}) {
   const tag = opt.outside ? '<span class="cotag outside">Outside guest · collect now</span>'
@@ -674,10 +676,12 @@ function billList(d) {
       } else {
         const g = groupBills(list, billInfo.data, new Date().toISOString().slice(0, 10));
         const sec = (title, note, rows) => rows.length ? `<h3 class="sub bgroup">${title} <span class="muted">(${rows.length})</span>${note ? `<span class="bnote"> · ${note}</span>` : ''}</h3><ul class="glist">${rows.join('')}</ul>` : '';
+        // Folded by default, open on a tap (owner 18/12: Staff and Old bills collapsed); stays as left while the screen redraws.
+        const fold = (key, title, note, rows) => rows.length ? `<details class="bfold" data-bfold="${key}"${billFoldOpen.has(key) ? ' open' : ''}><summary><h3 class="sub bgroup">${title} <span class="muted">(${rows.length})</span>${note ? `<span class="bnote"> · ${note}</span>` : ''}</h3></summary><ul class="glist">${rows.join('')}</ul></details>` : '';
         body = sec('Guests in the hostel', 'leaving soonest first', g.here.map(x => billRow(x.u, x)))
           + sec('Outside guests', 'not sleeping here, or name not found in the check-ins: pay before leaving', g.others.map(u => billRow(u, { outside: true })))
-          + sec('Staff', '', g.staff.map(u => billRow(u)))
-          + sec('Old bills', 'already left: to settle', g.old.map(u => billRow(u)));
+          + fold('staff', 'Staff', '', g.staff.map(u => billRow(u)))
+          + fold('old', 'Old bills', 'already left: to settle', g.old.map(u => billRow(u)));
       }
     }
     return body;

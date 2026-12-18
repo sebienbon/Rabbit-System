@@ -56,6 +56,15 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         assert.ok(/co-tomorrow/.test(here[1][0]) && /Giulia Varcasia/.test(here[1][1]) && /Check-out tomorrow/.test(here[1][1]), JSON.stringify(here));
         assert.match(await desk.textContent('#billList'), /Walk In Pete[\s\S]*Boss[\s\S]*Alice Example/);
         await desk.screenshot({ path: shots + '/bills-groups.png', fullPage: true });
+        // 18/12: Staff and Old bills folded until tapped, and stay open across a redraw.
+        assert.deepStrictEqual(await desk.$$eval('#billList details.bfold', ds => ds.map(d => [d.dataset.bfold, d.open])), [['staff', false], ['old', false]]);
+        assert.ok(!(await desk.isVisible('#billList details[data-bfold="staff"] li')), 'staff folded');
+        await desk.click('#billList details[data-bfold="staff"] summary');
+        assert.ok(await desk.isVisible('#billList details[data-bfold="staff"] li'), 'staff opens on a tap');
+        await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell'); await desk.click('[data-tab="bills"]');
+        await desk.waitForSelector('#billList details[data-bfold="staff"][open]');
+        await desk.click('#billList details[data-bfold="staff"] summary');
+        step('Staff and Old bills folded by default, open on a tap, stay as left');
         assert.match(await desk.textContent('#billList li.co-outside'), /Walk In Pete.*Outside guest/);
         step('Guest bills in groups: leaving today (red) then tomorrow (orange), outside guests (purple), staff, old bills');
         // 11/12: the page is redrawn off-screen (other tab and back, a sync): the groups must be there at once, not empty.
