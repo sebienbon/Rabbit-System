@@ -3057,6 +3057,10 @@ var UIAPI = (function () {
       if (!fn && /^ord_/.test(String(body.action)) && typeof ORDERS !== 'undefined') {
         fn = function (b) { return ORDERS.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); } }); };
       }
+      // A WhatsApp message about the guest's room after the check-in (39.RoomBrief.gs, owner 19/12): the robot's taps, the desk's list.
+      if (!fn && /^rb_/.test(String(body.action)) && typeof RB !== 'undefined') {
+        fn = function (b) { return RB.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); } }); };
+      }
       if (!fn) throw apiError_('unknown_action', 'Unknown action');
       var out = fn(body);
       out.ok = true;

@@ -75,3 +75,12 @@ test('cleaning question (owner 10/12): a tap on Yes / No goes to the sheet, the 
   assert.deepStrictEqual([calls[1].body.from, calls[1].body.to, calls[1].body.type], ['+6288103709285', '+33611111111', 'text']);
   assert.match(calls[1].body.text.body, /^Merci/);
 });
+
+test('room message (owner 19/12): an interactive button RBK.… is a room tap; anything else is not', async () => {
+  const { roomTap } = await import('../../bridge/whatsapp-worker.js');
+  const ev = (type, interactive) => ({ type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { from: '+33611111111', to: '+6288103709285', type, interactive } });
+  const id = 'RBK.102.tree.' + 'a'.repeat(16);
+  assert.deepStrictEqual(roomTap(ev('interactive', { type: 'button_reply', button_reply: { id, title: 'Tree House bed' } })), { payload: id, from: '+33611111111', to: '+6288103709285' });
+  assert.strictEqual(roomTap(ev('interactive', { type: 'button_reply', button_reply: { id: 'other' } })), null);
+  assert.strictEqual(roomTap(ev('text', null)), null);
+});

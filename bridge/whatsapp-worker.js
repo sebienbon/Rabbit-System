@@ -9,6 +9,8 @@
  * Cleaning of a stay (owner 10/12): every morning the reception script sends the question by the API (a template with
  * two buttons). When the guest taps Yes / No, this robot passes the button's payload to the script (action
  * hk_wa_answer, same GAS_SECRET), which writes the answer for the housekeeping, and thanks the guest.
+ * Room message (owner 19/12): ~20 min after the check-in the script sends a message about the guest's room with buttons
+ * (ids "RBK.…"); a tap goes to the script (action rb_wa_answer), which writes it for the desk and gives the thanks to send.
  * Every other message is left alone: the staff answer it on the phone as usual.
  *
  * Settings of the Worker (Cloudflare › the Worker › Settings › Variables and secrets), never in this file:
@@ -44,6 +46,14 @@ export function cleanTap(event) {
 export function cleanText(r) {
   const t = CLEAN[r && r.lang] || CLEAN.en;
   return !r ? '' : r.expired ? t.expired : r.answer === 'yes' ? t.yes : t.no;
+}
+/** A tap under the room message (39.RoomBrief.gs, owner 19/12): an interactive button whose id starts with RBK. */
+export function roomTap(event) {
+  if (!event || event.type !== 'whatsapp.inbound_message.received') return null;
+  const m = event.whatsappInboundMessage || {};
+  const i = m.type === 'interactive' && m.interactive ? m.interactive : null;
+  const id = i && i.type === 'button_reply' && i.button_reply ? String(i.button_reply.id || '') : '';
+  return /^RBK\./.test(id) && m.from && m.to ? { payload: id, from: m.from, to: m.to } : null;
 }
 const NOT_FOUND = "Hi! We couldn't find this check-in code. Please show this message at the reception, we'll help you. 🐰";
 
@@ -99,6 +109,18 @@ async function cleaning(tap, env) {
   return new Response('ok');
 }
 
+/** A button of the room message: the sheet writes the answer and gives the thanks to send (its RB_Texts tab). */
+async function roomAnswer(tap, env) {
+  const res = await fetch(env.GAS_URL, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+    body: JSON.stringify({ action: 'rb_wa_answer', secret: env.GAS_SECRET, payload: tap.payload, from: tap.from }),
+  });
+  const r = await res.json().catch(() => null);
+  if (!r || r.ok === false) { console.log('sheet refused', JSON.stringify(r)); return new Response('sheet error', { status: 502 }); }
+  if (r.reply) await say(env, tap.to, tap.from, String(r.reply));
+  return new Response('ok');
+}
+
 async function handle(request, env) {
   if (request.method !== 'POST') return new Response('Rabbit Tree WhatsApp robot', { status: 200 });
   const raw = await request.text();
@@ -109,6 +131,8 @@ async function handle(request, env) {
   let event; try { event = JSON.parse(raw); } catch { return new Response('ok'); }
   const tap = cleanTap(event);
   if (tap) return cleaning(tap, env);
+  const room = roomTap(event);
+  if (room) return roomAnswer(room, env);
   const msg = codeMessage(event);
   if (!msg) return new Response('ok'); // a normal message: for the staff, on the phone
   const res = await fetch(env.GAS_URL, {

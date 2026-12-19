@@ -56,6 +56,13 @@ export async function renderCheckin(root, d) {
     call('ex_recent').then(r => { ci.exRecent = r; }).catch(e => { if (e.code === 'unknown_action') ci.exOff = true; else ci.exFailed = true; })
       .finally(() => { ci.exLoading = false; rerender(); });
   }
+  // Room messages (owner 19/12, 39.RoomBrief.gs): ~20 min after the check-in the guest gets a WhatsApp about the room
+  // (AC + vent, an AC bed for 30 000 a night, the Tree House, the Bird Nest); an answer to act on shows here.
+  if (!ci.rb && !ci.rbLoading && !ci.rbOff && !ci.rbFailed) {
+    ci.rbLoading = true;
+    call('rb_list').then(r => { ci.rb = r; ci.rbAt = Date.now(); }).catch(e => { if (e.code === 'unknown_action') ci.rbOff = true; else ci.rbFailed = true; })
+      .finally(() => { ci.rbLoading = false; rerender(); });
+  } else if (ci.rb && Date.now() - (ci.rbAt || 0) > 120000 && !ci.rbLoading) { ci.rb = null; } // answers come in by themselves: read again every 2 min
   // Staff phones (owner 12/12, 32.Checkin.gs): who has a phone that orders on their own bill, their limit at the bar.
   if (!ci.st && !ci.stLoading && !ci.stOff && !ci.stError) {
     ci.stLoading = true;
@@ -271,6 +278,16 @@ export async function renderCheckin(root, d) {
   const exList = fold('ex', 'Other extensions and room changes · last 24 h', count(restEx.length) + (!restEx.length || ci.exRecent.live ? '' : ' <span class="badge noshow">Test mode</span>'), '', !restEx.length ? '' : `
     <ul class="cilist">${restEx.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}${unitOf(x.unit)} · ${x.source === 'booking moved' ? `whole booking moved, until ${day(x.departure)} · ${x.total ? 'price ' + (x.total > 0 ? '+' : '−') + rp(Math.abs(x.total)) : 'same price'}` : `${x.source === 'room change' ? 'own booking ' + day(x.firstNight) + ' → ' + day(x.departure) : '+' + x.nights + ' night' + (x.nights > 1 ? 's' : '') + ' → until ' + day(x.departure)} · ${rp(x.total)}`}
       · ${x.source === 'guest QR' ? 'by the guest (phone)' : 'by ' + esc(x.by)} ${hm(x.at)}${x.bookId ? ' · booking ' + esc(x.bookId) : ''}</span></div></li>`).join('')}</ul>`);
+  const rbList = (ci.rb && ci.rb.list) || [], rbTodo = rbList.filter(x => x.todo);
+  const RBK = { tree_house: 'Tree House', flying_boat: 'Flying Boat', bird_nest: 'Bird Nest', monk: 'Monk', twin: 'Twin' };
+  const rbStatus = x => x.status === 'failed' ? `<span class="badge noshow" title="${esc(x.detail)}">not delivered</span>`
+    : x.answer ? `<b>${esc(x.label)}</b>${x.doneBy ? ` <span class="cidone">✓ done by ${esc(x.doneBy)}</span>` : ''}` : '<span class="muted">sent, no answer yet</span>';
+  const rbPanel = !rbTodo.length ? '' : `<div class="cinote rbtodo"><b>WhatsApp room message · the guest answered:</b>
+    <ul class="cilist">${rbTodo.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}</span> — ${esc(x.label)}</div>
+      <span><button type="button" class="primary small" data-rbdone="${x.row}" title="The guest is moved (Change room) or shown the room">Done</button></span></li>`).join('')}</ul></div>`;
+  const rbFold = ci.rbOff || !rbList.length ? '' : fold('rb', 'WhatsApp room messages · last 3 days', count(rbList.length) + (ci.rb.live ? '' : ' <span class="badge noshow">Test mode</span>'),
+    'Sent by itself ~20 min after the check-in (Monk, Twin, Tree House, Flying Boat, Bird Nest). The texts are in the sheet, tab RB_Texts.',
+    `<ul class="cilist">${rbList.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(RBK[x.kind] || x.room)} · ${hm(x.at)}</span> — ${rbStatus(x)}</div></li>`).join('')}</ul>`);
   const staffHtml = ci.stOff || ci.errCode === 'no_session' ? '' : fold('staff', 'Staff phones', ci.st ? count(ci.st.phones.length) : '',
     'Staff order at the bar with their phone, on their own bill (paid from the salary at the end of the month, or cash).', staffPart(ci), ci.stCode || ci.stError || ci.stDone);
   root.innerHTML = `<section class="card ci">
@@ -284,6 +301,7 @@ export async function renderCheckin(root, d) {
     ${ci.hkError && ci.hkError !== 'off' ? `<p class="cinote">In / Out: ${esc(ci.hkError)}</p>` : ''}`}
     ${exPanel}
     ${mvPanel}
+    ${rbPanel}
     <div class="citoday">${arriving}${leavingHtml}</div>
     <p class="cilabel">Other lists · tap to open</p>
     <div class="cifolds">
@@ -291,6 +309,7 @@ export async function renderCheckin(root, d) {
     ${changingHtml}
     ${stayingHtml}
     ${exList}
+    ${rbFold}
     ${staffHtml}
     <details class="cifold" data-fold="walk" ${('walk' in ci.folds ? ci.folds.walk : (openAll || !!ci.wkKind || !!ci.walkin)) ? 'open' : ''}><summary><h3>Guest without a booking in the list · volunteer</h3></summary>
     <form id="ciWalk" class="ciwalk">
@@ -306,6 +325,11 @@ export async function renderCheckin(root, d) {
     </details>
     </div>
   </section>`;
+  root.querySelectorAll('[data-rbdone]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await call('rb_done', { row: Number(b.dataset.rbdone) }); } catch (e) { alert(e.message); }
+    ci.rb = null; rerender();
+  });
   // Extend (34.Extend.gs)
   const exOpts = async n => {
     const e = ci.ex; e.nights = n; e.options = null; e.choice = ''; e.error = ''; e.busy = true; rerender();
