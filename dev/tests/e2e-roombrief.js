@@ -48,7 +48,7 @@ const step = m => console.log('  ✓ ' + m);
     await desk.click('[data-book="900001"]');
     await desk.waitForSelector('.rboffer');
     const offer = await desk.textContent('.rboffer');
-    assert.match(offer, /Flying Boat is a fan room/); assert.match(offer, /Tree House.*free for the whole stay/s);
+    assert.match(offer, /Flying Boat is a fan room/); assert.match(offer, /lively.*heart of the hostel.*quiet nights/s); assert.match(offer, /Tree House.*free for the whole stay.*quieter/s);
     assert.match(offer, /AC bed.*30\.000 more per night.*Bola Bola/s); assert.match(offer, /show them Tree House, Bola Bola/);
     await desk.screenshot({ path: __dirname + '/shots/roombrief-checkin.png' });
     await desk.click('#rbTold');

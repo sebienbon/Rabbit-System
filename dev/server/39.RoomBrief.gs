@@ -5,7 +5,9 @@
  * gets it himself, on WhatsApp, once he has seen the room, in his language, with buttons to answer:
  *   - Single Room (the "Monk") and Twin Room: how the AC works with the ventilation between the two rooms → "Got it".
  *   - Tree House, Flying Boat (fan beds): many guests don't know we have AC beds → move to an AC bed for 30 000 IDR
- *     per night (owner). Flying Boat, when a Tree House bed is free on every night left: move to the Tree House.
+ *     per night (owner). Flying Boat: always that it is lively (in the heart of the hostel, its noise) and that a guest
+ *     who prefers quiet nights can ask to change; when a Tree House bed is free on every night left: the Tree House,
+ *     quieter and more tucked away (owner 19/12).
  *   - Bird Nest: the cheapest fan room, said poetically (an airy attic; up early; the toilets are a walk away, go before
  *     bed); when a double with AC and its own bathroom is free on every night left: the price per night more and in all.
  *   The other rooms get nothing: the check-in stays as fast as before.
@@ -50,10 +52,14 @@ var RB = (function () {
       "Beaucoup de voyageurs ne le savent pas : nous avons aussi des lits climatisés. Vous pouvez en prendre un pour {price} IDR de plus par nuit.",
       "Banyak tamu belum tahu: kami juga punya tempat tidur ber-AC. Anda bisa pindah ke sana dengan tambahan {price} IDR per malam.",
       "Muchos no lo saben: también tenemos camas con aire acondicionado. Puedes cambiarte a una por {price} IDR más por noche.", ''],
-    ['fan_tree', "Good news: a bed is free in our Tree House for your whole stay, if you'd like to move there.",
-      "Bonne nouvelle : un lit est libre dans notre Tree House pour tout votre séjour, si vous voulez y aller.",
-      "Kabar baik: ada tempat tidur kosong di Tree House kami untuk seluruh masa menginap Anda, kalau Anda mau pindah.",
-      "Buena noticia: hay una cama libre en nuestra Tree House para toda tu estancia, si quieres cambiarte.", ''],
+    ['boat_life', "One thing to know: the Flying Boat is right in the heart of the hostel, so it's lively and you'll hear the life of the place, especially in the evening. If you'd rather have quieter nights, just tell us: we'll gladly find you another room.",
+      "Une chose à savoir : le Flying Boat est en plein cœur de l'hostel, c'est donc un endroit animé où l'on entend la vie du lieu, surtout le soir. Si vous préférez des nuits plus calmes, dites-le-nous simplement : on vous trouvera volontiers une autre chambre.",
+      "Satu hal yang perlu Anda tahu: Flying Boat ada di jantung hostel, jadi suasananya ramai dan Anda akan mendengar kehidupan hostel, terutama di malam hari. Kalau Anda lebih suka malam yang tenang, cukup beri tahu kami: dengan senang hati kami carikan kamar lain.",
+      "Algo que debes saber: el Flying Boat está en pleno corazón del hostel, así que es un sitio animado donde se oye la vida del lugar, sobre todo por la noche. Si prefieres noches más tranquilas, dínoslo: con gusto te buscamos otra habitación.", ''],
+    ['fan_tree', "Good news: a bed is free in our Tree House for your whole stay. It's more tucked away and quieter, away from the buzz of the hostel, if you'd like to move there.",
+      "Bonne nouvelle : un lit est libre dans notre Tree House pour tout votre séjour. Elle est plus à l'écart et plus calme, loin de l'animation de l'hostel, si vous voulez y aller.",
+      "Kabar baik: ada tempat tidur kosong di Tree House kami untuk seluruh masa menginap Anda. Tempatnya lebih tersembunyi dan lebih tenang, jauh dari keramaian hostel, kalau Anda mau pindah.",
+      "Buena noticia: hay una cama libre en nuestra Tree House para toda tu estancia. Está más apartada y es más tranquila, lejos del ajetreo del hostel, si quieres cambiarte.", ''],
     ['nest', "Hi {first}! 🐰 Welcome to the Bird Nest, our little attic in the trees. Up here the breeze does all the work: open air, leaves all around, the sky right above you. Two secrets from the nest: the birds and the sun wake you up early (the best seat for sunrise ☀️), and the toilets are a little walk away, so a last visit before bed is a good idea 🌙",
       "Bonjour {first} ! 🐰 Bienvenue au Bird Nest, notre petit grenier dans les arbres. Ici, c'est la brise qui fait tout : grand air, feuillage tout autour, le ciel juste au-dessus. Deux secrets du nid : les oiseaux et le soleil vous réveillent tôt (la meilleure place pour le lever du soleil ☀️), et les toilettes sont un peu loin, alors un dernier passage avant de dormir est une bonne idée 🌙",
       "Halo {first}! 🐰 Selamat datang di Bird Nest, loteng kecil kami di antara pepohonan. Di atas sini angin yang bekerja: udara terbuka, dedaunan di sekitar, langit tepat di atas Anda. Dua rahasia sarang: burung dan matahari membangunkan Anda pagi-pagi (tempat terbaik untuk matahari terbit ☀️), dan toilet agak jauh, jadi sebaiknya ke toilet dulu sebelum tidur 🌙",
@@ -148,9 +154,11 @@ var RB = (function () {
     }
     if (room === TREE || room === BOAT) {
       var ac = hasBed(AC_DORMS), tree = room === BOAT ? hasBed([TREE]) : [];
-      if (!ac.length && !tree.length) return null; // nothing to offer today
-      var text = t_(T, 'fan_hello', lang, vars) + (ac.length ? ' ' + t_(T, 'fan_ac', lang, vars) : '') + (tree.length ? '\n\n' + t_(T, 'fan_tree', lang, vars) : '');
-      var buttons = (ac.length ? [btn('ac')] : []).concat(tree.length ? [btn('tree')] : []).concat([btn('stay')]);
+      // Tree House: nothing to offer = nothing to say. Flying Boat: always told it is lively (owner 19/12), the Tree House only when free.
+      if (room === TREE && !ac.length) return null;
+      var text = t_(T, 'fan_hello', lang, vars) + (ac.length ? ' ' + t_(T, 'fan_ac', lang, vars) : '') +
+        (room === BOAT ? '\n\n' + t_(T, 'boat_life', lang, vars) : '') + (tree.length ? '\n\n' + t_(T, 'fan_tree', lang, vars) : '');
+      var buttons = (ac.length ? [btn('ac')] : []).concat(tree.length ? [btn('tree')] : []).concat([btn(ac.length || tree.length ? 'stay' : 'ok')]);
       return { kind: room === BOAT ? 'flying_boat' : 'tree_house', text: text, buttons: buttons, offers: (ac.length ? ['ac'] : []).concat(tree.length ? ['tree'] : []) };
     }
     if (room === NEST) {

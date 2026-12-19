@@ -96,19 +96,27 @@ test('Monk / Twin: the AC through the vent, 24 °C; a text still marked [TO WRIT
   assert.deepStrictEqual(b.action.buttons.map(x => x.reply.title), ['Compris 👍']);
 });
 
-test('Flying Boat: the Tree House only when a bed is free on every night left; no AC bed free = no AC offer', () => {
+test('Flying Boat: always lively; the Tree House (quieter) only when a bed is free on every night left; no AC bed free = no AC offer', () => {
   const env = env0({ rooms: { '460595': { avail: 1, price: 600000 } } }); env.props.RB_LIVE = 'yes';
   guest(env, '102', 'Fred Boat', 'Flying Boat', 30 * MIN, '+33611111111', 'fr');
   env.ctx.RB_tick();
   assert.deepStrictEqual(env.offers[0], { f: TODAY, l: PLUS2 }, 'free on every night of the stay');
   const b = env.sent[0].b.interactive;
-  assert.match(b.body.text, /^Bonjour Fred ! 🐰 Bienvenue au Flying Boat\..*\n\nBonne nouvelle : un lit est libre dans notre Tree House/s);
+  assert.match(b.body.text, /^Bonjour Fred ! 🐰 Bienvenue au Flying Boat\..*\n\nUne chose à savoir : le Flying Boat est en plein cœur de l'hostel.*animé.*nuits plus calmes.*\n\nBonne nouvelle : un lit est libre dans notre Tree House.*plus calme/s);
   assert.ok(!/climatisés/.test(b.body.text), 'no AC bed free: not offered');
   assert.deepStrictEqual(b.action.buttons.map(x => x.reply.title), ['Lit Tree House', 'Je reste ici']);
-  // nothing free at all: no message
+  // nothing free at all: still told it is lively (owner 19/12), with "Got it"
   const e2 = env0(); e2.props.RB_LIVE = 'yes';
   guest(e2, '102', 'Fred Boat', 'Flying Boat', 30 * MIN);
-  assert.strictEqual(e2.ctx.RB_tick(), 'Nothing to send');
+  e2.ctx.RB_tick();
+  const b2 = e2.sent[0].b.interactive;
+  assert.match(b2.body.text, /heart of the hostel, so it's lively.*quieter nights, just tell us/s);
+  assert.ok(!/Tree House|air-conditioned/.test(b2.body.text));
+  assert.deepStrictEqual(b2.action.buttons.map(x => x.reply.title), ['Got it 👍']);
+  // a Tree House guest with no AC bed free: nothing
+  const e3 = env0(); e3.props.RB_LIVE = 'yes';
+  guest(e3, '101', 'Tina Tree', 'Tree House', 30 * MIN);
+  assert.strictEqual(e3.ctx.RB_tick(), 'Nothing to send');
 });
 
 test('Bird Nest: the poem always; a free double with AC: + per night and the total', () => {

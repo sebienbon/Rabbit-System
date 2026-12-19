@@ -522,7 +522,8 @@ function rbOfferHtml(ci) {
   const show = (o.tree ? ['Tree House'] : []).concat(o.ac);
   return `<div class="cinote rboffer"><b>🗣️ Tell the guest now — ${esc(o.room)} is a fan room:</b>
     <ul>
-      ${o.tree ? `<li>A <b>Tree House</b> bed is free for the whole stay: offer to move there.</li>` : ''}
+      ${o.kind === 'flying_boat' ? `<li>The Flying Boat is <b>lively</b>: right in the heart of the hostel, they will hear its life, especially in the evening. If they prefer quiet nights, they can ask to change room.</li>` : ''}
+      ${o.tree ? `<li>A <b>Tree House</b> bed is free for the whole stay — <b>quieter</b>, away from the buzz: offer to move there.</li>` : ''}
       ${ac ? `<li>Their bed has a <b>fan</b>. An <b>AC bed</b> is possible for <b>${rp(o.price)} more per night</b> (free now: ${esc(list(o.ac))}).</li>` : '<li>Their bed has a fan (no AC bed free for these nights).</li>'}
       ${show.length ? `<li>Ask the volunteer to <b>show them ${esc(list(show))}</b> during the tour.</li>` : ''}
     </ul>
