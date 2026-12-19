@@ -82,15 +82,17 @@ test('who gets what, and when: 20 min after the check-in, rooms with something t
   assert.strictEqual(env.sent.length, 1, 'never twice');
 });
 
-test('nothing for the Monk / Twin until the owner writes the text in RB_Texts; then "Got it"', () => {
+test('Monk / Twin: the AC through the vent, 24 °C; a text still marked [TO WRITE never goes', () => {
   const env = env0(); env.props.RB_LIVE = 'yes';
   guest(env, '104', 'Mo Monk', 'Single Room', 30 * MIN, '+33611111111', 'fr');
-  assert.strictEqual(env.ctx.RB_tick(), 'Nothing to send');
   const row = env.book['RB_Texts'].data.findIndex(r => r[0] === 'monk');
-  env.book['RB_Texts'].data[row][1] = 'Hi {first}! The AC of {room} works with the vent: keep the door between the rooms open.';
+  const keep = env.book['RB_Texts'].data[row].slice();
+  env.book['RB_Texts'].data[row] = ['monk', 'Hi {first}! [TO WRITE: the AC]', '', '', '', ''];
+  assert.strictEqual(env.ctx.RB_tick(), 'Nothing to send', 'a text marked [TO WRITE is never sent');
+  env.book['RB_Texts'].data[row] = keep;
   env.ctx.RB_tick();
   const b = env.sent[0].b.interactive;
-  assert.match(b.body.text, /^Hi Mo! The AC of Single Room works/, 'French empty: the English text');
+  assert.match(b.body.text, /^Bonjour Mo ! 🐰 Un petit secret.*Twin Room.*24 °C/s);
   assert.deepStrictEqual(b.action.buttons.map(x => x.reply.title), ['Compris 👍']);
 });
 
