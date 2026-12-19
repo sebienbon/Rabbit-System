@@ -338,3 +338,6 @@ function RB_setup() { var r = RB.setup(); Logger.log(r); return r; }
 function RB_tick() { var r = RB.tick(); Logger.log(r); return r; }
 /** Editor: RB_preview('97591846') or RB_preview('97591846', 'fr'): what that booking would get, nothing sent. */
 function RB_preview(bookId, lang) { var r = RB.preview(bookId, lang); Logger.log(r); return r; }
+/** Real sending on / off from the editor (owner 19/12): touches only RB_LIVE, not the other script properties. */
+function RB_goLive() { PropertiesService.getScriptProperties().setProperty('RB_LIVE', 'yes'); Logger.log('RB_LIVE = yes: messages are sent.'); }
+function RB_stop() { PropertiesService.getScriptProperties().deleteProperty('RB_LIVE'); Logger.log('RB_LIVE removed: test mode.'); }
