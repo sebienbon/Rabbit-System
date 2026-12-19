@@ -514,14 +514,34 @@ export async function renderCheckin(root, d) {
   };
 }
 
+// Owner 19/12: at the check-in of a Tree House / Flying Boat guest, the desk sees what to offer (the beds really free).
+function rbOfferHtml(ci) {
+  const o = ci.rbOffer;
+  if (!o || !o.show) return '';
+  const ac = o.ac.length, list = a => a.join(', ');
+  const show = (o.tree ? ['Tree House'] : []).concat(o.ac);
+  return `<div class="cinote rboffer"><b>🗣️ Tell the guest now — ${esc(o.room)} is a fan room:</b>
+    <ul>
+      ${o.tree ? `<li>A <b>Tree House</b> bed is free for the whole stay: offer to move there.</li>` : ''}
+      ${ac ? `<li>Their bed has a <b>fan</b>. An <b>AC bed</b> is possible for <b>${rp(o.price)} more per night</b> (free now: ${esc(list(o.ac))}).</li>` : '<li>Their bed has a fan (no AC bed free for these nights).</li>'}
+      ${show.length ? `<li>Ask the volunteer to <b>show them ${esc(list(show))}</b> during the tour.</li>` : ''}
+    </ul>
+    ${ci.rbTold ? '<span class="cidone">✓ Told the guest</span>' : '<button type="button" class="ghost small" id="rbTold">Done, I told the guest</button>'}</div>`;
+}
+
 function renderSession(root, d, ci, call, rerender) {
   const s = ci.session || {};
+  if (s.bookId && /^\d+$/.test(String(s.bookId)) && ci.rbOfferFor !== s.bookId) {
+    ci.rbOfferFor = s.bookId; ci.rbOffer = null; ci.rbTold = false;
+    call('rb_desk_offer', { bookId: s.bookId }).then(r => { if (ci.rbOfferFor === s.bookId) { ci.rbOffer = r; rerender(); } }).catch(() => { /* not on the server yet: nothing shown */ });
+  }
   const ready = ci.people.filter(p => p.status === 'ready');
   const staff = s.kind === 'staff', idLabel = staff ? 'ID card (optional)' : 'Passport';
   root.innerHTML = `<section class="card ci">
     <div class="cihead"><h2>Check-in · ${esc(s.name)}</h2><span class="citools"><button type="button" class="tool" id="ciCancel">Cancel</button></span></div>
     <p class="muted">${esc(s.room || '')}${s.arrival ? ` · ${day(s.arrival)} → ${day(s.departure)}` : ''}${s.guests ? ` · ${s.guests} guest${s.guests > 1 ? 's' : ''}` : ''}</p>
     ${staff ? '<p class="muted">Staff phone: only the name is needed. The phone orders at the bar on this bill; a phone checked in before for this person stops.</p>' : ''}
+    ${rbOfferHtml(ci)}
     <div class="ciscan">📷 Ask ${staff ? 'the staff member' : s.guests > 1 ? 'each guest' : 'the guest'} to scan the QR code on the desk <b>with the phone camera</b> (not from WhatsApp or Instagram).</div>
     ${ci.state && ci.state !== 'open' ? `<p class="cinote">This check-in is ${esc(ci.state)}.</p>` : ''}
     ${ci.error ? `<p class="cinote">${esc(ci.error)}</p>` : ''}
@@ -538,6 +558,13 @@ function renderSession(root, d, ci, call, rerender) {
     <button type="button" class="primary wide" id="ciValidate" ${ready.length ? '' : 'disabled'}>Check in ${ready.length ? ready.map(p => esc(p.name)).join(', ') : ''}</button>
     <p class="muted small">${staff ? 'Check that it is the right person.' : 'Check that each photo matches the person in front of you. A companion gets their own bill.'}</p>
   </section>`;
+  const told = root.querySelector('#rbTold');
+  if (told) told.onclick = async () => {
+    told.disabled = true;
+    const o = ci.rbOffer || {};
+    try { await call('rb_desk_told', { bookId: s.bookId, guest: s.name, room: o.room, offers: (o.tree ? 'tree ' : '') + (o.ac.length ? 'ac' : '') }); ci.rbTold = true; } catch (e) { told.disabled = false; alert(e.message); }
+    rerender();
+  };
   root.querySelector('#ciCancel').onclick = async () => {
     if (!confirm('Cancel this check-in? Photos already sent are deleted.')) return;
     try { await call('ci_cancel', { sid: ci.sid }); } catch { /* closed anyway */ }

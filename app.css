@@ -983,3 +983,7 @@ details.bfold > summary { cursor: pointer; list-style: none; }
 details.bfold > summary::-webkit-details-marker { display: none; }
 details.bfold > summary .bgroup::after { content: '▸'; display: inline-block; margin-left: 8px; color: var(--accent); transition: transform .15s; }
 details.bfold[open] > summary .bgroup::after { transform: rotate(90deg); }
+
+/* Check-in of a fan room: what to offer (owner 19/12) */
+.rboffer ul { margin: 6px 0 8px 18px; padding: 0; }
+.rboffer li { margin: 3px 0; }

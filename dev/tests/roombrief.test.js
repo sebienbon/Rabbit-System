@@ -155,3 +155,20 @@ test('the tap: the robot passes the id, the answer is written once, the thanks i
   assert.deepStrictEqual([d.list[0].todo, d.list[0].doneBy], [false, 'Ayu']);
   assert.strictEqual(env.call({ action: 'rb_list', token: login(env, 'gear1') }).error, 'forbidden', 'not for the gear phones');
 });
+
+test('at the desk (owner 19/12): starting the check-in of a Flying Boat / Tree House shows what to offer; "told" is noted and the WhatsApp still goes', () => {
+  const env = env0({ rooms: { '460595': { avail: 1, price: 1 }, '460592': { avail: 2, price: 1 }, '460593': { avail: 0, price: 1 } } });
+  const token = login(env, 'ayu');
+  let o = env.call({ action: 'rb_desk_offer', token, bookId: '102' });
+  assert.deepStrictEqual([o.show, o.kind, o.room, o.ac, o.tree, o.price, o.nights], [true, 'flying_boat', 'Flying Boat', ['Bola Bola'], true, 30000, 3]);
+  o = env.call({ action: 'rb_desk_offer', token, bookId: '101' });
+  assert.deepStrictEqual([o.kind, o.tree], ['tree_house', false], 'no Tree House offer to a Tree House guest');
+  assert.strictEqual(env.call({ action: 'rb_desk_offer', token, bookId: '105' }).show, false, 'an AC room: nothing');
+  assert.strictEqual(env.call({ action: 'rb_desk_offer', token: login(env, 'gear1'), bookId: '102' }).error, 'forbidden');
+  env.call({ action: 'rb_desk_told', token, bookId: '102', guest: 'Fred Boat', room: 'Flying Boat', offers: 'tree ac' });
+  assert.deepStrictEqual([log(env)[0][8], log(env)[0][11]], ['desk', 'Ayu']);
+  assert.strictEqual(env.call({ action: 'rb_list', token }).list.length, 0, 'not in the WhatsApp list');
+  env.props.RB_LIVE = 'yes';
+  guest(env, '102', 'Fred Boat', 'Flying Boat', 30 * MIN);
+  assert.match(env.ctx.RB_tick(), /102: sent flying_boat/, 'told at the desk: the WhatsApp still goes 20 min later');
+});

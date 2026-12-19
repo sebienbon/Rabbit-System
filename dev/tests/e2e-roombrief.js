@@ -8,7 +8,11 @@ const step = m => console.log('  ✓ ' + m);
   const srv = await start();
   const env = srv.env;
   env.ctx.CI_setup(); env.ctx.HK_setup && env.ctx.HK_setup();
-  env.ctx.B24 = { arrivals: () => [], house: () => [], units: () => [], booking: () => null, roomNights: () => [] };
+  const T = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), T2 = new Date(Date.now() + 8 * 3600000 + 2 * 86400000).toISOString().slice(0, 10);
+  env.ctx.B24 = { arrivals: () => [{ bookId: '900001', name: 'Fay Boatman', room: 'Flying Boat', arrival: T, departure: T2, guests: 1, channel: 'Booking.com' }],
+    house: () => [], units: () => [], roomNights: () => [],
+    booking: id => (id === '900001' ? { bookId: '900001', roomId: '353329', propId: 'P', firstNight: T, lastNight: T2, numAdult: 1 } : null),
+    offer: () => ({ rooms: { '460595': { avail: 1, price: 1 }, '460592': { avail: 1, price: 1 } }, raw: {} }) };
   env.ctx.RB_setup();
   env.props.RB_LIVE = 'yes';
   const now = new Date();
@@ -38,6 +42,19 @@ const step = m => console.log('  ✓ ' + m);
     await desk.waitForSelector('.rbtodo', { state: 'detached' });
     assert.ok(String(env.book['RB_Log'].data[1][11]).length > 0, 'who');
     step('"Done" takes it away and notes who did it');
+    // owner 19/12: starting the check-in of a Flying Boat guest, the desk sees what to offer
+    await desk.click('details[data-fold="rb"] summary').catch(() => {});
+    await desk.waitForSelector('[data-book="900001"]');
+    await desk.click('[data-book="900001"]');
+    await desk.waitForSelector('.rboffer');
+    const offer = await desk.textContent('.rboffer');
+    assert.match(offer, /Flying Boat is a fan room/); assert.match(offer, /Tree House.*free for the whole stay/s);
+    assert.match(offer, /AC bed.*30\.000 more per night.*Bola Bola/s); assert.match(offer, /show them Tree House, Bola Bola/);
+    await desk.screenshot({ path: __dirname + '/shots/roombrief-checkin.png' });
+    await desk.click('#rbTold');
+    await desk.waitForSelector('.rboffer .cidone');
+    assert.ok(env.book['RB_Log'].data.some(r => r[8] === 'desk' && /900001/.test(r[1])));
+    step('check-in of a Flying Boat guest: Tree House, AC bed +30 000 a night, what the volunteer shows; "told" noted');
     assert.deepStrictEqual(errors, []);
     console.log('\nE2E ROOM BRIEF OK');
   } catch (e) {

@@ -191,7 +191,11 @@ var RB = (function () {
     var delay = (Number(p.getProperty('RB_DELAY_MIN')) || 20) * 60000, now = Date.now(), today = ymd_(new Date());
     var log = sheet_(LOG, LOG_HEAD), done = {};
     // a booking is written to once; in test mode once as "test" too (going live then sends it for real)
-    rows_(log, LOG_HEAD.length).forEach(function (r) { if (live ? r[L.status] !== 'test' : true) done[String(r[L.book]).replace(/^'/, '')] = true; });
+    rows_(log, LOG_HEAD.length).forEach(function (r) {
+      var st = String(r[L.status]);
+      if (st === 'desk') return; // the desk told the guest at check-in: the WhatsApp still goes (owner 19/12: both)
+      if (live ? st !== 'test' : true) done[String(r[L.book]).replace(/^'/, '')] = true;
+    });
     var gs = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('CI_Guests');
     if (!gs) return 'No CI_Guests tab';
     var T = texts_(), report = [], seen = {};
@@ -241,7 +245,7 @@ var RB = (function () {
     ui.user(body.token);
     var since = Date.now() - 3 * 86400000, out = [];
     rows_(sheet_(LOG, LOG_HEAD), LOG_HEAD.length).forEach(function (r, i) {
-      if (!(r[L.at] instanceof Date) || r[L.at].getTime() < since || r[L.status] === 'test') return;
+      if (!(r[L.at] instanceof Date) || r[L.at].getTime() < since || r[L.status] === 'test' || r[L.status] === 'desk') return;
       var a = String(r[L.answer] || '');
       out.push({ row: i + 2, at: r[L.at].toISOString(), bookId: String(r[L.book]).replace(/^'/, ''), guest: String(r[L.guest]), room: String(r[L.room]),
         kind: String(r[L.kind]), status: String(r[L.status]), detail: String(r[L.detail] || ''), answer: a, label: LABEL[a] || '',
@@ -256,8 +260,37 @@ var RB = (function () {
     return { done: true };
   }
 
+  // ---------- at the desk, when the check-in starts (owner 19/12): what to offer a Tree House / Flying Boat guest ----------
+  var NAMES = { '460594': 'Twin Room', '460592': 'Bola Bola', '460593': 'Pillow Room', '460595': 'Tree House', '353329': 'Flying Boat' };
+  /** {show, kind, room, ac:[room names with a bed free every night left], tree, price, nights}; show = false for other rooms. */
+  function deskOffer(body, ui) {
+    ui.user(body.token);
+    var id = String(body.bookId || '').replace(/[^0-9]/g, '');
+    if (!id || typeof B24 === 'undefined' || !B24.booking) return { show: false };
+    var b = B24.booking(id);
+    if (!b || (String(b.roomId) !== TREE && String(b.roomId) !== BOAT)) return { show: false };
+    var today = ymd_(new Date()), from = today > String(b.firstNight) ? today : String(b.firstNight), last = String(b.lastNight || from), o = {};
+    try { o = (B24.offer(b.propId || '', from, last, 1, 0) || {}).rooms || {}; } catch (e) { o = {}; }
+    var free = function (rid) { return o[rid] && o[rid].avail > 0; };
+    return { show: true, kind: String(b.roomId) === BOAT ? 'flying_boat' : 'tree_house', room: NAMES[String(b.roomId)],
+      ac: AC_DORMS.filter(free).map(function (rid) { return NAMES[rid]; }), tree: String(b.roomId) === BOAT && free(TREE),
+      price: AC_PRICE, nights: nightsBetween_(from, last) };
+  }
+  /** The receptionist ticks "Told the guest": a line in RB_Log (status desk), so the owner can see who does it. */
+  function deskTold(body, ui) {
+    var u = ui.user(body.token), id = String(body.bookId || '').replace(/[^0-9]/g, '');
+    if (!id) throw err_('bad_payload', 'Booking?');
+    var row = new Array(LOG_HEAD.length).fill('');
+    row[L.at] = new Date(); row[L.book] = "'" + id; row[L.guest] = String(body.guest || '').slice(0, 80); row[L.room] = String(body.room || '').slice(0, 60);
+    row[L.kind] = 'desk'; row[L.offers] = String(body.offers || '').slice(0, 60); row[L.status] = 'desk'; row[L.doneBy] = u.name || u.username; row[L.doneAt] = new Date();
+    sheet_(LOG, LOG_HEAD).appendRow(row);
+    return { told: true };
+  }
+
   function handle(body, ui) {
     var a = String(body.action);
+    if (a === 'rb_desk_offer') return deskOffer(body, ui);
+    if (a === 'rb_desk_told') return deskTold(body, ui);
     if (a === 'rb_wa_answer') return waAnswer(body);
     if (a === 'rb_list') return deskList(body, ui);
     if (a === 'rb_done') return deskDone(body, ui);
