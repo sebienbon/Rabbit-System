@@ -788,13 +788,35 @@ var UIAPI = (function () {
     var rows = shiftRows_();
     var recent = {};
     rows.slice(-20).forEach(function (r) { recent[String(r[COL.id])] = String(r[COL.status]); });
+    // owner 20/12: the shifts forgotten open (closed by the next person), so the one who forgot is told at the next login.
+    var forgotten = rows.slice(-40).filter(isForgotten_).map(function (r) {
+      return { id: String(r[COL.id]), user: String(r[COL.user]), closedBy: String(r[COL.closedBy]), openedAt: iso_(r[COL.openedAt]),
+        closedAt: iso_(r[COL.closedAt]), difference: num_(r[COL.closeDiff]) };
+    });
     var version = version_();
     var last = rows[rows.length - 1];
     if (last && last[COL.status] === 'Open') {
-      return { v: version, recent: recent, open: true, id: String(last[COL.id]), user: String(last[COL.user]),
+      return { v: version, recent: recent, forgotten: forgotten, open: true, id: String(last[COL.id]), user: String(last[COL.user]),
         openedAt: iso_(last[COL.openedAt]), openingCash: num_(last[COL.openCash]) };
     }
-    return { v: version, recent: recent, open: false, lastCashInBox: lastCashInBox_() };
+    return { v: version, recent: recent, forgotten: forgotten, open: false, lastCashInBox: lastCashInBox_() };
+  }
+  /**
+   * A shift its owner forgot to close: closed by another person as a take-over. Counted as an error of the
+   * owner of the shift (owner 20/12). The 15/12 take-overs carry the screen's note instead of the mark.
+   */
+  var FORGOTTEN_MARK = '[forgotten]';
+  function isForgotten_(r) {
+    var c = String(r[COL.comment]);
+    return String(r[COL.status]) === 'Closed' && String(r[COL.closedBy]) !== String(r[COL.user]) &&
+      (c.indexOf(FORGOTTEN_MARK) >= 0 || /when opening their shift/.test(c));
+  }
+  /** How many shifts this person forgot to close in the month of `at` (the sheet's calendar month). */
+  function forgottenInMonth_(username, at) {
+    var ym = fmt_(at, 'yyyyMM');
+    return shiftRows_().filter(function (r) {
+      return String(r[COL.user]) === String(username) && isForgotten_(r) && r[COL.closedAt] && fmt_(new Date(r[COL.closedAt]), 'yyyyMM') === ym;
+    }).length;
   }
   function version_() {
     var log = ss_().getSheetByName(SHEETS.log);
@@ -2824,8 +2846,10 @@ var UIAPI = (function () {
         if (String(rec[COL.comment]).indexOf('{' + op.id + '}') >= 0) return { shiftId: p.shiftId, already: true };
         throw apiError_('shift_not_open', 'Shift already closed by ' + rec[COL.closedBy]);
       }
-      // owner 15/12: a shift forgotten open for 12 h or more may be closed by any staff opening their own.
-      var takeover = p.takeover === true && at.getTime() - new Date(rec[COL.openedAt]).getTime() >= TAKEOVER_MS;
+      // owner 15/12: a shift forgotten open may be closed by any staff opening their own.
+      // owner 20/12: at once (it also happens at the afternoon hand-over), no 12 h wait any more.
+      var takeover = p.takeover === true && rec[COL.user] !== me.username &&
+        at.getTime() - new Date(rec[COL.openedAt]).getTime() >= TAKEOVER_MS;
       if (rec[COL.user] !== me.username && me.role === 'staff' && !takeover) throw apiError_('forbidden', 'Only the shift owner or a manager can close it');
       var shifts = sheet_(SHEETS.shifts), cash = sheet_(SHEETS.cash), manual = sheet_(SHEETS.manual);
       // Expected cash from the sheet itself: opening + cash sales - cash paid out in the shift.
@@ -2867,9 +2891,15 @@ var UIAPI = (function () {
       // Cash difference or phantom cash still open: the manager and the owner are told (never blocks the close).
       var open = cashRows_().filter(function (c) { return c.type === 'Phantom'; });
       var warn = '';
-      if (diff !== 0 || open.length) {
-        warn = mailOnce_(op, 'close', { to: ALERT_TO.concat([MAIL.alerts]), subject: 'Shift closed with ' + (diff !== 0 ? 'a cash difference of ' + diff : 'open phantom cash') + ' — ' + author + (takeover ? ' (closed by ' + me.username + ', forgotten open)' : ''),
-          body: 'Shift ' + p.shiftId + ' of ' + rec[COL.user] + ' (' + author + ') closed by ' + me.username + ' at ' + fmt_(at, 'dd/MM/yyyy HH:mm') + '.\n\n' +
+      var nth = takeover ? forgottenInMonth_(rec[COL.user], at) + 1 : 0;
+      if (diff !== 0 || open.length || takeover) {
+        var what = diff !== 0 ? 'a cash difference of ' + diff : open.length ? 'open phantom cash' : 'no cash difference';
+        warn = mailOnce_(op, 'close', { to: ALERT_TO.concat([MAIL.alerts]), subject: takeover
+            ? 'Shift forgotten open by ' + rec[COL.user] + ' — counted and closed by ' + me.username + ', ' + what + ' (forgotten ' + nth + ' time' + (nth === 1 ? '' : 's') + ' this month)'
+            : 'Shift closed with ' + what + ' — ' + author,
+          body: (takeover ? rec[COL.user] + ' forgot to close the shift opened on ' + fmt_(new Date(rec[COL.openedAt]), 'dd/MM/yyyy HH:mm') + '. ' + me.username +
+            ' counted the box and closed it when starting. Counted as an error of ' + rec[COL.user] + ': ' + nth + ' this month.\n\n' : '') +
+            'Shift ' + p.shiftId + ' of ' + rec[COL.user] + ' (' + author + ') closed by ' + me.username + ' at ' + fmt_(at, 'dd/MM/yyyy HH:mm') + '.\n\n' +
             'Expected cash (sheet): ' + sheetExpected + '\nExpected on the screen: ' + expected + '\nCounted: ' + counted + '\nCash-out: ' + cashout +
             '\nDifference (counted + cash-out - expected): ' + diff + '\n\nPhantom cash not solved: ' + (open.length ? '\n' + open.map(function (c) {
               return '- ' + (c.ts ? c.ts.slice(6, 8) + '/' + c.ts.slice(4, 6) + ' ' + c.ts.slice(8, 10) + ':' + c.ts.slice(10, 12) : '') + ' ' + c.diff + ' by ' + c.author + (c.comment ? ': ' + c.comment : '');
@@ -2877,7 +2907,7 @@ var UIAPI = (function () {
       }
       // UI_Shifts last: it is the "done" marker. {opId} lets a retry recognise its own close.
       var note = expected !== sheetExpected ? 'screen expected ' + expected + ', sheet ' + sheetExpected : '';
-      var comment = [rec[COL.comment], String(p.comment || ''), note, '{' + op.id + '}'].filter(String).join(' | ');
+      var comment = [rec[COL.comment], String(p.comment || ''), note, takeover ? FORGOTTEN_MARK : '', '{' + op.id + '}'].filter(String).join(' | ');
       shifts.getRange(idx + 2, COL.closedAt + 1, 1, 7).setValues([[at, counted, cashout, diff, 'Closed', me.username, text_(comment)]]);
       var res = { shiftId: p.shiftId, difference: diff, expected: sheetExpected };
       if (warn) res.warning = warn;
@@ -2885,7 +2915,7 @@ var UIAPI = (function () {
     }
   };
 
-  var TAKEOVER_MS = 12 * 3600000; // same as TAKEOVER_HOURS on the screen (js/shift.js)
+  var TAKEOVER_MS = 0; // owner 20/12: no waiting time (was 12 h). Same as TAKEOVER_HOURS on the screen (js/shift.js)
   var PUSH_BUDGET_MS = 18000; // stop cleanly well before the Apps Script / client timeouts
   // Bugs on bad data (a field of the wrong type): the op is refused, the queue goes on.
   var DATA_ERRORS = ['TypeError', 'RangeError', 'SyntaxError'];

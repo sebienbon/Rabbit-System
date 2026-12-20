@@ -593,25 +593,38 @@ test('ping: answers without a session (closing a shift checks the sheet is reach
 });
 
 // ---------------- owner 15/12: a shift forgotten open ----------------
-test('15/12: a staff may close a shift of someone else only after 12 h, and only as a take-over', () => {
+test('20/12: a staff may close a shift of someone else at once, but only as a take-over; the owner is always told and it is counted', () => {
   const env = freshEnv();
   const users = env.book['UI_Users'];
   users.appendRow(['iky', 'Iky', 'staff', 'r2@x', 'pw', '', '', '']);
   const boss = login(env, 'boss'), iky = login(env, 'iky');
   const ago = h => new Date(Date.now() - h * H).toISOString();
   const openAt = (who, sid, h) => push(env, who, op('shift_open', { shiftId: sid, cashCounted: 1000000 }, ago(h))).results[0];
-  const close = (sid, takeover) => push(env, iky, op('shift_close', { shiftId: sid, cashCounted: 1030000, expectedCash: 1000000, takeover })).results[0];
+  const close = (sid, takeover, counted = 1030000) => push(env, iky, op('shift_close', { shiftId: sid, cashCounted: counted, expectedCash: 1000000, takeover })).results[0];
+  // forgotten at the afternoon hand-over: open for 2 h only
   assert.strictEqual(openAt(boss, 'S-young', 2).status, 'applied');
-  assert.strictEqual(close('S-young', true).error, 'forbidden', 'open for 2 h: refused');
-  push(env, boss, op('shift_close', { shiftId: 'S-young', cashCounted: 1000000, expectedCash: 1000000 }, ago(1.9)));
-  assert.strictEqual(openAt(boss, 'S-old', 1.5).status, 'applied');
-  env.book['UI_Shifts'].data.at(-1)[3] = new Date(Date.now() - 13 * H); // opened yesterday evening
-  assert.strictEqual(close('S-old', false).error, 'forbidden', 'no take-over asked: refused');
-  const r = close('S-old', true);
+  assert.strictEqual(close('S-young', false).error, 'forbidden', 'no take-over asked: refused');
+  const mailsBefore = env.mails.length;
+  const r = close('S-young', true);
   assert.strictEqual(r.status, 'applied', JSON.stringify(r));
   assert.strictEqual(r.difference, 30000);
-  assert.match(env.mails.at(-1).subject, /closed by iky, forgotten open/);
+  assert.match(env.mails.at(-1).subject, /Shift forgotten open by boss — counted and closed by iky, a cash difference of 30000 \(forgotten 1 time this month\)/);
+  assert.match(env.mails.at(-1).body, /boss forgot to close the shift/);
+  assert.strictEqual(env.mails.length, mailsBefore + 1);
+  const row = env.book['UI_Shifts'].data.at(-1);
+  assert.deepStrictEqual([row[10], row[11]], ['Closed', 'iky']);
+  assert.match(String(row[12]), /\[forgotten\]/, 'marked in the sheet');
   const o = push(env, iky, op('shift_open', { shiftId: 'S-iky', cashCounted: 1030000 }, undefined)).results[0];
   assert.strictEqual(o.status, 'applied', 'the next shift opens on the same count');
   assert.strictEqual(o.difference, 0);
+  // the one who forgot is told: the state every screen pulls lists it
+  const st = env.call({ action: 'pull', token: boss }).shift;
+  assert.deepStrictEqual(st.forgotten.map(f => [f.id, f.user, f.closedBy, f.difference]), [['S-young', 'boss', 'iky', 30000]]);
+  // a second time, exact count: still an e-mail, counted twice this month; one's own shift is never a take-over
+  push(env, iky, op('shift_close', { shiftId: 'S-iky', cashCounted: 1030000, expectedCash: 1030000, takeover: true }));
+  assert.doesNotMatch(String(env.book['UI_Shifts'].data.at(-1)[12]), /\[forgotten\]/, 'closing your own shift is not a forgotten one');
+  assert.strictEqual(push(env, boss, op('shift_open', { shiftId: 'S-two', cashCounted: 1030000 })).results[0].status, 'applied');
+  const r2 = close('S-two', true, 1030000);
+  assert.strictEqual(r2.status, 'applied', JSON.stringify(r2));
+  assert.match(env.mails.at(-1).subject, /forgotten open by boss — counted and closed by iky, no cash difference \(forgotten 2 times this month\)/);
 });

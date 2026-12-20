@@ -61,9 +61,10 @@ export function canClose(user, shift) {
   return !!shift && (shift.user === user.username || user.role !== 'staff');
 }
 
-// owner 15/12: a shift forgotten open blocks the next person. After this long, any staff
-// may close it with their own count and open their own shift (the sheet re-checks the age).
-export const TAKEOVER_HOURS = 12;
+// owner 15/12: a shift forgotten open blocks the next person: any staff may close it with their
+// own count and open their own shift. owner 20/12: at once, no 12 h wait (it also happens at the
+// afternoon hand-over). The sheet has the same number (TAKEOVER_MS).
+export const TAKEOVER_HOURS = 0;
 export function canTakeOver(user, shift, now = Date.now()) {
   return !!shift && shift.user !== user.username && user.role === 'staff' &&
     now - Date.parse(shift.openedAt) >= TAKEOVER_HOURS * 3600000;
@@ -72,7 +73,7 @@ export function canTakeOver(user, shift, now = Date.now()) {
 /** One count closes the forgotten shift and opens the person's own. */
 export async function takeOverShift(user, shift, { cashCounted, comment }) {
   if (!canTakeOver(user, shift)) throw new Error('This shift can only be closed by its owner or a manager.');
-  const note = `Closed by ${user.name || user.username} when opening their shift`;
+  const note = `${shift.userName || shift.user} forgot to close: counted and closed by ${user.name || user.username} when opening their shift`;
   const expected = await expectedCash(shift);
   const closed = {
     ...shift, status: 'closed', closedAt: new Date().toISOString(), closedBy: user.username,
@@ -83,6 +84,22 @@ export async function takeOverShift(user, shift, { cashCounted, comment }) {
   await enqueue('shift_close', { shiftId: shift.id, cashCounted, cashout: 0, expectedCash: expected, takeover: true, comment: [note, comment].filter(Boolean).join(' | ') });
   const mine = await openShift(user, cashCounted, comment);
   return { closed, opened: mine };
+}
+
+/**
+ * owner 20/12: the shifts this person forgot to close (someone else counted and closed them) that
+ * this computer has not told them about yet, oldest first, each with its rank in its month.
+ */
+export async function forgottenToTell(user) {
+  const [server, seen] = await Promise.all([db.get('serverShift'), db.get('forgottenSeen')]);
+  const mine = ((server && server.forgotten) || []).filter(f => f.user === user.username)
+    .sort((a, b) => String(a.closedAt).localeCompare(String(b.closedAt)));
+  const rank = f => mine.filter(o => String(o.closedAt).slice(0, 7) === String(f.closedAt).slice(0, 7) && String(o.closedAt) <= String(f.closedAt)).length;
+  return mine.filter(f => !(seen || []).includes(f.id)).map(f => ({ ...f, nth: rank(f) }));
+}
+export async function forgottenTold(ids) {
+  const seen = (await db.get('forgottenSeen')) || [];
+  await db.set('forgottenSeen', [...new Set([...seen, ...ids])].slice(-200));
 }
 
 export async function closeShift(user, shift, { cashCounted, cashout, comment }) {

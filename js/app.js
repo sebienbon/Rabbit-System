@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { login, logout, currentUser, isRegistered, outboxOwners, cleanupTokens, tokenFor, loginWithPass } from './auth.js';
 import { api } from './api.js';
 import { startSync, onStatus, pushNow, pullNow, refreshNow, dismissRejected, waitingCount, sheetReachable, warnOtherOutboxes, status as syncStatus, opDetails, copyText, CLOCK_WARN_MS } from './sync.js';
-import { currentShift, cashInBoxBeforeOpening, expectedCash, cashMovements, openShift, closeShift, canClose, canTakeOver, takeOverShift, TAKEOVER_HOURS, reconcile, money, parseMoney } from './shift.js';
+import { currentShift, cashInBoxBeforeOpening, expectedCash, cashMovements, openShift, closeShift, canClose, canTakeOver, takeOverShift, forgottenToTell, forgottenTold, reconcile, money, parseMoney } from './shift.js';
 import { renderWork, workTabs, cartBusy as saleBusy, expenseBusy, cashBusy, partnerBusy, cardBusy, renderShiftPage, cardToSettle } from './work.js';
 import { barBusy } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearBusy, gearAlerts } from './gear.js';
@@ -187,6 +187,11 @@ async function renderShift() {
 
   const note = currentNotice();
   if (note) html += `<div class="notice" role="status">${esc(note)}</div>`;
+  // owner 20/12: the person who forgot to close a shift is told at the next login, once; it counts as an error.
+  const forgot = await forgottenToTell(ui.user);
+  if (forgot.length) html += `<section class="card phwarn" id="forgotCard" style="margin-bottom:12px">${forgot.map(f =>
+    `<p><b>You forgot to close your shift of ${esc(dayTime(f.openedAt))}.</b> ${esc(nameOf(f.closedBy))} counted the box and closed it on ${esc(dayTime(f.closedAt))}: ${esc(diffText(f.difference))}. This is counted as an error (${f.nth} this month).</p>`).join('')}
+    <button type="button" class="ghost small" id="forgotOk">OK, understood</button></section>`;
   // Month-end tasks (owner 08/12): orange / red banner at the top for every account; a click opens the list here.
   ui.meShiftOpen = !!shift;
   // Guest messages of Booking.com / Airbnb / Expedia (owner 10/12): at the very top, with an alert when a new one arrives.
@@ -229,6 +234,9 @@ async function renderShift() {
   }
 
   const mine = shift.user === ui.user.username;
+  // owner 20/12: someone else's shift is still open: the first screen is the count that closes it (asked once per login).
+  const asked = shift.id + '|' + ui.user.username;
+  if (canTakeOver(ui.user, shift) && ui.takeAsked !== asked) { ui.takeAsked = asked; ui.tab = 'close'; ui.closing = null; }
   const expected = await expectedCash(shift);
   const { phantom } = await cashMovements(shift);
   const wt = await workTabs({ ui, user: ui.user, shift });
@@ -276,17 +284,19 @@ async function renderShift() {
   if (!canClose(ui.user, shift) && stale) {
     const owner = esc(nameOf(shift.user));
     html += `<section class="card"><h2>Close ${owner}'s shift and open yours</h2>
-      <p class="muted">${owner} forgot to close the shift (open since ${esc(dayTime(shift.openedAt))}). Count the cash in the box: this one count closes ${owner}'s shift and opens yours. A difference goes on ${owner}'s shift and the owner is told.</p>
+      <p class="muted"><b>The previous shift was not closed:</b> ${owner}'s, open since ${esc(dayTime(shift.openedAt))}. Count the cash in the box now: this one count closes ${owner}'s shift and opens yours. It is written that you counted it and that ${owner} forgot; a difference goes on ${owner}'s shift, and the owner is told. Until you count, what you record goes into ${owner}'s shift.</p>
       <div class="figure"><span>Should be in the box</span><b class="num" id="tkExp">Rp ${money(expected)}</b></div>
       <form id="takeForm" novalidate>
         ${moneyField('cash', 'Cash counted in the box now')}
         <p class="diff" id="diff" hidden></p>
         <label class="field"><span>Comment <em>optional</em></span><input id="comment" maxlength="300"></label>
         <button class="primary" type="submit">Close ${owner}'s shift and open mine</button>
+        <button class="ghost" type="button" id="takeLater">Not now (a guest is waiting)</button>
       </form></section>`;
     main().innerHTML = html + attention(rejected);
     bindTabs();
     const f = $('#takeForm');
+    $('#takeLater').onclick = () => { ui.tab = 'checkin'; render(); };
     let exp = expected;
     const calc = () => {
       const v = parseMoney($('#cash').value), d = $('#diff');
@@ -326,7 +336,7 @@ async function renderShift() {
   const putPage = () => { const ph = $('#shiftPage'); if (ph) ph.replaceWith(page); };
   if (!canClose(ui.user, shift)) {
     html += '<div id="shiftPage"></div>';
-    html += `<section class="card"><p>Only ${esc(nameOf(shift.user))} or a manager can close this shift. After ${TAKEOVER_HOURS} hours, anyone can close it when opening their own.</p></section>`;
+    html += `<section class="card"><p>Only ${esc(nameOf(shift.user))} or a manager can close this shift.</p></section>`;
     main().innerHTML = html + attention(rejected);
     putPage();
     bindTabs();
@@ -470,6 +480,9 @@ function attention(rejected) {
 }
 let rendered = new Map(); // operations listed in "needs attention", by id
 function bindAttention() {
+  // owner 20/12: "you forgot to close your shift" is acknowledged once, then not shown again on this computer.
+  const fk = $('#forgotOk');
+  if (fk) fk.onclick = async () => { await forgottenTold((await forgottenToTell(ui.user)).map(f => f.id)); render(); };
   main().querySelectorAll('[data-dismiss]').forEach(b => b.onclick = async () => { await dismissRejected(b.dataset.dismiss); render(); });
   main().querySelectorAll('[data-copyop]').forEach(b => b.onclick = async () => {
     const r = rendered.get(b.dataset.copyop); if (!r) return;
