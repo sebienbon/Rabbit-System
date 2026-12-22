@@ -890,6 +890,17 @@ function renderExpenses(root, d) {
   const bslot = root.querySelector('#billSlot');
   const drawBills = () => { bslot.innerHTML = billHtml(expenseItems, pays) + (billState().open ? '' : billsHtml(d.user)); };
   if (allowed) { bindBills(bslot, { user: d.user, redraw: drawBills, cats: expenseItems }); drawBills(); loadBills(d.user).then(drawBills); }
+  // owner 22/12: a bill photographed on a phone (staff app) while Expenses is open shows up by itself (every 20 s),
+  // never while a bill is being checked or a photo is being sent here.
+  if (allowed) {
+    const tick = setInterval(() => {
+      if (!bslot.isConnected) return clearInterval(tick);
+      const st = billState();
+      if (st.open || st.sending || document.hidden) return;
+      const before = JSON.stringify((st.bills || []).map(b => b.id));
+      loadBills(d.user).then(list => { if (bslot.isConnected && !billState().open && JSON.stringify((list || []).map(b => b.id)) !== before) drawBills(); });
+    }, 20000);
+  }
   const f = root.querySelector('#expForm');
   if (!allowed) return;
   const err = f.querySelector('.error');
