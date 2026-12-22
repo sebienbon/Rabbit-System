@@ -13,6 +13,7 @@ import { renderSafe, safeBusy, renderSafeSummary } from './safe.js';
 import { groupBills } from './billgroups.js';
 import { api } from './api.js';
 import { tokenFor } from './auth.js';
+import { loadBuyItems, buyHtml, bindBuys, buyPayload, buyBusy, isStockExpense } from './buys.js';
 
 // The work area while a shift is open: Sell, Guest bills, This shift.
 // Everything is written locally first (instant, works offline), then sent.
@@ -859,6 +860,7 @@ function renderExpenses(root, d) {
         <fieldset class="field"><legend>What for</legend>
           <div class="eitems">${expenseItems.map(it => `<button type="button" class="eitem ${it.tone}${ex.item === it.object ? ' on' : ''}" data-item="${esc(it.object)}" aria-pressed="${ex.item === it.object}">${esc(it.label)}</button>`).join('')}</div>
         </fieldset>
+        <div id="buySlot">${buyHtml(ex)}</div>
         <label class="field money"><span>Amount</span>
           <span class="moneybox"><span class="cur">Rp</span><input id="expAmount" inputmode="numeric" autocomplete="off" value="${ex.amount ? money(ex.amount) : ''}"></span></label>
         <fieldset class="field"><legend>Paid with</legend>
@@ -885,10 +887,22 @@ function renderExpenses(root, d) {
   const f = root.querySelector('#expForm');
   if (!allowed) return;
   const err = f.querySelector('.error');
+  // owner 22/12: photo of the note + what was bought (js/buys.js); the section is drawn again alone
+  const slot = f.querySelector('#buySlot');
+  const redrawBuys = () => { slot.innerHTML = buyHtml(ex); };
+  bindBuys(f, ex, { username: d.user.username, redraw: redrawBuys,
+    setAmount: n => { if (!ex.amount) { ex.amount = n; root.querySelector('#expAmount').value = money(n); } } });
+  loadBuyItems(d.user.username).then(redrawBuys);
   f.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.item) { ex.item = b.dataset.item; f.querySelectorAll('[data-item]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); root.querySelector('#expAmount').focus(); }
+    if (b.dataset.item) {
+      const had = isStockExpense(ex.item);
+      ex.item = b.dataset.item; f.querySelectorAll('[data-item]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      if (had !== isStockExpense(ex.item)) redrawBuys();
+      // on a phone the keyboard would hide the photo button of a purchase (Restaurant / Bar / Cleaning)
+      if (!isStockExpense(ex.item) || !matchMedia('(pointer: coarse)').matches) root.querySelector('#expAmount').focus();
+    }
     if (b.dataset.dupcancel !== undefined) { ex.dup = null; d.render(); return; }
     if (b.dataset.epay) { ex.payment = b.dataset.epay; f.querySelectorAll('[data-epay]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }
   });
@@ -900,6 +914,7 @@ function renderExpenses(root, d) {
   });
   f.addEventListener('submit', async e => {
     e.preventDefault();
+    if (ex.buy && ex.buy.busy) { err.textContent = 'Wait a moment: the note is being read.'; return; }
     if (!ex.item) { err.textContent = 'Choose what the expense is for.'; return; }
     if (!ex.amount || ex.amount > 1e9) { err.textContent = 'Enter the amount.'; root.querySelector('#expAmount').focus(); return; }
     if (!ex.payment) { err.textContent = 'Choose how it was paid.'; return; }
@@ -912,14 +927,16 @@ function renderExpenses(root, d) {
       ex.dup = null;
     }
     f.querySelector('button[type=submit]').disabled = true;
-    await enqueue('expense', { ts: await nextTs(), object: ex.item, amount: ex.amount, payment: ex.payment, date, comment: ex.comment.trim() });
-    ui.notice = `Expense recorded: ${expenseLabel(ex.item)}, Rp ${money(ex.amount)}, ${payLabel(ex.payment)}.`;
+    const buy = buyPayload(ex);
+    await enqueue('expense', { ts: await nextTs(), object: ex.item, amount: ex.amount, payment: ex.payment, date, comment: ex.comment.trim(), ...buy });
+    ui.notice = `Expense recorded: ${expenseLabel(ex.item)}, Rp ${money(ex.amount)}, ${payLabel(ex.payment)}.` +
+      (buy.buyLines ? ` ${buy.buyLines.length} line(s) go to the bar POS stock.` : '');
     ui.expense = null;
     d.render();
   });
 }
 
-export const expenseBusy = ui => !!(ui.expense && (ui.expense.amount || ui.expense.comment));
+export const expenseBusy = ui => !!(ui.expense && (ui.expense.amount || ui.expense.comment || buyBusy(ui.expense)));
 
 // ---------------------------------------------------------------- cash box
 // The old Phantom Cash window: phantom cash (change not given yet / money not received

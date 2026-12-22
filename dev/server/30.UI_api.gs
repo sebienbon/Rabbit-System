@@ -456,7 +456,10 @@ var UIAPI = (function () {
     // owner 12/12: the staff phones checked in at the desk and their limit at the bar (32.Checkin.gs)
     var staffPhones = null;
     try { if (typeof CHECKIN !== 'undefined' && CHECKIN.staffInfo) staffPhones = CHECKIN.staffInfo(unpaidMap_); } catch (e) { staffPhones = null; }
-    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username, stays: stays, staffPhones: staffPhones };
+    // owner 22/12: what the reception bought on Gili Meno (expenses with lines) → the POS stock (40.Buys.gs)
+    var buys = null;
+    try { if (typeof BUYS !== 'undefined') { var ent = entries_(); buys = BUYS.recent(function (t) { return !!ent.row(t); }); } } catch (e) { buys = null; }
+    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username, stays: stays, staffPhones: staffPhones, buys: buys };
   }
   // One staff list (owner 09/11): the POS (its session, account bar-pos) reads who works here; no passwords leave.
   // Owner 28/11: one PIN per person for the till and the staff app, set in this sheet: its hash goes with the list
@@ -2212,6 +2215,10 @@ var UIAPI = (function () {
       }
       if (!ex) appendEntries_(ent, [row]);
       if (!man.byTs[ts]) appendManual_(man, [row]);
+      // owner 22/12: what was bought (lines, photo of the note) → Buy_Lines, read by the bar POS (40.Buys.gs)
+      if (typeof BUYS !== 'undefined' && (p.buyLines || p.photo)) {
+        try { BUYS.save(ts, p, me, obj, at); } catch (e) { console.error(e); }
+      }
       var ng = ss_().getSheetByName(SHEETS.newGuest);
       if (ng) {
         var last = lastRowIn_(ng, 1, 6);
@@ -3086,6 +3093,12 @@ var UIAPI = (function () {
       // Food orders nobody took yet, from the Staff App (38.Orders.gs, owner 10/12): the red band and the sound at the desk.
       if (!fn && /^ord_/.test(String(body.action)) && typeof ORDERS !== 'undefined') {
         fn = function (b) { return ORDERS.handle(b, { user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); } }); };
+      }
+      // What was bought on Gili Meno → the bar POS stock (40.Buys.gs, owner 22/12): the POS's items, the photo of the note.
+      if (!fn && /^by_/.test(String(body.action)) && typeof BUYS !== 'undefined') {
+        fn = function (b) { return BUYS.handle(b, { lock: withLock_,
+          user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); },
+          posUser: function (t) { var u = auth_(session_(t)); if (u.role !== 'manager' && u.role !== 'admin') throw apiError_('forbidden', 'Only the POS account sends its items'); return u; } }); };
       }
       // A WhatsApp message about the guest's room after the check-in (39.RoomBrief.gs, owner 19/12): the robot's taps, the desk's list.
       if (!fn && /^rb_/.test(String(body.action)) && typeof RB !== 'undefined') {
