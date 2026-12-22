@@ -171,7 +171,7 @@ test('owner 22/12: shopping on Gili Meno with no expense photographed since → 
   env.t += 20 * 60000;
   assert.deepStrictEqual(env.call({ action: 'ord_open', token: tok }).orders.desk.buys.map(b => b.id), ['buy2'], 'back after 20 min');
   assert.deepStrictEqual(acts[0], { action: 'later', kind: 'buy', id: 'buy2', user: 'ayu', name: 'Ayu' });
-  env.call({ action: 'ord_done', token: tok, kind: 'buy', id: 'buy2' });
-  assert.deepStrictEqual([acts[1].action, acts[1].kind], ['done', 'buy']);
+  env.call({ action: 'ord_done', token: tok, kind: 'buy', id: 'buy2', note: 'shop closed' });
+  assert.deepStrictEqual([acts[1].action, acts[1].kind, acts[1].note], ['done', 'buy', 'shop closed']);
   assert.strictEqual(env.call({ action: 'ord_later', token: tok, kind: 'order', id: 'x' }).ok, false, 'Later is for the bill only');
 });

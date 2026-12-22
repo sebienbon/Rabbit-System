@@ -126,15 +126,20 @@ const step = m => console.log('  ✓ ' + m);
     await p.waitForFunction(() => /Bill to note first/.test((document.querySelector('#closeForm .error') || {}).textContent || ''), null, { timeout: 5000 });
     await p.screenshot({ path: shots + '/desk-bill-close.png', fullPage: true });
     step('put off with Later, the bill still holds the shift close');
-    // "Nothing to note" is on the card again only when it comes back; the owner of the flow can also tap it now from the card's return.
+    // Back after Later: nothing was bought (rare) → the reason is needed.
     desk.buys[0].laterUntil = '';
     await poll();
-    await p.click('button[data-kind="buy"][data-act="done"]');
+    await p.click('button[data-nobuy]');
+    await p.click('button[data-nobuy-ok]');
+    await p.waitForFunction(() => /Write why nothing was bought/.test(document.getElementById('deskpanel').innerText), null, { timeout: 5000 });
+    await p.fill('#nobuy', 'the shop had no eggs');
+    await p.click('button[data-nobuy-ok]');
     await p.waitForFunction(() => document.getElementById('deskpanel').style.display === 'none', null, { timeout: 8000 });
     await p.click('nav [data-tab="sell"]'); await p.click('nav [data-tab="close"]');
     await p.waitForSelector('#closeForm');
     assert.ok(!(await p.$('#billFirst')), 'nothing to note: the shift can close');
-    step('"Nothing to note": the shift close is free again');
+    assert.deepStrictEqual(bills.map(b => b.action + ' ' + (b.note || '')), ['later ', 'done the shop had no eggs']);
+    step('"Nothing bought" needs the reason; then the shift close is free again');
 
     assert.deepStrictEqual(errors, [], 'no page error');
     console.log('desk e2e: all OK');

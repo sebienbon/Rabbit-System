@@ -18,7 +18,7 @@
  *   desk = {bar:[orders nobody took], taken:[…, byUser, byName], serve:[ready to serve, clear:[places]], rounds:[table rounds]}
  *   (null when the Staff App has no /api/hooks/desk yet: then only the old band). Bar orders go there, never in the band.
  *   desk.buys = shopping on Gili Meno finished (the task stopped) with no expense photographed since it started (BUYS.recent):
- *   "photograph the bill" card; ord_later {token, kind: buy, id} = back in 20 min; ord_done kind buy = nothing to note.
+ *   "photograph the bill" card; ord_later {token, kind: buy, id} = back in 20 min; ord_done kind buy {note} = nothing bought (the comment is needed).
  *   ord_take {token, kind: order|serve|round, id} / ord_done {…}: done in the Staff App as this receptionist (their
  *   reception login = the staff app account that follows it), so it counts for them there and leaves every screen.
  */
@@ -142,7 +142,9 @@ var ORDERS = (function () {
     var link = link_();
     if (!link) throw err_('no_link', 'No link to the Staff App');
     var r;
-    try { r = post_(link.desk, link.key, { action: action, kind: kind, id: txt_(body.id, 60), user: me.username, name: me.name }); }
+    var payload = { action: action, kind: kind, id: txt_(body.id, 60), user: me.username, name: me.name };
+    if (body.note) payload.note = txt_(body.note, 200);
+    try { r = post_(link.desk, link.key, payload); }
     catch (e) { throw err_('offline', 'No link to the Staff App'); }
     try { cache_().remove ? cache_().remove(CACHE) : cache_().put(CACHE, 'null', 1); } catch (e) { /* the next read is at most 10 s later */ }
     if (r.code === 404) throw err_('old_staff_app', 'The Staff App is not up to date yet');

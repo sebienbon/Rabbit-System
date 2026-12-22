@@ -390,7 +390,7 @@ async function renderShift() {
   html += '<div id="shiftPage"></div>';
   html += `<section class="card"><h2>Close the shift</h2>
     <form id="closeForm" novalidate>
-      ${billsDue().length ? `<p class="phwarn" id="billFirst"><b>Bill to note first · Nota belum dicatat.</b> ${billsDue().map(b => esc(b.byName || 'Somebody')).join(', ')} bought something on Gili Meno: Expenses › 📷 photo of the bill (or “Nothing to note” on the purple card), then close.</p>` : ''}
+      ${billsDue().length ? `<p class="phwarn" id="billFirst"><b>Bill to note first · Nota belum dicatat.</b> ${billsDue().map(b => esc(b.byName || 'Somebody')).join(', ')} bought something on Gili Meno: Expenses › 📷 photo of the bill (or “Nothing bought” with the reason, on the purple card), then close.</p>` : ''}
       ${toSettle.n ? `<p class="phwarn" id="cardFirst"><b>Card settlement first.</b> ${toSettle.n} card payment${toSettle.n > 1 ? 's' : ''} (Rp ${money(toSettle.total)}) since the last settlement: settle the card terminal and send it above, then close.</p>` : ''}
       ${gear && !gear.countedToday && new Date(Date.now() + 8 * 3600000).getUTCHours() >= 17 ? `<p class="phwarn">The gear evening check is not done today. Ask the gear staff to do it in their app before you leave.</p>` : ''}
       ${phantom ? `<p class="phwarn">Phantom cash of this shift is included: ${phantom < 0 ? '−' : '+'}${money(Math.abs(phantom))}. Count only the cash really in the box.</p>` : ''}
@@ -419,7 +419,7 @@ async function renderShift() {
     e.preventDefault();
     if (!calc()) { $('#cash').focus(); return; }
     const bd = billsDue();
-    if (bd.length) { showError(f, new Error(`Bill to note first: ${bd.map(b => b.byName || 'somebody').join(', ')} bought something on Gili Meno. Note the expense with the photo of the bill (Expenses), or tap “Nothing to note” on the purple card.`)); return; }
+    if (bd.length) { showError(f, new Error(`Bill to note first: ${bd.map(b => b.byName || 'somebody').join(', ')} bought something on Gili Meno. Note the expense with the photo of the bill (Expenses), or tap “Nothing bought” on the purple card and write why.`)); return; }
     const cs = await cardToSettle();
     if (cs.n) { showError(f, new Error(`Card settlement first: ${cs.n} card payment${cs.n > 1 ? 's' : ''} (Rp ${money(cs.total)}) not settled yet. Settle the terminal and send the settlement above.`)); return; }
     const now = await expectedCash(shift);

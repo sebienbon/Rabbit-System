@@ -24,7 +24,7 @@ export function ringLevel(sec) {
 export const waitLabel = sec => sec < 60 ? 'just now' : `${Math.floor(sec / 60)} min`;
 
 let state = { orders: [], fetchedAt: 0, error: '', on: false, desk: null };
-let deskMsg = '', deskBusy = '', lastDeskHtml = '', knownDesk = new Set();
+let deskMsg = '', deskBusy = '', lastDeskHtml = '', knownDesk = new Set(), noBuy = '';
 let getUi = () => ({});
 let audio = null, lastRing = 0, known = new Set(), polling = false;
 
@@ -118,6 +118,16 @@ function panel() {
         if (t) t.click(); else { deskMsg = 'Open your shift first, then Expenses.'; drawDesk(); setTimeout(() => { deskMsg = ''; drawDesk(); }, 8000); }
         return;
       }
+      const nb = ev.target.closest('button[data-nobuy]');
+      if (nb) { noBuy = nb.dataset.nobuy; lastDeskHtml = ''; drawDesk(); const i = document.getElementById('nobuy'); if (i) i.focus(); return; }
+      if (ev.target.closest('button[data-nobuy-back]')) { noBuy = ''; lastDeskHtml = ''; drawDesk(); return; }
+      const ok = ev.target.closest('button[data-nobuy-ok]');
+      if (ok) {
+        const why = ((document.getElementById('nobuy') || {}).value || '').trim();
+        if (why.length < 3) { deskMsg = 'Write why nothing was bought · Tulis alasannya'; lastDeskHtml = ''; drawDesk(); setTimeout(() => { deskMsg = ''; lastDeskHtml = ''; drawDesk(); }, 6000); return; }
+        deskAct('done', 'buy', ok.dataset.nobuyOk, why).then(() => { noBuy = ''; });
+        return;
+      }
       const b = ev.target.closest('button[data-desk]');
       if (b) deskAct(b.dataset.act, b.dataset.kind, b.dataset.id);
     });
@@ -128,9 +138,13 @@ function panel() {
 // back in 20 min on every screen, or nothing to note (no bill / nothing for the stock).
 function billButtons(x) {
   const busy = deskBusy === x.key ? ' disabled' : '';
+  if (noBuy === x.id) return `<label class="dc" for="nobuy">Why nothing was bought? · Kenapa tidak jadi beli?</label>` +
+    `<input id="nobuy" maxlength="200" style="width:100%;margin-top:4px;padding:8px;border:1px solid #c4b5fd;border-radius:8px;font:14px system-ui" placeholder="e.g. the shop had none · toko tidak ada">` +
+    `<div style="display:flex;gap:6px"><button type="button" data-nobuy-ok="${esc(x.id)}" class="done"${busy}>Save · Simpan</button>` +
+    `<button type="button" data-nobuy-back style="background:#9ca3af">Back · Kembali</button></div>`;
   return `<button type="button" data-openexp${busy}>📷 Note it now · Catat sekarang</button>` +
     `<div style="display:flex;gap:6px"><button type="button" data-desk data-act="later" data-kind="buy" data-id="${esc(x.id)}" style="background:#6b7280"${busy}>Later (20 min) · Nanti</button>` +
-    `<button type="button" data-desk data-act="done" data-kind="buy" data-id="${esc(x.id)}" style="background:#9ca3af"${busy}>Nothing to note · Tidak ada</button></div>`;
+    `<button type="button" data-nobuy="${esc(x.id)}" style="background:#9ca3af"${busy}>Nothing bought · Tidak jadi beli</button></div>`;
 }
 function drawDesk() {
   const ui = getUi();
@@ -145,17 +159,18 @@ function drawDesk() {
       (x.clear && x.clear.length ? `<span class="dc">On the way, clear: ${esc(x.clear.join(', '))}</span>` : '') +
       (x.kind === 'buy' ? billButtons(x) :
       `<button type="button" data-desk data-act="${x.act}" data-kind="${x.kind}" data-id="${esc(x.id)}" class="${x.act === 'done' ? 'done' : ''}"${deskBusy === x.key ? ' disabled' : ''}>${deskBusy === x.key ? '…' : BTN[x.kind + ':' + x.act]}</button>`) + '</div>').join('');
-  if (html !== lastDeskHtml) { el.innerHTML = html; lastDeskHtml = html; }
+  // Never redraw under somebody typing the reason of "nothing bought" (the text would be lost).
+  if (html !== lastDeskHtml && !(document.activeElement && document.activeElement.id === 'nobuy')) { el.innerHTML = html; lastDeskHtml = html; }
   el.style.display = 'block';
 }
-async function deskAct(act, kind, id) {
+async function deskAct(act, kind, id, note) {
   const ui = getUi();
   if (!ui.user || deskBusy) return;
   deskBusy = kind === 'buy' ? 'buy:' + id : (act === 'done' ? (kind === 'round' ? 'round:' + id + ':mine' : 'mine:' + id) : kind + ':' + id);
   deskMsg = '';
   drawDesk();
   try {
-    await api(act === 'done' ? 'ord_done' : act === 'later' ? 'ord_later' : 'ord_take', { token: await tokenFor(ui.user.username), kind, id }, 20000);
+    await api(act === 'done' ? 'ord_done' : act === 'later' ? 'ord_later' : 'ord_take', { token: await tokenFor(ui.user.username), kind, id, ...(note ? { note } : {}) }, 20000);
   } catch (e) {
     deskMsg = e.network ? 'No Internet: try again.' : (e.message || 'Not possible');
     setTimeout(() => { deskMsg = ''; drawDesk(); }, 8000);
