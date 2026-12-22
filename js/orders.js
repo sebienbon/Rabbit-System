@@ -14,6 +14,17 @@ import { notifyOnce } from './gearcore.js';
 const POLL_MS = 15000;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const dayOf = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Makassar' });
+/** "at 13:49" today, "yesterday 21/12 at 13:49" the day before, else "Mon 21/12 at 13:49" (hostel time). */
+export function backAt(iso, now = Date.now()) {
+  const t = new Date(iso);
+  const hm = t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' });
+  if (dayOf(t) === dayOf(now)) return 'at ' + hm;
+  const dm = t.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Makassar' });
+  if (dayOf(t) === dayOf(now - 86400000)) return `yesterday ${dm} at ${hm}`;
+  return t.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Asia/Makassar' }) + ` ${dm} at ${hm}`;
+}
+
 /** How hard to ring for an order that waited `sec` seconds: every `every` ms, `beeps` beeps. Pure (tests). */
 export function ringLevel(sec) {
   if (sec >= 600) return { level: 3, every: 1200, beeps: 2, name: 'over 10 min' };
@@ -90,9 +101,10 @@ export function deskItems(desk, username) {
   }
   // Owner 22/12: shopping on Gili Meno finished (task stopped) and no expense photographed since: the bill must be noted.
   for (const b of desk.buys || []) {
-    const back = b.finishedAt ? new Date(b.finishedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' }) : '';
+    // Owner 22/12: a shopping of the day before said "back at 13:49" with no day, and looked like a time to come.
+    const back = b.finishedAt ? backAt(b.finishedAt) : '';
     out.push({ key: 'buy:' + b.id, kind: 'buy', act: 'bill', id: b.id, icon: '🧾', what: 'Photograph the bill · Foto notanya',
-      label: `${b.byName || 'Somebody'} bought something on Gili Meno${back ? ` (back at ${back})` : ''}: Expenses › 📷 photo of the bill.` });
+      label: `${b.byName || 'Somebody'} bought something on Gili Meno${back ? ` (back ${back})` : ''}: Expenses › 📷 photo of the bill.` });
   }
   return out;
 }
