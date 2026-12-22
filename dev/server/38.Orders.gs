@@ -17,6 +17,8 @@
  * Owner 22/12: the desk takes the staff app's work itself (Staff App /api/hooks/desk, same key, same 10 s read):
  *   desk = {bar:[orders nobody took], taken:[…, byUser, byName], serve:[ready to serve, clear:[places]], rounds:[table rounds]}
  *   (null when the Staff App has no /api/hooks/desk yet: then only the old band). Bar orders go there, never in the band.
+ *   desk.buys = shopping on Gili Meno ended 30 min ago with no expense photographed since it started (BUYS.recent):
+ *   "photograph the bill" card; ord_later {token, kind: buy, id} = back in 20 min; ord_done kind buy = nothing to note.
  *   ord_take {token, kind: order|serve|round, id} / ord_done {…}: done in the Staff App as this receptionist (their
  *   reception login = the staff app account that follows it), so it counts for them there and leaves every screen.
  */
@@ -57,8 +59,26 @@ var ORDERS = (function () {
         c.clear = (Array.isArray(o.clear) ? o.clear : []).slice(0, 10).map(function (x) { return txt_(x, 60); }); return c; }),
       rounds: arr(l.rounds).map(function (r) { return { id: txt_(r.id), kind: r.kind === 'family' ? 'family' : 'tables',
         places: (Array.isArray(r.places) ? r.places : []).slice(0, 20).map(function (x) { return txt_(x, 60); }), at: txt_(r.at, 40),
-        byUser: txt_(r.byUser, 80).toLowerCase(), byName: txt_(r.byName, 80) }; })
+        byUser: txt_(r.byUser, 80).toLowerCase(), byName: txt_(r.byName, 80) }; }),
+      buys: arr(l.buys).map(function (b) { return { id: txt_(b.id), byName: txt_(b.byName, 80), startedAt: txt_(b.startedAt, 40), finishedAt: txt_(b.finishedAt, 40), laterUntil: b.laterUntil ? txt_(b.laterUntil, 40) : '' }; })
     };
+  }
+  /**
+   * Owner 22/12: a shopping is "noted" once an expense with lines or a photo (Buy_Lines, 40.Buys.gs) was written after it
+   * started (10 min of margin): one expense for one shopping, oldest first. Read at each view: the card leaves at once.
+   */
+  function billsLeft_(buys) {
+    if (!buys || !buys.length) return [];
+    var notes = [];
+    try { if (typeof BUYS !== 'undefined') notes = BUYS.recent(function () { return true; }).map(function (x) { return Date.parse(x.at); }).filter(function (t) { return t > 0; }).sort(function (a, b) { return a - b; }); }
+    catch (e) { notes = []; }
+    var left = [];
+    buys.slice().sort(function (a, b) { return Date.parse(a.startedAt) - Date.parse(b.startedAt); }).forEach(function (b) {
+      var from = Date.parse(b.startedAt) - 10 * 60000;
+      for (var i = 0; i < notes.length; i++) if (notes[i] >= from) { notes.splice(i, 1); return; }
+      left.push(b);
+    });
+    return left;
   }
   function stations_() {
     return String(props_().getProperty('ORD_STATIONS') || 'kitchen').toLowerCase().split(/[\s,]+/).filter(Boolean);
@@ -106,8 +126,10 @@ var ORDERS = (function () {
     // With the desk's view the bar orders are taken from the desk itself (desk.bar): never in the band too.
     if (desk) want = want.filter(function (s) { return s !== 'bar'; });
     var out = { on: true, error: error, orders: (list || []).filter(function (o) { return want.indexOf(o.station) >= 0; }).map(function (o) { return clean_(o, age); }), desk: null };
-    if (desk) out.desk = { bar: desk.bar.map(function (o) { return clean_(o, age); }), taken: desk.taken, rounds: desk.rounds,
+    if (desk) out.desk = { bar: desk.bar.map(function (o) { return clean_(o, age); }), taken: desk.taken, rounds: desk.rounds, billsDue: billsLeft_(desk.buys || []),
       serve: desk.serve.map(function (o) { var c = clean_(o, age); c.clear = o.clear; return c; }) };
+    // Owner 22/12: billsDue = every bill still to note (they hold the shift close); buys = the ones shown now (not put off with Later).
+    if (desk) { var nowT = clock_().getTime(); out.desk.buys = out.desk.billsDue.filter(function (b) { return !(b.laterUntil && Date.parse(b.laterUntil) > nowT); }); }
     return out;
   }
 
@@ -115,7 +137,8 @@ var ORDERS = (function () {
   function act_(action, body, ctx) {
     var me = ctx.user(body.token);
     var kind = String(body.kind || '');
-    if (kind !== 'order' && kind !== 'serve' && kind !== 'round') throw err_('bad_request', 'Unknown kind');
+    if (kind !== 'order' && kind !== 'serve' && kind !== 'round' && kind !== 'buy') throw err_('bad_request', 'Unknown kind');
+    if (action === 'later' && kind !== 'buy') throw err_('bad_request', 'Later is for the bill only');
     var link = link_();
     if (!link) throw err_('no_link', 'No link to the Staff App');
     var r;
@@ -130,7 +153,7 @@ var ORDERS = (function () {
   function openCall(body, ctx) { ctx.user(body.token); return { orders: open() }; }
 
   var DESK = { ord_open: openCall,
-    ord_take: function (b, ctx) { return act_('take', b, ctx); }, ord_done: function (b, ctx) { return act_('done', b, ctx); } };
+    ord_take: function (b, ctx) { return act_('take', b, ctx); }, ord_later: function (b, ctx) { return act_('later', b, ctx); }, ord_done: function (b, ctx) { return act_('done', b, ctx); } };
   function handle(body, ctx) {
     var fn = DESK[body.action];
     if (!fn) throw err_('unknown_action', 'Unknown action');

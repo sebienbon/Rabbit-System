@@ -146,3 +146,32 @@ test('owner 22/12: an older Staff App (no desk view) = the band as before', () =
   assert.strictEqual(r.desk, null);
   assert.strictEqual(env.call({ action: 'ord_take', token: login(env, 'ayu'), kind: 'order', id: 'x' }).ok, false);
 });
+
+test('owner 22/12: shopping on Gili Meno with no expense photographed since → "photograph the bill"; Later / nothing to note go to the Staff App', () => {
+  const env = env0();
+  const t0 = env.t;
+  env.staff.desk = { orders: [], taken: [], serve: [], rounds: [], buys: [
+    { id: 'buy1', byName: 'Angga', startedAt: new Date(t0 - 90 * 60000).toISOString(), finishedAt: new Date(t0 - 50 * 60000).toISOString() },
+    { id: 'buy2', byName: 'Rama', startedAt: new Date(t0 - 45 * 60000).toISOString(), finishedAt: new Date(t0 - 31 * 60000).toISOString() }] };
+  const acts = [];
+  env.staff.act = b => { acts.push(b); return { ok: true }; };
+  const tok = login(env, 'ayu');
+  let r = env.call({ action: 'ord_open', token: tok }).orders;
+  assert.deepStrictEqual(r.desk.buys.map(b => b.id), ['buy1', 'buy2']);
+  // An expense photographed / with lines, written after the first shopping started: it is noted (one expense, one shopping).
+  env.ctx.BUYS.save('20261210195000000', { buyLines: [{ id: '', name: 'telur', qty: 30, unit: 'pcs', price: 60000 }] }, { username: 'ayu' }, 'Restaurant', new Date(t0 - 40 * 60000));
+  env.t += 11000;
+  r = env.call({ action: 'ord_open', token: tok }).orders;
+  assert.deepStrictEqual(r.desk.buys.map(b => b.id), ['buy2'], 'the first one is noted, the second still waits');
+  assert.deepStrictEqual(env.call({ action: 'ord_later', token: tok, kind: 'buy', id: 'buy2' }), { ok: true });
+  env.staff.desk.buys[1].laterUntil = new Date(env.t + 20 * 60000).toISOString();
+  env.t += 11000;
+  r = env.call({ action: 'ord_open', token: tok }).orders;
+  assert.deepStrictEqual([r.desk.buys.length, r.desk.billsDue.map(b => b.id)], [0, ['buy2']], 'Later: off the panel, still due for the shift close');
+  env.t += 20 * 60000;
+  assert.deepStrictEqual(env.call({ action: 'ord_open', token: tok }).orders.desk.buys.map(b => b.id), ['buy2'], 'back after 20 min');
+  assert.deepStrictEqual(acts[0], { action: 'later', kind: 'buy', id: 'buy2', user: 'ayu', name: 'Ayu' });
+  env.call({ action: 'ord_done', token: tok, kind: 'buy', id: 'buy2' });
+  assert.deepStrictEqual([acts[1].action, acts[1].kind], ['done', 'buy']);
+  assert.strictEqual(env.call({ action: 'ord_later', token: tok, kind: 'order', id: 'x' }).ok, false, 'Later is for the bill only');
+});

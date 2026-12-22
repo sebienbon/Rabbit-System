@@ -88,6 +88,12 @@ export function deskItems(desk, username) {
     const what = r.kind === 'family' ? 'Clear the Family Dinner' : 'Table round: plates and glasses';
     out.push({ key: 'round:' + r.id + (r.byUser ? ':mine' : ''), kind: 'round', act: r.byUser ? 'done' : 'take', id: r.id, icon: '🧹', what: r.byUser ? 'Your ' + what.toLowerCase() : what, label: (r.places || []).join(' · ') });
   }
+  // Owner 22/12: shopping on Gili Meno ended 30 min ago and no expense photographed since: the bill must be noted.
+  for (const b of desk.buys || []) {
+    const back = b.finishedAt ? new Date(b.finishedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' }) : '';
+    out.push({ key: 'buy:' + b.id, kind: 'buy', act: 'bill', id: b.id, icon: '🧾', what: 'Photograph the bill · Foto notanya',
+      label: `${b.byName || 'Somebody'} bought something on Gili Meno${back ? ` (back at ${back})` : ''}: Expenses › 📷 photo of the bill.` });
+  }
   return out;
 }
 const BTN = { 'order:take': 'I take it · Ambil', 'order:done': 'Done · Selesai', 'serve:take': 'I serve it · Saya antar', 'round:take': 'I go · Ambil', 'round:done': 'Done · Selesai' };
@@ -107,11 +113,24 @@ function panel() {
 #deskpanel .dm{padding:6px 12px;color:#b91c1c;font-size:13px}`;
     document.head.appendChild(st);
     el.addEventListener('click', ev => {
+      if (ev.target.closest('button[data-openexp]')) {
+        const t = document.querySelector('nav [data-tab="expenses"]');
+        if (t) t.click(); else { deskMsg = 'Open your shift first, then Expenses.'; drawDesk(); setTimeout(() => { deskMsg = ''; drawDesk(); }, 8000); }
+        return;
+      }
       const b = ev.target.closest('button[data-desk]');
       if (b) deskAct(b.dataset.act, b.dataset.kind, b.dataset.id);
     });
   }
   return el;
+}
+// The bill card: open Expenses now (the card leaves by itself once the expense with its photo is written),
+// back in 20 min on every screen, or nothing to note (no bill / nothing for the stock).
+function billButtons(x) {
+  const busy = deskBusy === x.key ? ' disabled' : '';
+  return `<button type="button" data-openexp${busy}>📷 Note it now · Catat sekarang</button>` +
+    `<div style="display:flex;gap:6px"><button type="button" data-desk data-act="later" data-kind="buy" data-id="${esc(x.id)}" style="background:#6b7280"${busy}>Later (20 min) · Nanti</button>` +
+    `<button type="button" data-desk data-act="done" data-kind="buy" data-id="${esc(x.id)}" style="background:#9ca3af"${busy}>Nothing to note · Tidak ada</button></div>`;
 }
 function drawDesk() {
   const ui = getUi();
@@ -124,18 +143,19 @@ function drawDesk() {
     items.map(x => `<div class="di${x.ring ? ' ring' : ''}"><span class="dw">${x.icon} ${esc(x.what)}${age(x.wait)}</span>` +
       `<span class="dl">${x.place ? esc(x.place) + ': ' : ''}${esc(x.label)}</span>` +
       (x.clear && x.clear.length ? `<span class="dc">On the way, clear: ${esc(x.clear.join(', '))}</span>` : '') +
-      `<button type="button" data-desk data-act="${x.act}" data-kind="${x.kind}" data-id="${esc(x.id)}" class="${x.act === 'done' ? 'done' : ''}"${deskBusy === x.key ? ' disabled' : ''}>${deskBusy === x.key ? '…' : BTN[x.kind + ':' + x.act]}</button></div>`).join('');
+      (x.kind === 'buy' ? billButtons(x) :
+      `<button type="button" data-desk data-act="${x.act}" data-kind="${x.kind}" data-id="${esc(x.id)}" class="${x.act === 'done' ? 'done' : ''}"${deskBusy === x.key ? ' disabled' : ''}>${deskBusy === x.key ? '…' : BTN[x.kind + ':' + x.act]}</button>`) + '</div>').join('');
   if (html !== lastDeskHtml) { el.innerHTML = html; lastDeskHtml = html; }
   el.style.display = 'block';
 }
 async function deskAct(act, kind, id) {
   const ui = getUi();
   if (!ui.user || deskBusy) return;
-  deskBusy = (act === 'done' ? (kind === 'round' ? 'round:' + id + ':mine' : 'mine:' + id) : kind + ':' + id);
+  deskBusy = kind === 'buy' ? 'buy:' + id : (act === 'done' ? (kind === 'round' ? 'round:' + id + ':mine' : 'mine:' + id) : kind + ':' + id);
   deskMsg = '';
   drawDesk();
   try {
-    await api(act === 'done' ? 'ord_done' : 'ord_take', { token: await tokenFor(ui.user.username), kind, id }, 20000);
+    await api(act === 'done' ? 'ord_done' : act === 'later' ? 'ord_later' : 'ord_take', { token: await tokenFor(ui.user.username), kind, id }, 20000);
   } catch (e) {
     deskMsg = e.network ? 'No Internet: try again.' : (e.message || 'Not possible');
     setTimeout(() => { deskMsg = ''; drawDesk(); }, 8000);
@@ -195,7 +215,7 @@ async function poll(force) {
     }
     // Owner 22/12: something new for the desk (a bar order, a serving, a table round) rings once at once;
     // the bar orders then keep ringing (tick) until somebody takes them.
-    const items = deskItems(state.desk, ui.user.username).filter(x => x.act === 'take');
+    const items = deskItems(state.desk, ui.user.username).filter(x => x.act === 'take' || x.act === 'bill');
     const freshDesk = items.filter(x => !knownDesk.has(x.key));
     knownDesk = new Set(items.map(x => x.key));
     if (freshDesk.length) {
@@ -218,5 +238,7 @@ export function startOrders(uiGetter) {
   setInterval(poll, POLL_MS);
   setTimeout(poll, 1500);
 }
+/** Owner 22/12: bills of shopping on Gili Meno still to note (Later included): the shift cannot close before. */
+export function billsDue() { return ((state.desk && state.desk.billsDue) || []).slice(); }
 // For the browser tests: the state as the screen sees it.
 export const _orders = { state: () => state, ring: () => lastRing, poll };

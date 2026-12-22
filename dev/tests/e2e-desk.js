@@ -98,6 +98,44 @@ const step = m => console.log('  ✓ ' + m);
     await p.screenshot({ path: shots + '/desk-refused.png' });
     step('not clocked in: the Staff App says why, on the panel');
 
+    // Owner 22/12: shopping on Gili Meno, no bill photographed → the card; "Note it now" opens Expenses; Later.
+    desk.serve = [];
+    desk.buys = [{ id: 'g1', byName: 'Angga', startedAt: new Date(Date.now() - 80 * 60000).toISOString(), finishedAt: new Date(Date.now() - 40 * 60000).toISOString() }];
+    const bills = [];
+    O._fetch((url, opt) => {
+      const b = JSON.parse(opt.payload || '{}');
+      if (b.action !== 'list') { bills.push(b); if (b.action === 'later') desk.buys[0].laterUntil = new Date(Date.now() + 20 * 60000).toISOString(); if (b.action === 'done') desk.buys = []; }
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(b.action === 'list' ? { ok: true, list: desk } : { ok: true }) };
+    });
+    await poll();
+    t = await panel();
+    assert.match(t, /Photograph the bill/); assert.match(t, /Angga bought something on Gili Meno \(back at \d\d:\d\d\)/);
+    await p.screenshot({ path: shots + '/desk-bill.png' });
+    if (await p.$('#openForm')) { await p.fill('#cash', '1000000'); await p.click('#openForm button.primary'); await p.waitForSelector('nav [data-tab="expenses"]'); }
+    await p.click('button[data-openexp]');
+    await p.waitForTimeout(800);
+    assert.ok(await p.evaluate(() => !!document.querySelector('nav [data-tab="expenses"][aria-selected="true"]')), 'Expenses is open');
+    await p.click('button[data-kind="buy"][data-act="later"]');
+    await p.waitForFunction(() => document.getElementById('deskpanel').style.display === 'none', null, { timeout: 8000 });
+    assert.deepStrictEqual(bills.map(b => b.action + ' ' + b.kind + ' ' + b.id), ['later buy g1']);
+    step('bill to photograph: "Note it now" opens Expenses, "Later" hides it (back in 20 min)');
+    await p.click('nav [data-tab="close"]');
+    await p.waitForSelector('#billFirst');
+    assert.match(await p.innerText('#billFirst'), /Angga bought something on Gili Meno/);
+    await p.fill('#cash', '1000000'); await p.click('#closeForm button.primary');
+    await p.waitForFunction(() => /Bill to note first/.test((document.querySelector('#closeForm .error') || {}).textContent || ''), null, { timeout: 5000 });
+    await p.screenshot({ path: shots + '/desk-bill-close.png', fullPage: true });
+    step('put off with Later, the bill still holds the shift close');
+    // "Nothing to note" is on the card again only when it comes back; the owner of the flow can also tap it now from the card's return.
+    desk.buys[0].laterUntil = '';
+    await poll();
+    await p.click('button[data-kind="buy"][data-act="done"]');
+    await p.waitForFunction(() => document.getElementById('deskpanel').style.display === 'none', null, { timeout: 8000 });
+    await p.click('nav [data-tab="sell"]'); await p.click('nav [data-tab="close"]');
+    await p.waitForSelector('#closeForm');
+    assert.ok(!(await p.$('#billFirst')), 'nothing to note: the shift can close');
+    step('"Nothing to note": the shift close is free again');
+
     assert.deepStrictEqual(errors, [], 'no page error');
     console.log('desk e2e: all OK');
   } finally {
