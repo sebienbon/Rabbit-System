@@ -190,3 +190,18 @@ test('owner 22/12: bills to check — the phone sends the photo, Claude reads it
   assert.deepStrictEqual([nokey.read, nokey.why], [false, 'no_key']);
   assert.strictEqual(env.call({ action: 'by_bills', token: ayu }).bills.length, 2);
 });
+
+test('owner 22/12: a bill sent from the staff app (its key, the person) waits like one taken at the desk', () => {
+  const env = env0();
+  env.ctx.PropertiesService.getScriptProperties().setProperty('HK_FEED_KEY', 'FEEDKEY');
+  refused(env.call({ action: 'by_bill_hook', key: 'nope', user: 'ayu', data: B64 }), /Wrong key/);
+  const users = env.book['UI_Users'];
+  users.getRange(2, 8).setValue(true);   // ayu: an active reception account
+  const r = env.call({ action: 'by_bill_hook', key: 'FEEDKEY', user: 'ayu', name: 'Ayu', data: B64 });
+  assert.strictEqual(r.read, false);
+  assert.strictEqual(r.why, 'no_key');
+  const other = env.call({ action: 'by_bill_hook', key: 'FEEDKEY', user: 'angga', name: 'Angga', data: B64 });
+  assert.ok(other.id);
+  const bills = env.call({ action: 'by_bills', token: login(env, 'ayu') }).bills;
+  assert.deepStrictEqual(bills.map(b => b.by), ['r1@x', 'Angga (staff app)']);
+});

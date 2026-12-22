@@ -476,7 +476,8 @@ var UIAPI = (function () {
   // One list of people for every app (owner 28/11). The staff app (a server, no session here) copies the whole list
   // with the hashes, so it checks passwords and PINs by itself, also when this sheet is out of reach. Its key: Script
   // Property DIRECTORY_KEY, else the one it already reads the housekeeping feed with (HK_FEED_KEY).
-  function directory(body) {
+  // The staff app's key (a server, no session here): DIRECTORY_KEY, else HK_FEED_KEY. Shared by directory and by_bill_hook.
+  function staffAppKey_(body) {
     var props = PropertiesService.getScriptProperties();
     var secret = String(props.getProperty('DIRECTORY_KEY') || props.getProperty('HK_FEED_KEY') || '');
     var given = String(body.key || '');
@@ -485,6 +486,9 @@ var UIAPI = (function () {
       Utilities.sleep(800);
       throw apiError_('forbidden', 'Wrong key');
     }
+  }
+  function directory(body) {
+    staffAppKey_(body);
     withLock_(hashPendingPasswords_);
     return { v: 1, rounds: HASH_ROUNDS, at: new Date().toISOString(), users: readUsers_().map(function (u) {
       return { username: u.username, name: u.name, role: u.role, active: u.active, hash: u.hash, salt: u.salt, pinHash: u.pinHash, pinSalt: u.pinSalt };
@@ -3098,7 +3102,15 @@ var UIAPI = (function () {
       if (!fn && /^by_/.test(String(body.action)) && typeof BUYS !== 'undefined') {
         fn = function (b) { return BUYS.handle(b, { lock: withLock_,
           user: function (t) { var u = auth_(session_(t)); if (deskless_(u.role)) throw apiError_('forbidden', 'Not for this account'); return publicUser_(u); },
-          posUser: function (t) { var u = auth_(session_(t)); if (u.role !== 'manager' && u.role !== 'admin') throw apiError_('forbidden', 'Only the POS account sends its items'); return u; } }); };
+          posUser: function (t) { var u = auth_(session_(t)); if (u.role !== 'manager' && u.role !== 'admin') throw apiError_('forbidden', 'Only the POS account sends its items'); return u; },
+          // owner 22/12: the staff app sends a bill photographed on a staff phone (its key, the person's reception login if any)
+          staffApp: function (b2) {
+            staffAppKey_(b2);
+            var u = b2.user ? findUser_(String(b2.user)) : null;
+            if (u && u.active) return publicUser_(u);
+            var n = String(b2.name || 'Staff app').slice(0, 60);
+            return { username: String(b2.user || 'staff-app').slice(0, 60), name: n, role: 'staff', author: n + ' (staff app)' };
+          } }); };
       }
       // A WhatsApp message about the guest's room after the check-in (39.RoomBrief.gs, owner 19/12): the robot's taps, the desk's list.
       if (!fn && /^rb_/.test(String(body.action)) && typeof RB !== 'undefined') {

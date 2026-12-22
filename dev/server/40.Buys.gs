@@ -25,6 +25,8 @@
  * `expense` op) and by_bill_done closes the bill and learns: what was written → category + item, in the tab Buy_Words
  * (seeded with the words of the 2026 expenses; Claude reads it first, the desk's corrections win). A bill still open
  * holds the reception's shift close (38.Orders.gs billsDue). "Nothing to record" needs a reason.
+ * by_bill_hook (owner 22/12): the same photo sent from the staff app ("📷 Foto nota", opened by its notification when a
+ * shopping on Gili Meno ends), with the staff app's key (DIRECTORY_KEY / HK_FEED_KEY) and the person's reception login.
  */
 var BUYS = (function () {
   var ITEMS = 'POS_Items', LINES = 'Buy_Lines', FOLDER_NAME = 'Rabbit Tree — expense notes';
@@ -377,8 +379,8 @@ var BUYS = (function () {
       read: read, shop: String(r[Q.shop] || '').replace(/^'/, ''), total: Number(r[Q.total]) || 0 };
   }
   /** The phone: the photo is kept, read at once, and waits on the reception computer. */
-  function billNew_(body, ctx) {
-    var me = ctx.user(body.token);
+  function billNew_(body, ctx, who) {
+    var me = who || ctx.user(body.token);
     var data = String(body.data || '').replace(/^data:image\/jpeg;base64,/, '');
     if (!data || data.length > MAX_PHOTO_B64 || !/^[A-Za-z0-9+/=]+$/.test(data)) throw err_('bad_photo', 'The photo could not be sent, please take it again');
     var day = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH.mm');
@@ -450,6 +452,8 @@ var BUYS = (function () {
   function handle(body, ctx) {
     var a = String(body.action);
     if (a === 'by_bill_new') return billNew_(body, ctx);
+    // owner 22/12: the same from a staff phone, through the staff app's server (its key; "📷 Foto nota" in the staff app)
+    if (a === 'by_bill_hook') { if (!ctx.staffApp) throw err_('unknown_action', 'Unknown action'); return billNew_(body, ctx, ctx.staffApp(body)); }
     if (a === 'by_bills') { ctx.user(body.token); return { bills: openBills_() .map(function (b) { return { id: b.id, at: b.at, by: b.by, shop: b.shop, total: b.total, read: b.read }; }), items: items_(), stock: STOCK }; }
     if (a === 'by_bill') return billGet_(body, ctx);
     if (a === 'by_bill_reread') return billReread_(body, ctx);
