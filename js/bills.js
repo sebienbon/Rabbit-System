@@ -70,14 +70,15 @@ export function billsHtml(user) {
   const bills = st.bills || [];
   const n = bills.length;
   return `<section class="card bills">
-    <div class="bills-head"><h2>Bills · Nota</h2>
-      <label class="primary b-cam bill-cam${st.sending ? ' busy' : ''}">📷 New bill · Nota baru
-        <input type="file" accept="image/*" capture="environment" data-billcam hidden${st.sending ? ' disabled' : ''}></label></div>
+    <div class="bills-head"><h2>Bills · Nota</h2></div>
     ${st.msg ? `<p class="notice small" role="status">${esc(st.msg)}</p>` : ''}
     ${st.error ? `<p class="error">${esc(st.error)}</p>` : ''}
     ${n ? `<p class="muted">To check on the reception computer (${n}). The shift cannot close before.</p>
       <ul class="lines">${bills.map(b => `<li class="bill-row"><span>🧾 ${esc(when(b.at))} · ${esc(b.by)}${b.shop ? ' · ' + esc(b.shop) : ''} · ${(b.read && b.read.lines || []).length} line(s)${b.total ? ' · Rp ' + money(b.total) : ''}</span>
-        <button type="button" class="ghost small" data-billopen="${esc(b.id)}">Check · Cek</button></li>`).join('')}</ul>` : '<p class="muted">No bill waiting.</p>'}
+        <button type="button" class="ghost small" data-billopen="${esc(b.id)}">Check · Cek</button></li>`).join('')}</ul>` : '<p class="muted">No bill waiting. The bills come from the staff app (📷 Foto nota).</p>'}
+    <!-- owner 22/12: the photos are taken in the staff app; this one (a photo or a file from this computer) stays, small -->
+    <p class="bill-other"><label class="link-btn bill-cam${st.sending ? ' busy' : ''}">or add a photo from this computer
+      <input type="file" accept="image/*" capture="environment" data-billcam hidden${st.sending ? ' disabled' : ''}></label></p>
   </section>`;
 }
 const when = iso => { try { return new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' }); } catch { return ''; } };

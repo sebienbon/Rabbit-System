@@ -1018,6 +1018,8 @@ details.bfold[open] > summary .bgroup::after { transform: rotate(90deg); }
 .bills-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .bills-head h2 { margin: 0; }
 .bill-cam { display: inline-flex; align-items: center; cursor: pointer; }
+.bill-other { margin: .5rem 0 0; font-size: .82rem; }
+.bill-other .bill-cam { color: var(--muted, #888); text-decoration: underline; }
 .bill-cam.busy { opacity: .6; pointer-events: none; }
 .bill-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .billgrid { display: grid; grid-template-columns: minmax(260px, 38%) 1fr; gap: 14px; align-items: start; margin-top: 10px; }
