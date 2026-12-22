@@ -11,7 +11,7 @@ import { checkinBusy } from './checkindesk.js';
 import { safeBusy } from './safe.js';
 import { monthEndBanner, bindMonthEnd } from './monthend.js';
 import { messagesBanner, messagesIcon, bindMessages } from './messages.js';
-import { startOrders, billsDue } from './orders.js';
+import { startOrders, billsDue, billQueue } from './orders.js';
 import { gearView, checkDue, notifyOnce } from './gearcore.js';
 import { helpMenu, tourRunning } from './tour.js';
 import { startDeskTour, deskScreenName } from './tourdesk.js';
@@ -390,6 +390,7 @@ async function renderShift() {
   html += '<div id="shiftPage"></div>';
   html += `<section class="card"><h2>Close the shift</h2>
     <form id="closeForm" novalidate>
+      ${billQueue().length ? `<p class="phwarn" id="billCheckFirst"><b>Bill${billQueue().length > 1 ? 's' : ''} to check first · Nota belum dicek.</b> ${billQueue().length} photographed bill${billQueue().length > 1 ? 's' : ''} wait${billQueue().length > 1 ? '' : 's'} in Expenses › Bills: check and validate (or “Nothing to record”), then close.</p>` : ''}
       ${billsDue().length ? `<p class="phwarn" id="billFirst"><b>Bill to note first · Nota belum dicatat.</b> ${billsDue().map(b => esc(b.byName || 'Somebody')).join(', ')} bought something on Gili Meno: Expenses › 📷 photo of the bill (or “Nothing bought” with the reason, on the purple card), then close.</p>` : ''}
       ${toSettle.n ? `<p class="phwarn" id="cardFirst"><b>Card settlement first.</b> ${toSettle.n} card payment${toSettle.n > 1 ? 's' : ''} (Rp ${money(toSettle.total)}) since the last settlement: settle the card terminal and send it above, then close.</p>` : ''}
       ${gear && !gear.countedToday && new Date(Date.now() + 8 * 3600000).getUTCHours() >= 17 ? `<p class="phwarn">The gear evening check is not done today. Ask the gear staff to do it in their app before you leave.</p>` : ''}
@@ -418,6 +419,7 @@ async function renderShift() {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!calc()) { $('#cash').focus(); return; }
+    if (billQueue().length) { showError(f, new Error('Bills to check first: Expenses › Bills (validate each one, or “Nothing to record”).')); return; }
     const bd = billsDue();
     if (bd.length) { showError(f, new Error(`Bill to note first: ${bd.map(b => b.byName || 'somebody').join(', ')} bought something on Gili Meno. Note the expense with the photo of the bill (Expenses), or tap “Nothing bought” on the purple card and write why.`)); return; }
     const cs = await cardToSettle();

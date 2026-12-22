@@ -15,7 +15,7 @@ function seedEnv() {
       ['Activity', 'Selling Price', 'Purchase prices', '', '', '', '', '', 'Category', 'Sub-category - Income', 'Staff', 'Service', 'Transport', 'Tour', 'Other', 'Paid', 'Payment type'],
       ['Towel', '50,000Rp', '', '', '', '', '', '', '', '', 'Boss', 'Towel', '-Shuttle Bangsal / Kuta', '-Horse Riding', 'Restaurant', '', 'Cash'],
       ['Laundry', '30,000Rp', '', '', '', '', '', '', '', '', 'Food', 'Laundry', '', '-Snorkeling Trip', 'other', '', 'Credit / Debit Card'],
-      ['Bar', '', '', '', '', '', '', '', '', '', 'Kos kosan', 'Bar', '', '', '', '', 'Transfer/Others'],
+      ['Bar', '', '', '', '', '', '', '', '', '', 'Kos kosan', 'Bar', '', '', 'Cleaning', '', 'Transfer/Others'],
       ['-Horse Riding', '400,000Rp', '350,000Rp', '', '', '', '', '', '', '', 'Pak Haji Mugeni', '', '', '', '', '', 'Unpaid'],
       ['-Shuttle Bangsal / Kuta', '160,000Rp', '90,000Rp', '', '', '', '', '', '', '', 'Dewa Ketut Sutama', '', '', '', '', '', 'Paid to Partner'],
       ['-Snorkeling Trip', '150,000Rp', '100,000Rp'],

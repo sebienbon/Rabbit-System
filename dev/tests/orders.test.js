@@ -48,7 +48,7 @@ const ord = (id, station, wait) => ({ id, station, label: '1 × Nasi goreng', pl
 test('no Staff App link: off, nothing read', () => {
   const env = env0({ link: false });
   const r = env.call({ action: 'ord_open', token: login(env, 'ayu') }).orders;
-  assert.deepStrictEqual(r, { on: false, error: '', orders: [] });
+  assert.deepStrictEqual(r, { on: false, error: '', orders: [], billQueue: [] });
   assert.strictEqual(env.staff.calls.length, 0);
 });
 

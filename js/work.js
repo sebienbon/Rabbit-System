@@ -14,6 +14,7 @@ import { groupBills } from './billgroups.js';
 import { api } from './api.js';
 import { tokenFor } from './auth.js';
 import { loadBuyItems, buyHtml, bindBuys, buyPayload, buyBusy, isStockExpense } from './buys.js';
+import { billsHtml, billHtml, bindBills, loadBills, billState } from './bills.js';
 
 // The work area while a shift is open: Sell, Guest bills, This shift.
 // Everything is written locally first (instant, works offline), then sent.
@@ -853,6 +854,7 @@ function renderExpenses(root, d) {
   const minDate = new Date(Date.now() + 8 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
   const allowed = cashRight(d.user, d.shift);
   root.innerHTML = `<div class="expenses">
+    <div id="billSlot"></div>
     <section class="card">
       <h2>New expense</h2>
       ${allowed ? '' : '<p class="muted">Only the person on shift or a manager can record an expense.</p>'}
@@ -884,6 +886,10 @@ function renderExpenses(root, d) {
     </section>
   </div>`;
   bindLineActions(root, d);
+  // owner 22/12: bills photographed on the phone, checked on the computer (js/bills.js); drawn alone in their slot
+  const bslot = root.querySelector('#billSlot');
+  const drawBills = () => { bslot.innerHTML = billHtml(expenseItems, pays) + (billState().open ? '' : billsHtml(d.user)); };
+  if (allowed) { bindBills(bslot, { user: d.user, redraw: drawBills, cats: expenseItems }); drawBills(); loadBills(d.user).then(drawBills); }
   const f = root.querySelector('#expForm');
   if (!allowed) return;
   const err = f.querySelector('.error');
@@ -936,7 +942,7 @@ function renderExpenses(root, d) {
   });
 }
 
-export const expenseBusy = ui => !!(ui.expense && (ui.expense.amount || ui.expense.comment || buyBusy(ui.expense)));
+export const expenseBusy = ui => !!(ui.expense && (ui.expense.amount || ui.expense.comment || buyBusy(ui.expense))) || !!billState().open;
 
 // ---------------------------------------------------------------- cash box
 // The old Phantom Cash window: phantom cash (change not given yet / money not received

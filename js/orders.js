@@ -23,7 +23,7 @@ export function ringLevel(sec) {
 }
 export const waitLabel = sec => sec < 60 ? 'just now' : `${Math.floor(sec / 60)} min`;
 
-let state = { orders: [], fetchedAt: 0, error: '', on: false, desk: null };
+let state = { orders: [], fetchedAt: 0, error: '', on: false, desk: null, billQueue: [] };
 let deskMsg = '', deskBusy = '', lastDeskHtml = '', knownDesk = new Set(), noBuy = '';
 let getUi = () => ({});
 let audio = null, lastRing = 0, known = new Set(), polling = false;
@@ -222,7 +222,7 @@ async function poll(force) {
     const r = await api('ord_open', { token: await tokenFor(ui.user.username) }, 20000);
     const o = r.orders || { on: false, orders: [] };
     const fresh = (o.orders || []).filter(x => !known.has(x.id));
-    state = { orders: o.orders || [], fetchedAt: Date.now(), error: o.error || '', on: !!o.on, desk: o.desk || null };
+    state = { orders: o.orders || [], fetchedAt: Date.now(), error: o.error || '', on: !!o.on, desk: o.desk || null, billQueue: o.billQueue || [] };
     known = new Set(state.orders.map(x => x.id));
     if (fresh.length) {
       lastRing = 0;   // a new order rings at once
@@ -255,5 +255,7 @@ export function startOrders(uiGetter) {
 }
 /** Owner 22/12: bills of shopping on Gili Meno still to note (Later included): the shift cannot close before. */
 export function billsDue() { return ((state.desk && state.desk.billsDue) || []).slice(); }
+/** Owner 22/12: bills photographed and not checked yet on the computer (they hold the shift close too). */
+export function billQueue() { return (state.billQueue || []).slice(); }
 // For the browser tests: the state as the screen sees it.
 export const _orders = { state: () => state, ring: () => lastRing, poll };

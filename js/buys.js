@@ -102,7 +102,7 @@ export function buyHtml(ex) {
 }
 
 /** Shrinks the photo on the phone (≤ 1600 px, JPEG): a few hundred KB to send. */
-function shrink(file) {
+export function shrink(file) {
   return new Promise((resolve, reject) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {

@@ -70,7 +70,14 @@ var ORDERS = (function () {
   function billsLeft_(buys) {
     if (!buys || !buys.length) return [];
     var notes = [];
-    try { if (typeof BUYS !== 'undefined') notes = BUYS.recent(function () { return true; }).map(function (x) { return Date.parse(x.at); }).filter(function (t) { return t > 0; }).sort(function (a, b) { return a - b; }); }
+    try {
+      if (typeof BUYS !== 'undefined') {
+        notes = BUYS.recent(function () { return true; }).map(function (x) { return Date.parse(x.at); });
+        // owner 22/12: a bill photographed with "📷 New bill" notes the shopping too (it is checked later on the computer)
+        if (BUYS.billTimes) notes = notes.concat(BUYS.billTimes());
+        notes = notes.filter(function (t) { return t > 0; }).sort(function (a, b) { return a - b; });
+      }
+    }
     catch (e) { notes = []; }
     var left = [];
     buys.slice().sort(function (a, b) { return Date.parse(a.startedAt) - Date.parse(b.startedAt); }).forEach(function (b) {
@@ -152,7 +159,14 @@ var ORDERS = (function () {
     return { ok: true };
   }
 
-  function openCall(body, ctx) { ctx.user(body.token); return { orders: open() }; }
+  function openCall(body, ctx) {
+    ctx.user(body.token);
+    var o = open();
+    // owner 22/12: the bills waiting to be checked on the reception computer (they hold the shift close)
+    o.billQueue = [];
+    try { if (typeof BUYS !== 'undefined' && BUYS.bills) o.billQueue = BUYS.bills(); } catch (e) { o.billQueue = []; }
+    return { orders: o };
+  }
 
   var DESK = { ord_open: openCall,
     ord_take: function (b, ctx) { return act_('take', b, ctx); }, ord_later: function (b, ctx) { return act_('later', b, ctx); }, ord_done: function (b, ctx) { return act_('done', b, ctx); } };

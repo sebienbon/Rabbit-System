@@ -134,3 +134,59 @@ test('an expense with its lines → Buy_Lines → pos_guests gives them to the P
   buys = env.call({ action: 'pos_guests', token: pos }).buys;
   assert.deepStrictEqual(buys.map(b => [b.ts, b.gone]), [[ts, true], [ts3, false]]);
 });
+
+test('owner 22/12: bills to check — the phone sends the photo, Claude reads it line by line (one category per line, the words table first), the computer closes it and the choices are learnt', () => {
+  const env = env0();
+  const pos = login(env, 'bar-pos'), ayu = login(env, 'ayu');
+  env.call({ action: 'by_items', token: pos, items: ITEMS });
+  env.ctx.PropertiesService.getScriptProperties().setProperty('AI_KEY', 'sk-test');
+  claude(env, { readable: true, shop: 'Toko Meno', total: 175000, lines: [
+    { written: 'telor 1 tray', name: 'Eggs', qty: 1, unit: 'pack', pack_id: 'telur-tray-30', price: 70000, category: 'Restaurant', item_id: 'telur', sure: true, legible: true },
+    { written: 'gas 3kg', name: 'Gas refill', qty: 1, unit: 'pcs', pack_id: '', price: 25000, category: 'Water Refill', item_id: '', sure: true, legible: true },
+    { written: 'sunlite', name: 'Dish soap', qty: 2, unit: 'pcs', pack_id: '', price: 30000, category: 'Cleaning', item_id: 'sunlight', sure: false, legible: true },
+    { written: 'cidomo', name: 'Cidomo transport', qty: 1, unit: 'pcs', pack_id: '', price: 50000, category: 'Bar', item_id: '', sure: true, legible: true },
+    { written: '??', name: '', qty: 1, unit: 'pcs', pack_id: '', price: 0, category: '', item_id: '', sure: false, legible: false },
+  ] });
+  const cats = ['Restaurant', 'Bar', 'Water Refill', 'Maintenance', 'Cleaning', 'other'];
+  const sent = env.call({ action: 'by_bill_new', token: ayu, data: B64, cats });
+  assert.ok(sent.id && sent.read, JSON.stringify(sent));
+  assert.strictEqual(env.asked[0].body.model, 'claude-sonnet-5-5');
+  assert.match(env.asked[0].body.system, /gas → Restaurant/, 'the words table (seeded from the 2026 expenses) is given to Claude');
+  assert.match(env.asked[0].body.system, /<categories>\nRestaurant\nBar/);
+  let list = env.call({ action: 'by_bills', token: ayu });
+  assert.strictEqual(list.bills.length, 1);
+  const lines = list.bills[0].read.lines;
+  assert.deepStrictEqual(lines.map(l => [l.category, l.item, l.unit, l.pack, l.sure]), [
+    ['Restaurant', 'telur', 'pack', 'telur-tray-30', true],
+    ['Restaurant', '-', 'pcs', '', true],      // the words table wins: gas is always Restaurant, never stock
+    ['Cleaning', 'sunlight', 'pcs', '', false],
+    ['Bar', '-', 'pcs', '', true],             // cidomo: transport, never stock (words table)
+    ['', '', 'pcs', '', false]]);
+  assert.strictEqual(lines[4].legible, false);
+  assert.strictEqual(env.call({ action: 'ord_open', token: ayu }).orders.billQueue.length, 1, 'an open bill holds the shift close');
+  // opened on the computer: the photo comes with it
+  const one = env.call({ action: 'by_bill', token: ayu, id: sent.id }).bill;
+  assert.strictEqual(one.data, B64);
+  // "nothing to record" needs a reason
+  refused(env.call({ action: 'by_bill_done', token: ayu, id: sent.id, outcome: 'nothing', note: '' }), /why/);
+  // done: what was chosen is learnt (a correction wins next time)
+  const done = env.call({ action: 'by_bill_done', token: ayu, id: sent.id, outcome: 'saved', expenses: ['20261222120000001', '20261222120000002'],
+    lines: [{ written: 'sunlite', category: 'Cleaning', item: 'sunlight' }, { written: 'Telor 1 tray', category: 'Restaurant', item: 'telur' }] });
+  assert.strictEqual(done.ok, true);
+  assert.strictEqual(env.call({ action: 'by_bills', token: ayu }).bills.length, 0);
+  assert.strictEqual(env.call({ action: 'ord_open', token: ayu }).orders.billQueue.length, 0);
+  const words = env.ctx.BUYS._words();
+  assert.deepStrictEqual(words.filter(w => w.word === 'sunlite').map(w => [w.category, w.item, w.times]), [['Cleaning', 'sunlight', 1]]);
+  assert.ok(words.some(w => w.word === 'telor 1 tray'));
+  // the next bill: "sunlite" is now known → sure, even if Claude hesitates
+  claude(env, { readable: true, shop: '', total: 0, lines: [
+    { written: 'Sunlite', name: 'Dish soap', qty: 1, unit: 'pcs', pack_id: '', price: 15000, category: 'other', item_id: '', sure: false, legible: true }] });
+  env.call({ action: 'by_bill_new', token: ayu, data: B64, cats });
+  list = env.call({ action: 'by_bills', token: ayu });
+  assert.deepStrictEqual(list.bills[0].read.lines.map(l => [l.category, l.item, l.sure, l.learnt]), [['Cleaning', 'sunlight', true, true]]);
+  // no key: the photo still waits, to be typed by the desk
+  env.ctx.PropertiesService.getScriptProperties().deleteProperty('AI_KEY');
+  const nokey = env.call({ action: 'by_bill_new', token: ayu, data: B64, cats });
+  assert.deepStrictEqual([nokey.read, nokey.why], [false, 'no_key']);
+  assert.strictEqual(env.call({ action: 'by_bills', token: ayu }).bills.length, 2);
+});
