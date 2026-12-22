@@ -12,7 +12,13 @@
  *   ORD_KEY      optional: by default HK_PUSH_KEY, else HK_FEED_KEY (the Staff App accepts the key it reads with)
  *   ORD_STATIONS optional: "kitchen" (default), or "kitchen,bar"
  *
- * Desk (session token):  ord_open {token}  →  {orders: {on, error, orders:[{id, station, label, place, at, waitSeconds}]}}
+ * Desk (session token):  ord_open {token}  →  {orders: {on, error, orders:[{id, station, label, place, at, waitSeconds}], desk}}
+ *
+ * Owner 22/12: the desk takes the staff app's work itself (Staff App /api/hooks/desk, same key, same 10 s read):
+ *   desk = {bar:[orders nobody took], taken:[…, byUser, byName], serve:[ready to serve, clear:[places]], rounds:[table rounds]}
+ *   (null when the Staff App has no /api/hooks/desk yet: then only the old band). Bar orders go there, never in the band.
+ *   ord_take {token, kind: order|serve|round, id} / ord_done {…}: done in the Staff App as this receptionist (their
+ *   reception login = the staff app account that follows it), so it counts for them there and leaves every screen.
  */
 var ORDERS = (function () {
   var EVERY_S = 10;        // one read of the Staff App for all the screens
@@ -30,7 +36,29 @@ var ORDERS = (function () {
     var p = props_();
     var url = p.getProperty('ORD_URL') || String(p.getProperty('HK_PUSH_URL') || '').replace(/\/api\/hooks\/moves\/?$/, '/api/hooks/orders');
     var key = p.getProperty('ORD_KEY') || p.getProperty('HK_PUSH_KEY') || p.getProperty('HK_FEED_KEY');
-    return /\/api\/hooks\/orders$/.test(url) && key ? { url: url, key: key } : null;
+    return /\/api\/hooks\/orders$/.test(url) && key ? { url: url, key: key, desk: url.replace(/\/orders$/, '/desk') } : null;
+  }
+  function post_(url, key, payload) {
+    var res = fetch_(url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + key }, payload: JSON.stringify(payload || {}) });
+    var body = null;
+    try { body = JSON.parse(res.getContentText() || ''); } catch (e) { body = null; }
+    return { code: res.getResponseCode(), body: body };
+  }
+  function txt_(v, n) { return String(v == null ? '' : v).slice(0, n || 120); }
+  function cleanDesk_(l) {
+    if (!l || typeof l !== 'object') return null;
+    var arr = function (a) { return Array.isArray(a) ? a.slice(0, 50) : []; };
+    return {
+      bar: arr(l.orders).filter(function (o) { return o && o.station === 'bar'; }).map(function (o) { return clean_(o, 0); }),
+      taken: arr(l.taken).map(function (o) { return { id: txt_(o.id), station: o.station === 'bar' ? 'bar' : 'kitchen', label: txt_(o.label, 300),
+        place: txt_(o.place), at: txt_(o.at, 40), byUser: txt_(o.byUser, 80).toLowerCase(), byName: txt_(o.byName, 80) }; }),
+      serve: arr(l.serve).map(function (o) { var c = clean_(o, 0);
+        c.clear = (Array.isArray(o.clear) ? o.clear : []).slice(0, 10).map(function (x) { return txt_(x, 60); }); return c; }),
+      rounds: arr(l.rounds).map(function (r) { return { id: txt_(r.id), kind: r.kind === 'family' ? 'family' : 'tables',
+        places: (Array.isArray(r.places) ? r.places : []).slice(0, 20).map(function (x) { return txt_(x, 60); }), at: txt_(r.at, 40),
+        byUser: txt_(r.byUser, 80).toLowerCase(), byName: txt_(r.byName, 80) }; })
+    };
   }
   function stations_() {
     return String(props_().getProperty('ORD_STATIONS') || 'kitchen').toLowerCase().split(/[\s,]+/).filter(Boolean);
@@ -50,31 +78,59 @@ var ORDERS = (function () {
     if (kept && age >= 0 && age < EVERY_S && !kept.error) return view_(kept.orders, age, '');
     var error = '';
     try {
-      var res = fetch_(link.url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        headers: { Authorization: 'Bearer ' + link.key }, payload: JSON.stringify({}) });
-      var body = null;
-      try { body = JSON.parse(res.getContentText() || ''); } catch (e) { body = null; }
-      if (res.getResponseCode() === 200 && body && body.ok && Array.isArray(body.orders)) {
-        var list = body.orders.slice(0, 50).map(function (o) { return clean_(o, 0); });
-        try { cache_().put(CACHE, JSON.stringify({ t: now, orders: list }), 600); } catch (e) { /* no cache: read each time */ }
-        return view_(list, 0, '');
+      // Owner 22/12: the desk's view first (orders + servings + table rounds); an older Staff App → the orders alone.
+      var d = post_(link.desk, link.key, { action: 'list' });
+      if (d.code === 200 && d.body && d.body.ok && d.body.list) {
+        var all = (Array.isArray(d.body.list.orders) ? d.body.list.orders : []).slice(0, 50).map(function (o) { return clean_(o, 0); });
+        var desk = cleanDesk_(d.body.list);
+        try { cache_().put(CACHE, JSON.stringify({ t: now, orders: all, desk: desk }), 600); } catch (e) { /* no cache: read each time */ }
+        return view_(all, 0, '', desk);
       }
-      error = res.getResponseCode() === 403 ? 'The Staff App refused the key' : 'The Staff App did not answer (' + res.getResponseCode() + ')';
+      if (d.code === 403) throw err_('refused', 'The Staff App refused the key');
+      var r = post_(link.url, link.key, {});
+      if (r.code === 200 && r.body && r.body.ok && Array.isArray(r.body.orders)) {
+        var list = r.body.orders.slice(0, 50).map(function (o) { return clean_(o, 0); });
+        try { cache_().put(CACHE, JSON.stringify({ t: now, orders: list }), 600); } catch (e) { /* no cache: read each time */ }
+        return view_(list, 0, '', null);
+      }
+      error = r.code === 403 ? 'The Staff App refused the key' : 'The Staff App did not answer (' + r.code + ')';
     } catch (e) {
-      error = 'No link to the Staff App';
+      error = e.apiCode === 'refused' ? e.message : 'No link to the Staff App';
     }
     // Failed: the last list (up to 2 minutes old) rather than silence, and say so.
-    if (kept && age >= 0 && age <= KEEP_S) return view_(kept.orders, age, error);
-    return { on: true, error: error, orders: [] };
+    if (kept && age >= 0 && age <= KEEP_S) return view_(kept.orders, age, error, kept.desk || null);
+    return { on: true, error: error, orders: [], desk: null };
   }
-  function view_(list, age, error) {
+  function view_(list, age, error, desk) {
     var want = stations_();
-    return { on: true, error: error, orders: (list || []).filter(function (o) { return want.indexOf(o.station) >= 0; }).map(function (o) { return clean_(o, age); }) };
+    // With the desk's view the bar orders are taken from the desk itself (desk.bar): never in the band too.
+    if (desk) want = want.filter(function (s) { return s !== 'bar'; });
+    var out = { on: true, error: error, orders: (list || []).filter(function (o) { return want.indexOf(o.station) >= 0; }).map(function (o) { return clean_(o, age); }), desk: null };
+    if (desk) out.desk = { bar: desk.bar.map(function (o) { return clean_(o, age); }), taken: desk.taken, rounds: desk.rounds,
+      serve: desk.serve.map(function (o) { var c = clean_(o, age); c.clear = o.clear; return c; }) };
+    return out;
+  }
+
+  /** ord_take / ord_done: done in the Staff App as this receptionist. */
+  function act_(action, body, ctx) {
+    var me = ctx.user(body.token);
+    var kind = String(body.kind || '');
+    if (kind !== 'order' && kind !== 'serve' && kind !== 'round') throw err_('bad_request', 'Unknown kind');
+    var link = link_();
+    if (!link) throw err_('no_link', 'No link to the Staff App');
+    var r;
+    try { r = post_(link.desk, link.key, { action: action, kind: kind, id: txt_(body.id, 60), user: me.username, name: me.name }); }
+    catch (e) { throw err_('offline', 'No link to the Staff App'); }
+    try { cache_().remove ? cache_().remove(CACHE) : cache_().put(CACHE, 'null', 1); } catch (e) { /* the next read is at most 10 s later */ }
+    if (r.code === 404) throw err_('old_staff_app', 'The Staff App is not up to date yet');
+    if (!r.body || !r.body.ok) throw err_((r.body && r.body.error) || 'refused', (r.body && r.body.message) || 'The Staff App refused');
+    return { ok: true };
   }
 
   function openCall(body, ctx) { ctx.user(body.token); return { orders: open() }; }
 
-  var DESK = { ord_open: openCall };
+  var DESK = { ord_open: openCall,
+    ord_take: function (b, ctx) { return act_('take', b, ctx); }, ord_done: function (b, ctx) { return act_('done', b, ctx); } };
   function handle(body, ctx) {
     var fn = DESK[body.action];
     if (!fn) throw err_('unknown_action', 'Unknown action');

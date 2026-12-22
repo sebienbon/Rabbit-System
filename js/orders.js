@@ -3,6 +3,10 @@
 // after 5 min very often, after 10 min almost without a break. It stops when somebody taps "I take it" in the
 // Staff App, or the POS says the order is done / cancelled. The band is not a button: nothing to click away.
 // The list comes from 38.Orders.gs (ord_open), which reads the Staff App every 10 s for all the screens.
+// Owner 22/12: the desk also takes the staff app's work here (panel at the bottom right, buttons): bar orders ("I take
+// it", rings like the band until somebody takes it), orders ready to serve ("I serve it", one tap, the tables on the
+// way are cleared) and table rounds (take, then done). Done in the Staff App as this receptionist: it counts for them
+// there, and it leaves every other screen (staff phones, the POS banner). Kitchen orders stay in the band only.
 import { api } from './api.js';
 import { tokenFor } from './auth.js';
 import { notifyOnce } from './gearcore.js';
@@ -19,7 +23,8 @@ export function ringLevel(sec) {
 }
 export const waitLabel = sec => sec < 60 ? 'just now' : `${Math.floor(sec / 60)} min`;
 
-let state = { orders: [], fetchedAt: 0, error: '', on: false };
+let state = { orders: [], fetchedAt: 0, error: '', on: false, desk: null };
+let deskMsg = '', deskBusy = '', lastDeskHtml = '', knownDesk = new Set();
 let getUi = () => ({});
 let audio = null, lastRing = 0, known = new Set(), polling = false;
 
@@ -69,7 +74,79 @@ function band() {
 }
 const ageOf = o => o.waitSeconds + Math.round((Date.now() - state.fetchedAt) / 1000);
 
+const mine = (x, ui) => !!(ui.user && x.byUser && x.byUser === String(ui.user.username || '').toLowerCase());
+/** What the desk can do now (pure on the state; tests). */
+export function deskItems(desk, username) {
+  if (!desk) return [];
+  const me = String(username || '').toLowerCase();
+  const out = [];
+  for (const o of desk.bar || []) out.push({ key: 'order:' + o.id, kind: 'order', act: 'take', id: o.id, icon: '🍹', what: 'Bar order', place: o.place, label: o.label, wait: o.waitSeconds, ring: true });
+  for (const o of desk.taken || []) if (o.station === 'bar' && o.byUser === me) out.push({ key: 'mine:' + o.id, kind: 'order', act: 'done', id: o.id, icon: '🍹', what: 'Your bar order', place: o.place, label: o.label });
+  for (const o of desk.serve || []) out.push({ key: 'serve:' + o.id, kind: 'serve', act: 'take', id: o.id, icon: '🛎', what: 'Ready to serve', place: o.place, label: o.label, wait: o.waitSeconds, clear: (o.clear || []).filter(p => p && p !== o.place) });
+  for (const r of desk.rounds || []) {
+    if (r.byUser && r.byUser !== me) continue;
+    const what = r.kind === 'family' ? 'Clear the Family Dinner' : 'Table round: plates and glasses';
+    out.push({ key: 'round:' + r.id + (r.byUser ? ':mine' : ''), kind: 'round', act: r.byUser ? 'done' : 'take', id: r.id, icon: '🧹', what: r.byUser ? 'Your ' + what.toLowerCase() : what, label: (r.places || []).join(' · ') });
+  }
+  return out;
+}
+const BTN = { 'order:take': 'I take it · Ambil', 'order:done': 'Done · Selesai', 'serve:take': 'I serve it · Saya antar', 'round:take': 'I go · Ambil', 'round:done': 'Done · Selesai' };
+function panel() {
+  let el = document.getElementById('deskpanel');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'deskpanel';
+    document.body.appendChild(el);
+    const st = document.createElement('style');
+    st.textContent = `#deskpanel{position:fixed;right:12px;bottom:12px;z-index:2147482990;width:min(380px,calc(100vw - 24px));max-height:60vh;overflow:auto;background:#fff;color:#1f2937;border:2px solid #7c3aed;border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.3);font:14px/1.35 system-ui,sans-serif;display:none}
+#deskpanel .dh{background:#7c3aed;color:#fff;font-weight:700;padding:7px 12px;position:sticky;top:0}
+#deskpanel .di{padding:8px 12px;border-top:1px solid #ede9fe}#deskpanel .di.ring{background:#fef3c7}
+#deskpanel .dw{font-weight:700}#deskpanel .dl{display:block}#deskpanel .dc{display:block;font-size:12px;color:#6b7280}
+#deskpanel button{margin-top:6px;width:100%;padding:9px;border:0;border-radius:10px;background:#7c3aed;color:#fff;font:700 15px system-ui,sans-serif;cursor:pointer}
+#deskpanel button.done{background:#059669}#deskpanel button:disabled{opacity:.6}
+#deskpanel .dm{padding:6px 12px;color:#b91c1c;font-size:13px}`;
+    document.head.appendChild(st);
+    el.addEventListener('click', ev => {
+      const b = ev.target.closest('button[data-desk]');
+      if (b) deskAct(b.dataset.act, b.dataset.kind, b.dataset.id);
+    });
+  }
+  return el;
+}
+function drawDesk() {
+  const ui = getUi();
+  const el = panel();
+  const items = ui.user ? deskItems(state.desk, ui.user.username) : [];
+  if (!items.length && !deskMsg) { if (el.style.display !== 'none') { el.style.display = 'none'; lastDeskHtml = ''; } return; }
+  const age = s => s == null ? '' : ` · ${esc(waitLabel(s + Math.round((Date.now() - state.fetchedAt) / 1000)))}`;
+  const html = `<div class="dh">For the desk · Untuk resepsionis (${items.length})</div>` +
+    (deskMsg ? `<div class="dm">${esc(deskMsg)}</div>` : '') +
+    items.map(x => `<div class="di${x.ring ? ' ring' : ''}"><span class="dw">${x.icon} ${esc(x.what)}${age(x.wait)}</span>` +
+      `<span class="dl">${x.place ? esc(x.place) + ': ' : ''}${esc(x.label)}</span>` +
+      (x.clear && x.clear.length ? `<span class="dc">On the way, clear: ${esc(x.clear.join(', '))}</span>` : '') +
+      `<button type="button" data-desk data-act="${x.act}" data-kind="${x.kind}" data-id="${esc(x.id)}" class="${x.act === 'done' ? 'done' : ''}"${deskBusy === x.key ? ' disabled' : ''}>${deskBusy === x.key ? '…' : BTN[x.kind + ':' + x.act]}</button></div>`).join('');
+  if (html !== lastDeskHtml) { el.innerHTML = html; lastDeskHtml = html; }
+  el.style.display = 'block';
+}
+async function deskAct(act, kind, id) {
+  const ui = getUi();
+  if (!ui.user || deskBusy) return;
+  deskBusy = (act === 'done' ? (kind === 'round' ? 'round:' + id + ':mine' : 'mine:' + id) : kind + ':' + id);
+  deskMsg = '';
+  drawDesk();
+  try {
+    await api(act === 'done' ? 'ord_done' : 'ord_take', { token: await tokenFor(ui.user.username), kind, id }, 20000);
+  } catch (e) {
+    deskMsg = e.network ? 'No Internet: try again.' : (e.message || 'Not possible');
+    setTimeout(() => { deskMsg = ''; drawDesk(); }, 8000);
+  } finally {
+    deskBusy = '';
+    await poll(true);
+  }
+}
+
 function draw() {
+  drawDesk();
   const el = band();
   const ui = getUi();
   const list = ui.user ? state.orders : [];
@@ -92,15 +169,17 @@ function draw() {
 function tick() {
   draw();
   const ui = getUi();
-  if (!ui.user || !state.orders.length) return;
-  const lv = ringLevel(Math.max(...state.orders.map(ageOf)));
+  // Owner 22/12: the bar orders nobody took ring like the kitchen's (the oldest of all decides how hard).
+  const waiting = ui.user ? [...state.orders, ...((state.desk && state.desk.bar) || [])] : [];
+  if (!waiting.length) return;
+  const lv = ringLevel(Math.max(...waiting.map(ageOf)));
   if (Date.now() - lastRing >= lv.every) ring(lv);
 }
 
-async function poll() {
+async function poll(force) {
   const ui = getUi();
-  if (polling || !ui.user || ui.user.role === 'gear' || ui.user.role === 'maintenance') {
-    if (!ui.user && state.orders.length) { state = { orders: [], fetchedAt: 0, error: '', on: false }; draw(); }
+  if ((polling && !force) || !ui.user || ui.user.role === 'gear' || ui.user.role === 'maintenance') {
+    if (!ui.user && (state.orders.length || state.desk)) { state = { orders: [], fetchedAt: 0, error: '', on: false, desk: null }; draw(); }
     return;
   }
   polling = true;
@@ -108,14 +187,23 @@ async function poll() {
     const r = await api('ord_open', { token: await tokenFor(ui.user.username) }, 20000);
     const o = r.orders || { on: false, orders: [] };
     const fresh = (o.orders || []).filter(x => !known.has(x.id));
-    state = { orders: o.orders || [], fetchedAt: Date.now(), error: o.error || '', on: !!o.on };
+    state = { orders: o.orders || [], fetchedAt: Date.now(), error: o.error || '', on: !!o.on, desk: o.desk || null };
     known = new Set(state.orders.map(x => x.id));
     if (fresh.length) {
       lastRing = 0;   // a new order rings at once
       for (const x of fresh) notifyOnce('ord:' + x.id, '🍳 Food order waiting', `${x.place ? x.place + ': ' : ''}${x.label}`.slice(0, 180), './');
     }
+    // Owner 22/12: something new for the desk (a bar order, a serving, a table round) rings once at once;
+    // the bar orders then keep ringing (tick) until somebody takes them.
+    const items = deskItems(state.desk, ui.user.username).filter(x => x.act === 'take');
+    const freshDesk = items.filter(x => !knownDesk.has(x.key));
+    knownDesk = new Set(items.map(x => x.key));
+    if (freshDesk.length) {
+      if (freshDesk.some(x => x.ring)) lastRing = 0; else ring({ level: 0, beeps: 2 });
+      for (const x of freshDesk) notifyOnce('desk:' + x.key, `${x.icon} ${x.what}`, `${x.place ? x.place + ': ' : ''}${x.label}`.slice(0, 180), './');
+    }
   } catch (e) {
-    if (e.code === 'unknown_action') state = { orders: [], fetchedAt: Date.now(), error: '', on: false };   // server not updated yet
+    if (e.code === 'unknown_action') state = { orders: [], fetchedAt: Date.now(), error: '', on: false, desk: null };   // server not updated yet
     else if (state.orders.length) state.error = e.network ? 'No Internet' : e.message;   // keep ringing for what we know
   } finally {
     polling = false;

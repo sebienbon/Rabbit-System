@@ -24,7 +24,17 @@ function env0({ link = true } = {}) {
   const store = new Map();
   env.ctx.ORDERS._cache({ get: k => (store.has(k) ? store.get(k) : null), put: (k, v) => { store.set(k, v); } });
   env.staff = { status: 200, orders: [], calls: [] };
+  env.staff.deskCalls = [];
   env.ctx.ORDERS._fetch((url, opt) => {
+    if (/\/desk$/.test(url)) {
+      // Owner 22/12: the Staff App's desk view (absent = an older Staff App, 404).
+      const b = JSON.parse(opt.payload || '{}');
+      env.staff.deskCalls.push({ url, auth: opt.headers.Authorization, body: b });
+      if (env.staff.down) throw new Error('DNS');
+      if (!env.staff.desk) return { getResponseCode: () => 404, getContentText: () => 'Not found' };
+      const out = b.action === 'list' ? { ok: true, list: env.staff.desk } : env.staff.act(b);
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(out) };
+    }
     env.staff.calls.push({ url, auth: opt.headers.Authorization });
     if (env.staff.down) throw new Error('DNS');
     const body = env.staff.status === 200 ? { ok: true, orders: env.staff.orders } : { ok: false, error: 'forbidden' };
@@ -93,4 +103,46 @@ test('a session is needed; gear accounts are refused', () => {
   const gear = env.call({ action: 'login', username: 'made', password: 'pw', deviceId: 'dev-made' });
   if (gear.token) assert.strictEqual(env.call({ action: 'ord_open', token: gear.token }).error, 'forbidden');
   assert.strictEqual(env.staff.calls.length, 0);
+});
+
+test('owner 22/12: the desk view — bar orders to take (never in the band), servings, table rounds; take / done as this receptionist', () => {
+  const env = env0();
+  env.ctx.PropertiesService.getScriptProperties().setProperty('ORD_STATIONS', 'kitchen,bar');
+  env.staff.desk = {
+    orders: [ord('k1', 'kitchen', 200), ord('b1', 'bar', 30)],
+    taken: [{ id: 'b0', station: 'bar', label: '1 × Coffee', place: 'Bar', at: 'x', byUser: 'AYU', byName: 'Ayu' }],
+    serve: [{ id: 's1', station: 'kitchen', label: '1 × Burger', place: 'Upstairs', at: 'x', waitSeconds: 50, clear: ['Upstairs', 'Outside'] }],
+    rounds: [{ id: 'r1', kind: 'tables', places: ['Outside'], at: 'x', byUser: '', byName: '' }],
+  };
+  const acts = [];
+  env.staff.act = b => { acts.push(b); return b.id === 'gone' ? { ok: false, error: 'taken', message: 'Somebody already took it.' } : { ok: true }; };
+  const tok = login(env, 'ayu');
+  const r = env.call({ action: 'ord_open', token: tok }).orders;
+  assert.deepStrictEqual(r.orders.map(o => o.id), ['k1'], 'the band: kitchen only, even with ORD_STATIONS = kitchen,bar');
+  assert.deepStrictEqual(r.desk.bar.map(o => o.id), ['b1']);
+  assert.strictEqual(r.desk.taken[0].byUser, 'ayu');
+  assert.deepStrictEqual(r.desk.serve[0].clear, ['Upstairs', 'Outside']);
+  assert.deepStrictEqual(r.desk.rounds.map(x => x.id), ['r1']);
+  assert.strictEqual(env.staff.calls.length, 0, 'one read: the desk view');
+  assert.strictEqual(env.staff.deskCalls[0].url, 'https://staff.example/api/hooks/desk');
+  assert.strictEqual(env.staff.deskCalls[0].auth, 'Bearer FEEDKEY');
+  // take a bar order: sent with the reception login and name
+  assert.deepStrictEqual(env.call({ action: 'ord_take', token: tok, kind: 'order', id: 'b1' }), { ok: true });
+  assert.deepStrictEqual(acts[0], { action: 'take', kind: 'order', id: 'b1', user: 'ayu', name: 'Ayu' });
+  env.call({ action: 'ord_done', token: tok, kind: 'round', id: 'r1' });
+  assert.deepStrictEqual([acts[1].action, acts[1].kind], ['done', 'round']);
+  const no = env.call({ action: 'ord_take', token: tok, kind: 'serve', id: 'gone' });
+  assert.strictEqual(no.ok, false);
+  assert.match(no.message, /already took/);
+  assert.strictEqual(env.call({ action: 'ord_take', token: tok, kind: 'room', id: 'x' }).ok, false, 'only order / serve / round');
+  assert.strictEqual(env.call({ action: 'ord_take', token: login(env, 'made'), kind: 'order', id: 'b1' }).ok, false, 'not the gear app');
+});
+
+test('owner 22/12: an older Staff App (no desk view) = the band as before', () => {
+  const env = env0();
+  env.staff.orders = [ord('1-kitchen', 'kitchen', 130)];
+  const r = env.call({ action: 'ord_open', token: login(env, 'ayu') }).orders;
+  assert.deepStrictEqual(r.orders.map(o => o.id), ['1-kitchen']);
+  assert.strictEqual(r.desk, null);
+  assert.strictEqual(env.call({ action: 'ord_take', token: login(env, 'ayu'), kind: 'order', id: 'x' }).ok, false);
 });
