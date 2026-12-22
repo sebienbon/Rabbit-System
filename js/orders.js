@@ -88,7 +88,7 @@ export function deskItems(desk, username) {
     const what = r.kind === 'family' ? 'Clear the Family Dinner' : 'Table round: plates and glasses';
     out.push({ key: 'round:' + r.id + (r.byUser ? ':mine' : ''), kind: 'round', act: r.byUser ? 'done' : 'take', id: r.id, icon: '🧹', what: r.byUser ? 'Your ' + what.toLowerCase() : what, label: (r.places || []).join(' · ') });
   }
-  // Owner 22/12: shopping on Gili Meno ended 30 min ago and no expense photographed since: the bill must be noted.
+  // Owner 22/12: shopping on Gili Meno finished (task stopped) and no expense photographed since: the bill must be noted.
   for (const b of desk.buys || []) {
     const back = b.finishedAt ? new Date(b.finishedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' }) : '';
     out.push({ key: 'buy:' + b.id, kind: 'buy', act: 'bill', id: b.id, icon: '🧾', what: 'Photograph the bill · Foto notanya',

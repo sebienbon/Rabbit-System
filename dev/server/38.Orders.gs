@@ -17,7 +17,7 @@
  * Owner 22/12: the desk takes the staff app's work itself (Staff App /api/hooks/desk, same key, same 10 s read):
  *   desk = {bar:[orders nobody took], taken:[…, byUser, byName], serve:[ready to serve, clear:[places]], rounds:[table rounds]}
  *   (null when the Staff App has no /api/hooks/desk yet: then only the old band). Bar orders go there, never in the band.
- *   desk.buys = shopping on Gili Meno ended 30 min ago with no expense photographed since it started (BUYS.recent):
+ *   desk.buys = shopping on Gili Meno finished (the task stopped) with no expense photographed since it started (BUYS.recent):
  *   "photograph the bill" card; ord_later {token, kind: buy, id} = back in 20 min; ord_done kind buy = nothing to note.
  *   ord_take {token, kind: order|serve|round, id} / ord_done {…}: done in the Staff App as this receptionist (their
  *   reception login = the staff app account that follows it), so it counts for them there and leaves every screen.
