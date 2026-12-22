@@ -1,0 +1,312 @@
+[
+ {
+  "word": "telur",
+  "category": "Restaurant",
+  "item": "telur"
+ },
+ {
+  "word": "egg",
+  "category": "Restaurant",
+  "item": "telur"
+ },
+ {
+  "word": "tomat",
+  "category": "Restaurant",
+  "item": "tomat"
+ },
+ {
+  "word": "selada",
+  "category": "Restaurant",
+  "item": "selada"
+ },
+ {
+  "word": "lettuce",
+  "category": "Restaurant",
+  "item": "selada"
+ },
+ {
+  "word": "timun",
+  "category": "Restaurant",
+  "item": "timun"
+ },
+ {
+  "word": "kol",
+  "category": "Restaurant",
+  "item": "kol"
+ },
+ {
+  "word": "cabbage",
+  "category": "Restaurant",
+  "item": "kol"
+ },
+ {
+  "word": "beras",
+  "category": "Restaurant",
+  "item": "beras"
+ },
+ {
+  "word": "tempe",
+  "category": "Restaurant",
+  "item": "tempe"
+ },
+ {
+  "word": "santan",
+  "category": "Restaurant",
+  "item": "santan-kara"
+ },
+ {
+  "word": "kangkung",
+  "category": "Restaurant",
+  "item": "kangkung"
+ },
+ {
+  "word": "nanas",
+  "category": "Restaurant",
+  "item": "nanas"
+ },
+ {
+  "word": "pisang",
+  "category": "Restaurant",
+  "item": "pisang"
+ },
+ {
+  "word": "sayur",
+  "category": "Restaurant",
+  "item": "sayur-ijo"
+ },
+ {
+  "word": "toge",
+  "category": "Restaurant",
+  "item": "taoge"
+ },
+ {
+  "word": "taoge",
+  "category": "Restaurant",
+  "item": "taoge"
+ },
+ {
+  "word": "cabai",
+  "category": "Restaurant",
+  "item": ""
+ },
+ {
+  "word": "cabe",
+  "category": "Restaurant",
+  "item": ""
+ },
+ {
+  "word": "bawang",
+  "category": "Restaurant",
+  "item": ""
+ },
+ {
+  "word": "tepung",
+  "category": "Restaurant",
+  "item": ""
+ },
+ {
+  "word": "margarin",
+  "category": "Restaurant",
+  "item": ""
+ },
+ {
+  "word": "gas",
+  "category": "Restaurant",
+  "item": ""
+ },
+ {
+  "word": "elpiji",
+  "category": "Restaurant",
+  "item": ""
+ },
+ {
+  "word": "lime",
+  "category": "Bar",
+  "item": "jeruk-nipis"
+ },
+ {
+  "word": "jeruk nipis",
+  "category": "Bar",
+  "item": "jeruk-nipis"
+ },
+ {
+  "word": "lemon",
+  "category": "Bar",
+  "item": ""
+ },
+ {
+  "word": "buah naga",
+  "category": "Bar",
+  "item": "buah-naga"
+ },
+ {
+  "word": "es batu",
+  "category": "Bar",
+  "item": "es-batu"
+ },
+ {
+  "word": "ice",
+  "category": "Bar",
+  "item": "es-batu"
+ },
+ {
+  "word": "pepaya",
+  "category": "Bar",
+  "item": "pepaya"
+ },
+ {
+  "word": "minuman",
+  "category": "Bar",
+  "item": ""
+ },
+ {
+  "word": "sampah",
+  "category": "Cleaning",
+  "item": ""
+ },
+ {
+  "word": "sikat",
+  "category": "Cleaning",
+  "item": ""
+ },
+ {
+  "word": "sabun",
+  "category": "Cleaning",
+  "item": ""
+ },
+ {
+  "word": "galon",
+  "category": "Water Refill",
+  "item": ""
+ },
+ {
+  "word": "water refill",
+  "category": "Water Refill",
+  "item": ""
+ },
+ {
+  "word": "isi ulang",
+  "category": "Water Refill",
+  "item": ""
+ },
+ {
+  "word": "cleo",
+  "category": "Water Refill",
+  "item": ""
+ },
+ {
+  "word": "narmada",
+  "category": "Water Refill",
+  "item": ""
+ },
+ {
+  "word": "lem",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "paku",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "kuas",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "seltip",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "selotip",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "isolasi",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "selang",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "keran",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "pipa",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "stopkontak",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "kalsiboard",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "cat",
+  "category": "Maintenance",
+  "item": ""
+ },
+ {
+  "word": "listrik",
+  "category": "Utilities",
+  "item": ""
+ },
+ {
+  "word": "pln",
+  "category": "Utilities",
+  "item": ""
+ },
+ {
+  "word": "token",
+  "category": "Utilities",
+  "item": ""
+ },
+ {
+  "word": "internet",
+  "category": "Utilities",
+  "item": ""
+ },
+ {
+  "word": "cidomo",
+  "category": "Delivery transport",
+  "item": ""
+ },
+ {
+  "word": "dokar",
+  "category": "Delivery transport",
+  "item": ""
+ },
+ {
+  "word": "buruh",
+  "category": "Delivery transport",
+  "item": ""
+ },
+ {
+  "word": "ongkos",
+  "category": "Delivery transport",
+  "item": ""
+ },
+ {
+  "word": "balon",
+  "category": "Guest's Amenities",
+  "item": ""
+ },
+ {
+  "word": "obat",
+  "category": "Guest's Amenities",
+  "item": ""
+ }
+]
