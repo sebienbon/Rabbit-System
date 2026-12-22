@@ -205,3 +205,16 @@ test('owner 22/12: a bill sent from the staff app (its key, the person) waits li
   const bills = env.call({ action: 'by_bills', token: login(env, 'ayu') }).bills;
   assert.deepStrictEqual(bills.map(b => b.by), ['r1@x', 'Angga (staff app)']);
 });
+
+test('owner 22/12: a bad photo is thrown away ("retake"): out of the list, nothing learnt, the shopping waits for a new photo', () => {
+  const env = env0();
+  env.ctx.PropertiesService.getScriptProperties().setProperty('HK_FEED_KEY', 'FEEDKEY');
+  env.book['UI_Users'].getRange(2, 8).setValue(true);
+  const sent = env.call({ action: 'by_bill_hook', key: 'FEEDKEY', user: 'ayu', name: 'Ayu', data: B64 });
+  const tok = login(env, 'ayu');
+  const before = env.ctx.BUYS.billTimes().length;
+  assert.strictEqual(env.call({ action: 'by_bill_done', token: tok, id: sent.id, outcome: 'retake' }).ok, true);
+  assert.deepStrictEqual(env.call({ action: 'by_bills', token: tok }).bills, []);
+  assert.strictEqual(env.ctx.BUYS.billTimes().length, before - 1);
+  assert.strictEqual(env.book['Bill_Queue'].getRange(2, 5).getValue(), 'retake');
+});

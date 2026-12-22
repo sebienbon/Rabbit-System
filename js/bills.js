@@ -129,6 +129,9 @@ export function billHtml(cats, pays) {
         ${bad ? '<p class="muted small">Fix the red boxes first · Perbaiki kotak merah dulu.</p>' : ''}
         <div class="bnothing">${b.nothing ? `<label class="field"><span>Why is there nothing to record? · Kenapa?</span><input id="billWhy" maxlength="200"></label>
           <button type="button" class="ghost small" data-billnothingok>Save · Simpan</button>` : '<button type="button" class="ghost small" data-billnothing>Nothing to record · Tidak ada</button>'}</div>
+        <div class="bretake">${b.retake ? `<p class="muted small">This photo will be thrown away; the shopping waits for a new photo (staff app › 📷 Foto nota). · Foto ini dibuang, ambil foto baru.</p>
+          <button type="button" class="ghost small" data-billretakeok>Yes, take it again · Ya, foto ulang</button> <button type="button" class="ghost small" data-billretakeno>Keep it · Simpan</button>`
+          : '<button type="button" class="ghost small" data-billretake>📷 Bad photo: take it again · Foto ulang</button>'}</div>
       </div>
     </div>
   </section>`;
@@ -185,6 +188,14 @@ export function bindBills(root, { user, redraw, cats }) {
     if (btn.dataset.bldel) { b.lines.splice(+btn.dataset.bldel, 1); if (!b.lines.length) b.lines.push(blankLine()); redraw(); return; }
     if (btn.dataset.bpay) { b.payment = btn.dataset.bpay; redraw(); return; }
     if (btn.dataset.billnothing !== undefined) { b.nothing = true; redraw(); return; }
+    // owner 22/12: a bad photo is thrown away and taken again; the shopping itself is not touched (it waits for its bill again)
+    if (btn.dataset.billretake !== undefined) { b.retake = true; redraw(); return; }
+    if (btn.dataset.billretakeno !== undefined) { b.retake = false; redraw(); return; }
+    if (btn.dataset.billretakeok !== undefined) {
+      try { await call(user, 'by_bill_done', { id: b.id, outcome: 'retake' }); st.open = null; st.msg = 'Photo thrown away: take the bill again in the staff app (📷 Foto nota).'; await loadBills(user); }
+      catch (err) { b.err = err.message; }
+      redraw(); return;
+    }
     if (btn.dataset.billreread !== undefined) {
       b.err = 'Reading again…'; redraw();
       try {

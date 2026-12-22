@@ -422,6 +422,8 @@ var BUYS = (function () {
   /** Closed by the desk: the expenses written (their ids) and what was chosen per line (learnt), or "nothing" + why. */
   function billDone_(body, ctx) {
     var me = ctx.user(body.token);
+    // owner 22/12: 'retake' = a bad photo thrown away (nothing learnt, no note); the shopping waits for a new photo
+    var retake = body.outcome === 'retake';
     var nothing = body.outcome === 'nothing', note = text_(body.note, 200);
     if (nothing && note.length < 3) throw err_('note_needed', 'Write why there is nothing to record');
     var lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, 40).map(function (l) {
@@ -432,9 +434,9 @@ var BUYS = (function () {
       var sh = sheet_(BILLS, BILL_HEAD), f = billRow_(sh, body.id);
       if (!f) throw err_('not_found', 'This bill is not there any more');
       if (String(f.r[Q.status]) !== 'open') return { ok: true, already: true };
-      sh.getRange(f.i, Q.status + 1).setValue(nothing ? 'nothing' : 'done');
+      sh.getRange(f.i, Q.status + 1).setValue(retake ? 'retake' : nothing ? 'nothing' : 'done');
       sh.getRange(f.i, Q.doneBy + 1, 1, 4).setValues([[me.author || me.username, new Date(), cell_(note, 200), exps.join(' ')]]);
-      if (!nothing) learn_(lines);
+      if (!nothing && !retake) learn_(lines);
       return { ok: true };
     });
   }
@@ -446,7 +448,8 @@ var BUYS = (function () {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(BILLS);
     if (!sh) return [];
     var since = Date.now() - 2 * 86400000;
-    return rows_(sh, 2).map(function (r) { var t = r[1] instanceof Date ? r[1].getTime() : Date.parse(r[1]); return t; }).filter(function (t) { return t >= since; });
+    // a photo thrown away ('retake') does not note the shopping: its reminder comes back
+    return rows_(sh, 5).filter(function (r) { return String(r[4]) !== 'retake'; }).map(function (r) { var t = r[1] instanceof Date ? r[1].getTime() : Date.parse(r[1]); return t; }).filter(function (t) { return t >= since; });
   }
 
   function handle(body, ctx) {
