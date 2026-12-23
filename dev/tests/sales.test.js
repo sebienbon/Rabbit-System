@@ -494,6 +494,27 @@ test('expense: written like the old Daily Expenses dialog, in both sheets, and N
   assert.ok(!env.call({ action: 'pull', token: ayu }).guests.some(g => /^Expense/.test(g)));
 });
 
+test('expense paid from the Main safe (owner 23/12): owner / manager only, written Extern Cash + "Main safe" in the comment', () => {
+  const env = freshEnv();
+  const boss = login(env, 'boss');
+  const e1 = expense('Restaurant', 150000, 'Main safe', { comment: 'paku' });
+  const r = push(env, boss, e1);
+  assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
+  const e = findE(env, e1.payload.ts);
+  assert.deepStrictEqual([e[1], e[3], e[11], e[13], e[16]], ['Expense', 'Restaurant', 150000, 'Extern Cash', 'Main safe · paku']);
+  const m = findM(env, e1.payload.ts);
+  assert.deepStrictEqual([m[11], m[13], m[15]], [150000, 'Extern Cash', 'Main safe · paku']);
+  const e2 = expense('Restaurant', 5000, 'Main safe');
+  push(env, boss, e2);
+  assert.strictEqual(findE(env, e2.payload.ts)[16], 'Main safe');
+  // a staff on shift cannot
+  const ayu = login(env, 'ayu'); openShift(env, ayu);
+  const e3 = expense('Restaurant', 5000, 'Main safe');
+  const r3 = push(env, ayu, e3);
+  assert.notStrictEqual(r3.results[0].status, 'applied');
+  assert.ok(!findE(env, e3.payload.ts));
+});
+
 test('expense: "Others" maps to the item "other" (the old dialog lost these); unknown items refused', () => {
   const env = freshEnv();
   const ayu = login(env, 'ayu'); openShift(env, ayu);

@@ -43,8 +43,10 @@ export function applyOps(lines, ops, partnerLabels) {
     } else if (op.type === 'expense') {
       if (byTs.has(p.ts)) { if (pending) byTs.get(p.ts).pending = true; continue; }
       byTs.set(p.ts, mark({ ts: p.ts, type: 'Expense', category: '', object: p.object, qty: null, unit: 0, total: 0,
-        unitCost: 0, cost: p.amount, author: op.author || '', guest: 'Expense' + p.object, payment: p.payment,
-        comment: p.comment || '', soldBy: op.by, label: p.label }));
+        unitCost: 0, cost: p.amount, author: op.author || '', guest: 'Expense' + p.object,
+        // owner 23/12: "Main safe" = written "Extern Cash" + "Main safe" in the comment, as the sheet does
+        payment: p.payment === MAIN_SAFE_PAY ? 'Extern Cash' : p.payment,
+        comment: p.payment === MAIN_SAFE_PAY ? 'Main safe' + (p.comment ? ' · ' + p.comment : '') : (p.comment || ''), soldBy: op.by, label: p.label }));
     } else if (op.type === 'line_update') {
       const l = byTs.get(p.ts);
       if (!l) continue;
@@ -278,6 +280,9 @@ export function canChangePayment(line, user, shift) {
 export const PAY_LOST = 'Lost';
 export const canLost = user => !!user && user.role === 'admin';
 /** Cash-box rights (refund, bill payment, expense): staff only during their own open shift; managers always. */
+/** Owner 23/12: the owner (admin) and the managers can record an expense paid from the main safe (Seb's). */
+export const MAIN_SAFE_PAY = 'Main safe';
+export const canMainSafe = user => !!user && (user.role === 'admin' || user.role === 'manager');
 export const cashRight = (user, shift) => !!user && (user.role !== 'staff' || (!!shift && shift.status === 'open' && shift.user === user.username));
 export const canRefund = (l, user, shift) => cashRight(user, shift) &&
   l.type === 'Income' && l.object !== 'Cash Supply' && l.payment !== 'Unpaid' && l.payment !== PAY_LOST && l.comment !== 'Refunded' && !l.pending;

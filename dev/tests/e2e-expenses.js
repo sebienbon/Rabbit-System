@@ -48,6 +48,7 @@ const step = m => console.log('  ✓ ' + m);
     await waitStrip(/Connected/);
 
     await tab('expenses');
+    assert.strictEqual(await page.locator('[data-epay="Main safe"]').count(), 0, 'no Main safe for a staff');
     await page.click('#expForm button[type=submit]');
     assert.match(await page.textContent('#expForm .error'), /Choose what the expense is for/);
     await page.click('[data-item="Restaurant"]');
@@ -105,6 +106,24 @@ const step = m => console.log('  ✓ ' + m);
     await tab('expenses');
     assert.strictEqual((await page.$$('[data-edit], [data-del]')).length, 0);
     step('a colleague sees the expenses but cannot change them');
+
+    await page.click('#logout');
+    await page.click('[data-act="typed"]'); await page.fill('#u', 'boss'); await page.fill('#p', 'boss123'); await page.click('button.primary');
+    await page.waitForSelector('.shift');
+    await tab('expenses');
+    await page.click('[data-item="Restaurant"]');
+    await page.fill('#expAmount', '120000');
+    assert.match(await page.textContent('[data-epay="Main safe"]'), /Main safe \(Seb\)/);
+    await page.click('[data-epay="Main safe"]');
+    await page.fill('#expComment', 'gas');
+    await page.click('#expForm button[type=submit]');
+    await waitNotice(/Expense recorded: Restaurant, Rp 120\.000, Main safe \(Seb\)/);
+    await waitStrip(/Connected/, 40000);
+    const ms = expenses().find(r => r[11] === 120000);
+    assert.deepStrictEqual([ms[3], ms[13], ms[16]], ['Restaurant', 'Extern Cash', 'Main safe · gas']);
+    assert.match(await page.locator('li.line').filter({ hasText: 'Main safe · gas' }).textContent(), /Main safe \(Seb\)/);
+    await page.screenshot({ path: `${shots}/e03-main-safe.png`, fullPage: true });
+    step('the owner / a manager pays from the Main safe: Extern Cash + "Main safe" in the comment');
 
     assert.deepStrictEqual(errors, []);
     step('no errors in the browser console');

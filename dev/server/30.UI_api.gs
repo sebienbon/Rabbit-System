@@ -2193,7 +2193,11 @@ var UIAPI = (function () {
       var p = op.payload || {};
       var at = parseAt_(op.at);
       var ts = lineTs_(p.ts, at);
-      var pay = payment_(p.payment, true);
+      // owner 23/12: the owner or a manager pays from the MAIN safe (Seb's): written as the compta reads it,
+      // "Extern Cash" + "Main safe" in the comment = out of the owner's safe, not the shift's box nor the reception safe.
+      var mainSafe = String(p.payment || '').trim() === MAIN_SAFE;
+      if (mainSafe && !(me.role === 'manager' || me.role === 'admin')) throw apiError_('forbidden', 'Main safe: only the owner or a manager');
+      var pay = mainSafe ? 'Extern Cash' : payment_(p.payment, true);
       if (pay === 'Paid to Partner') throw apiError_('bad_payment', 'Paid to Partner is not used for expenses');
       var amount = amount_(p.amount, 'amount');
       if (amount <= 0) throw apiError_('bad_amount', 'Invalid amount');
@@ -2210,7 +2214,9 @@ var UIAPI = (function () {
         day = parsed;
       }
       var guest = 'Expense' + obj;
-      var row = [day, 'Expense', category, obj, '', '', '', '', me.author || me.username, '', '', amount, guest, pay, ts, '', text_(p.comment, 300, 'Comment')];
+      var note = text_(p.comment, 300, 'Comment');
+      if (mainSafe) note = (MAIN_SAFE + (String(note || '').trim() ? ' · ' + note : '')).slice(0, 300);
+      var row = [day, 'Expense', category, obj, '', '', '', '', me.author || me.username, '', '', amount, guest, pay, ts, '', note];
       var ent = entries_(), man = manual_();
       var ex = ent.row(ts);
       if (ex && (String(ex[E.type]) !== 'Expense' || !same_(ex[E.obj], obj) || num_(ex[E.realCost]) !== amount ||
