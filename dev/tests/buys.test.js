@@ -218,3 +218,25 @@ test('owner 22/12: a bad photo is thrown away ("retake"): out of the list, nothi
   assert.strictEqual(env.ctx.BUYS.billTimes().length, before - 1);
   assert.strictEqual(env.book['Bill_Queue'].getRange(2, 5).getValue(), 'retake');
 });
+
+test('owner 23/12: the Telegram robot writes an expense for the owner / a manager (spend_options, spend_hook); staff refused', () => {
+  const env = env0();
+  env.ctx.PropertiesService.getScriptProperties().setProperty('HK_FEED_KEY', 'FEEDKEY');
+  const uu = env.book['UI_Users'];
+  uu.appendRow(['seb', 'Seb', 'admin', 'seb@x', 'pw', '', '', '']);
+  uu.getRange(uu.getLastRow(), 8).setValue(true);
+  uu.getRange(2, 8).setValue(true);
+  refused(env.call({ action: 'spend_options', key: 'nope' }), /Wrong key/);
+  const o = env.call({ action: 'spend_options', key: 'FEEDKEY' });
+  assert.strictEqual(o.ok, true);
+  assert.strictEqual(o.items.Restaurant, 'Other', 'what can be bought, with its column');
+  assert.ok(o.payments.includes('Cash') && o.payments.includes('Main safe') && !o.payments.includes('Unpaid'));
+  refused(env.call({ action: 'spend_hook', key: 'FEEDKEY', user: 'ayu', object: 'Restaurant', amount: 150000, payment: 'Cash' }), /owner or a manager/);
+  const r = env.call({ action: 'spend_hook', key: 'FEEDKEY', user: 'seb', object: 'Restaurant', amount: 150000, payment: 'Main safe', comment: 'gas (Telegram)' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  const rows = env.book['Entries'].data.filter(x => x[1] === 'Expense');
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0][11], 150000); assert.strictEqual(rows[0][13], 'Extern Cash'); assert.match(String(rows[0][16]), /Main safe · gas/);
+  assert.ok(env.book['UI_Log'].data.some(x => x[1] === 'tg-' + r.ts && x[4] === 'expense'), 'logged at the owner name');
+  refused(env.call({ action: 'spend_hook', key: 'FEEDKEY', user: 'seb', object: 'Nope', amount: 1, payment: 'Cash' }), /Data activities/);
+});

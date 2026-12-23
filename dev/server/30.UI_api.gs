@@ -496,6 +496,39 @@ var UIAPI = (function () {
   }
   function publicUser_(u) { return { username: u.username, name: u.name, role: u.role, author: u.author || u.username }; }
 
+  // ---------- expenses written from the staff app's Telegram robot (owner 23/12) ----------
+  // The owner (admin) or a manager tells the robot "gas 150k, from the main safe": the staff app asks ex_options (what can
+  // be bought, how it can be paid), confirms with the person, then sends spend_hook with its key and the person's reception
+  // login. Written exactly as the Expenses screen writes it (HANDLERS.expense), logged in UI_Log at their name.
+  function exOptions_(body) {
+    staffAppKey_(body);
+    var s = ss_().getSheetByName(SHEETS.catalog);
+    var items = s ? expenseCategories_(s) : {};
+    var pays = readPayments_().filter(function (p) { return p !== 'Unpaid' && p !== 'Paid to Partner'; });
+    pays.push(MAIN_SAFE);
+    return { items: items, payments: pays };
+  }
+  function exHook_(body) {
+    staffAppKey_(body);
+    var u = body.user ? findUser_(String(body.user)) : null;
+    if (!u || !u.active || (u.role !== 'admin' && u.role !== 'manager')) throw apiError_('forbidden', 'The owner or a manager only (reception login not linked?)');
+    var me = publicUser_(u);
+    var at = new Date();
+    var ts = String(body.ts || '');
+    if (!isTs_(ts)) ts = tsOf_(at);
+    var payload = { ts: ts, object: String(body.object || ''), amount: body.amount, payment: String(body.payment || ''), date: body.date || undefined,
+      comment: String(body.comment || '') };
+    return withLock_(function () {
+      writes_ = 0;
+      var res = HANDLERS.expense({ payload: payload, at: at.toISOString() }, me) || {};
+      var log = sheet_(SHEETS.log), id = 'tg-' + ts;
+      log.appendRow([new Date(), id, 'telegram', text_(me.username + ' (telegram)', 0), 'expense', ts, at.toISOString(), 'applied', '', safe_(JSON.stringify(payload).slice(0, 45000))]);
+      var props_ = PropertiesService.getScriptProperties();
+      props_.setProperty('UI_V', String(version_() + 1));
+      return { ts: ts, already: !!res.already };
+    });
+  }
+
   // ---------- pull ----------
   function pull(body) {
     var sess = session_(body.token);
@@ -3074,7 +3107,7 @@ var UIAPI = (function () {
     soldCache_ = null; gearDirty_ = false;
     try {
       var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-      var fn = { login: login, pull: pull, push: push, logout: logout, ping: ping, pos_pass: pos_pass, pos_verify: pos_verify, rs_pass: rs_pass, pass_login: pass_login, pos_staff: pos_staff, directory: directory, pos_lines: pos_lines, pos_address: pos_address, pos_guests: pos_guests }[body.action];
+      var fn = { login: login, pull: pull, push: push, logout: logout, ping: ping, pos_pass: pos_pass, pos_verify: pos_verify, rs_pass: rs_pass, pass_login: pass_login, pos_staff: pos_staff, directory: directory, spend_options: exOptions_, spend_hook: exHook_, pos_lines: pos_lines, pos_address: pos_address, pos_guests: pos_guests }[body.action];
       // Check-in on the guest's phone (32.Checkin.gs): guest calls carry a device key, desk calls a session token.
       if (!fn && /^ci_/.test(String(body.action)) && typeof CHECKIN !== 'undefined') {
         fn = function (b) { return CHECKIN.handle(b, { user: function (t) { return publicUser_(auth_(session_(t))); }, unpaid: unpaidOf_, unpaidMap: unpaidMap_, guests: readGuests_,
