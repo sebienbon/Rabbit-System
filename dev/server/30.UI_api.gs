@@ -504,6 +504,7 @@ var UIAPI = (function () {
     staffAppKey_(body);
     var s = ss_().getSheetByName(SHEETS.catalog);
     var items = s ? expenseCategories_(s) : {};
+    if (s) staffObjects_(s).forEach(function (o) { if (!(o in items)) items[o] = 'Staff'; });
     var pays = readPayments_().filter(function (p) { return p !== 'Unpaid' && p !== 'Paid to Partner'; });
     pays.push(MAIN_SAFE);
     return { items: items, payments: pays };
@@ -517,7 +518,7 @@ var UIAPI = (function () {
     var ts = String(body.ts || '');
     if (!isTs_(ts)) ts = tsOf_(at);
     var payload = { ts: ts, object: String(body.object || ''), amount: body.amount, payment: String(body.payment || ''), date: body.date || undefined,
-      comment: String(body.comment || '') };
+      comment: String(body.comment || ''), staffSub: true };
     return withLock_(function () {
       writes_ = 0;
       var res = HANDLERS.expense({ payload: payload, at: at.toISOString() }, me) || {};
@@ -947,6 +948,19 @@ var UIAPI = (function () {
     var s = ss_().getSheetByName(SHEETS.catalog);
     if (!s || !obj) return '';
     return expenseCategories_(s)[obj] || '';
+  }
+  // owner 24/12: money for a person (column K "Staff" of Data activities: Boss, Food, Kos kosan, the staff's names),
+  // e.g. what the owner takes for himself = Expense / Staff / Boss. Only the owner or a manager, through the robot.
+  function staffObjects_(s) {
+    var out = [], n = s.getLastRow() - 1;
+    if (n < 1 || String(s.getRange(1, 11).getValue()).trim() !== 'Staff') return out;
+    var rows = s.getRange(2, 11, n, 1).getValues();
+    for (var i = 0; i < rows.length; i++) { var o = String(rows[i][0]).trim(); if (o && out.indexOf(o) < 0) out.push(o); }
+    return out;
+  }
+  function staffCategory_(obj) {
+    var s = ss_().getSheetByName(SHEETS.catalog);
+    return s && obj && staffObjects_(s).indexOf(obj) >= 0 ? 'Staff' : '';
   }
   // Owner 07/12: an Unpaid sale that will never be collected gets the payment type "Lost" (account "Pertes" of the
   // accounting tabs, out of the local tax). It is NOT in the "Payment type" list of Data activities, so it never
@@ -2237,6 +2251,8 @@ var UIAPI = (function () {
       assertCashRight_(me);
       var obj = String(p.object || '').trim();
       var category = expenseCategory_(obj);
+      // owner 24/12: a person of column K (Boss…) = Expense / Staff / <name>, from the robot, owner or manager only
+      if (!category && p.staffSub === true && (me.role === 'manager' || me.role === 'admin')) category = staffCategory_(obj);
       if (!category) throw apiError_('bad_payload', obj + ' is not in Data activities (columns L to O)');
       var day = dateOnly_(at);
       if (p.date) {
