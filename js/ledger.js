@@ -44,9 +44,9 @@ export function applyOps(lines, ops, partnerLabels) {
       if (byTs.has(p.ts)) { if (pending) byTs.get(p.ts).pending = true; continue; }
       byTs.set(p.ts, mark({ ts: p.ts, type: 'Expense', category: '', object: p.object, qty: null, unit: 0, total: 0,
         unitCost: 0, cost: p.amount, author: op.author || '', guest: 'Expense' + p.object,
-        // owner 23/12: "Main safe" = written "Extern Cash" + "Main safe" in the comment, as the sheet does
-        payment: p.payment === MAIN_SAFE_PAY ? 'Extern Cash' : p.payment,
-        comment: p.payment === MAIN_SAFE_PAY ? 'Main safe' + (p.comment ? ' · ' + p.comment : '') : (p.comment || ''), soldBy: op.by, label: p.label }));
+        // owner 25/12: "Main safe" is a way to pay of its own, written as it is
+        payment: p.payment,
+        comment: p.comment || '', soldBy: op.by, label: p.label }));
     } else if (op.type === 'line_update') {
       const l = byTs.get(p.ts);
       if (!l) continue;
@@ -94,7 +94,7 @@ export function applyOps(lines, ops, partnerLabels) {
       const base = { category: 'Other', object: 'Cash Supply', qty: null, unit: 0, unitCost: 0, author: op.author || '',
         guest: 'Cash Supply', comment: p.mainSafe ? 'Main safe' : '', soldBy: op.by };
       if (!byTs.has(p.ts)) byTs.set(p.ts, mark({ ...base, ts: p.ts, type: 'Income', total: p.amount, cost: 0, payment: 'Cash' }));
-      if (!byTs.has(p.ts2)) byTs.set(p.ts2, mark({ ...base, ts: p.ts2, type: 'Expense', total: 0, cost: p.amount, payment: 'Extern Cash' }));
+      if (!byTs.has(p.ts2)) byTs.set(p.ts2, mark({ ...base, ts: p.ts2, type: 'Expense', total: 0, cost: p.amount, payment: p.mainSafe ? MAIN_SAFE_PAY : 'Extern Cash' }));
     } else if (op.type === 'partner_bill') {
       for (const it of p.items || []) { const l = byTs.get(it.ts); if (l) { l.cost = it.cost; l.bill = p.bill; mark(l); } }
     } else if (op.type === 'partner_bill_delete') {
@@ -256,6 +256,7 @@ const REFUND_MARKS = ['Refunded', 'Refunding'];
 export function canChange(line, user, shift) {
   if (!user) return false;
   if (line.payment === PAY_LOST) return canLost(user); // marked as lost by the owner: only the owner touches it
+  if (isMainSafe(line)) return canMainSafe(user); // out of Seb's safe: only he touches it
   if (user.role !== 'staff') return true;
   if (line.object === 'Cash Supply') return false;
   if (line.bill) return false; // on a partner bill (or a payment of one): a manager's job
@@ -280,9 +281,12 @@ export function canChangePayment(line, user, shift) {
 export const PAY_LOST = 'Lost';
 export const canLost = user => !!user && user.role === 'admin';
 /** Cash-box rights (refund, bill payment, expense): staff only during their own open shift; managers always. */
-/** Owner 23/12: the owner (admin) and the managers can record an expense paid from the main safe (Seb's). */
+/** Owner 25/12: the main safe is Seb's alone (role admin), not the managers'. The sheet applies the same rule. */
 export const MAIN_SAFE_PAY = 'Main safe';
-export const canMainSafe = user => !!user && (user.role === 'admin' || user.role === 'manager');
+export const canMainSafe = user => !!user && user.role === 'admin';
+/** Paid from the main safe: its own payment type since 25/12, before a word in the comment. */
+export const isMainSafe = l => l.payment === MAIN_SAFE_PAY || (/^extern cash$/i.test(l.payment || '') && /main safe/i.test(l.comment || '')) ||
+  (l.object === 'Cash Supply' && l.comment === MAIN_SAFE_PAY); // both lines of a cash supply
 export const cashRight = (user, shift) => !!user && (user.role !== 'staff' || (!!shift && shift.status === 'open' && shift.user === user.username));
 export const canRefund = (l, user, shift) => cashRight(user, shift) &&
   l.type === 'Income' && l.object !== 'Cash Supply' && l.payment !== 'Unpaid' && l.payment !== PAY_LOST && l.comment !== 'Refunded' && !l.pending;

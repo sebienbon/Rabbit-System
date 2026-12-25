@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { enqueue } from './sync.js';
-import { MAIN_SAFE_PAY, canMainSafe, ledgerView, nextTs, shiftLines, totals, canChange, canChangePayment, canRefund, cashRight, canLost, PAY_LOST, cashboxView, shiftCash, partnerView, billNet, tsFromMs, lastSettlementView, cardLines, cardAmount } from './ledger.js';
+import { MAIN_SAFE_PAY, canMainSafe, isMainSafe, ledgerView, nextTs, shiftLines, totals, canChange, canChangePayment, canRefund, cashRight, canLost, PAY_LOST, cashboxView, shiftCash, partnerView, billNet, tsFromMs, lastSettlementView, cardLines, cardAmount } from './ledger.js';
 import { money, parseMoney } from './shift.js';
 import { renderBar } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearView, backBefore, fmtWhen, sameName } from './gearcore.js';
@@ -451,7 +451,7 @@ function lineRow(l, d, { showDay = false } = {}) {
   }
   const status = l.pending ? '<span class="badge wait" title="Saved on this computer, not yet in the sheet">Waiting</span>' : '';
   const tags = [
-    l.payment === 'Unpaid' ? '<span class="badge unpaid">Unpaid</span>' : l.payment === PAY_LOST ? '<span class="badge bad" title="Never paid: marked as lost by the owner">Lost</span>' : `<span class="pm">${esc(/^extern cash$/i.test(l.payment) && /^main safe\b/i.test(l.comment || '') ? payLabel(MAIN_SAFE_PAY) : payLabel(l.payment))}</span>`,
+    l.payment === 'Unpaid' ? '<span class="badge unpaid">Unpaid</span>' : l.payment === PAY_LOST ? '<span class="badge bad" title="Never paid: marked as lost by the owner">Lost</span>' : `<span class="pm">${esc(isExp && isMainSafe(l) ? payLabel(MAIN_SAFE_PAY) : payLabel(l.payment))}</span>`,
     l.comment === 'Refunded' ? '<span class="badge">Refunded</span>' : '',
     isExp && l.comment === 'Refunding' ? '<span class="badge">Refund</span>' : '',
   ].join('');
@@ -849,7 +849,7 @@ function renderExpenses(root, d) {
   const { ui } = d;
   // date stays empty unless changed: "today" is decided when the expense is recorded.
   const ex = ui.expense = ui.expense || { item: null, payment: null, amount: null, date: '', comment: '' };
-  // owner 23/12: the owner and the managers may also pay from the main safe (not the shift's box, not the reception safe)
+  // owner 25/12: only the owner may also pay from the main safe (not the shift's box, not the reception safe)
   const pays = d.payments.filter(p => p !== 'Paid to Partner').concat(canMainSafe(d.user) ? [MAIN_SAFE_PAY] : []);
   const mine = shiftLines(d.lines, d.shift).filter(l => l.type === 'Expense' && l.comment !== 'Refunding' && l.object !== 'Cash Supply');
   const minDate = new Date(Date.now() + 8 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
@@ -1003,13 +1003,13 @@ async function renderCash(root, d) {
         ${allowed ? `<form id="supForm" novalidate>
           <label class="field money"><span>Amount put in the box</span>
             <span class="moneybox"><span class="cur">Rp</span><input id="supAmount" inputmode="numeric" autocomplete="off" value="${sup.amount ? money(sup.amount) : ''}"></span></label>
-          <label class="check small"><input type="checkbox" id="supMain" ${sup.main ? 'checked' : ''}> Taken from the main safe (Seb's), not the reception/bar safe</label>
+          ${canMainSafe(d.user) ? `<label class="check small"><input type="checkbox" id="supMain" ${sup.main ? 'checked' : ''}> Taken from the main safe (Seb's), not the reception/bar safe</label>` : ''}
           ${ui.supplyConfirm ? `<div class="inline warn"><span>Add Rp ${money(sup.amount)} to the box${sup.main ? ', from the MAIN safe' : ''}?</span>
             <button class="primary small" type="submit">Add</button><button class="ghost small" type="button" data-supcancel>Cancel</button></div>`
           : '<button class="ghost wide" type="submit">Add cash supply</button>'}
           <p class="error" role="alert"></p>
         </form>` : ''}
-        ${supplies.length ? `<ul class="plain">${supplies.map(l => `<li><span>${lineTime(l.ts)}</span><span class="num">+${money(l.total)}</span>${l.comment === 'Main safe' ? '<span class="badge">Main safe</span>' : ''}${l.pending ? '<span class="badge wait">Waiting</span>' : ''}</li>`).join('')}</ul>` : ''}
+        ${supplies.length ? `<ul class="plain">${supplies.map(l => `<li><span>${lineTime(l.ts)}</span><span class="num">+${money(l.total)}</span>${isMainSafe(l) ? '<span class="badge">Main safe</span>' : ''}${l.pending ? '<span class="badge wait">Waiting</span>' : ''}</li>`).join('')}</ul>` : ''}
       </section>
       <section class="card kasbon" id="kbCard"></section>
     </div>

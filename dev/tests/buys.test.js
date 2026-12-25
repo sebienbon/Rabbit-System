@@ -236,9 +236,11 @@ test('owner 23/12: the Telegram robot writes an expense for the owner / a manage
   assert.strictEqual(r.ok, true, JSON.stringify(r));
   const rows = env.book['Entries'].data.filter(x => x[1] === 'Expense');
   assert.strictEqual(rows.length, 1);
-  assert.strictEqual(rows[0][11], 150000); assert.strictEqual(rows[0][13], 'Extern Cash'); assert.match(String(rows[0][16]), /Main safe · gas/);
+  assert.strictEqual(rows[0][11], 150000); assert.strictEqual(rows[0][13], 'Main safe'); assert.strictEqual(rows[0][16], 'gas (Telegram)');
   assert.ok(env.book['UI_Log'].data.some(x => x[1] === 'tg-' + r.ts && x[4] === 'expense'), 'logged at the owner name');
-  refused(env.call({ action: 'spend_hook', key: 'FEEDKEY', user: 'seb', object: 'Nope', amount: 1, payment: 'Cash' }), /Data activities/);  // owner 24/12: what the owner takes for himself = Expense / Staff / Boss (column K), through the robot only
+  refused(env.call({ action: 'spend_hook', key: 'FEEDKEY', user: 'seb', object: 'Nope', amount: 1, payment: 'Cash' }), /Data activities/);  uu.appendRow(['mgr', 'Mgr', 'manager', 'm@x', 'pw', '', '', '']); uu.getRange(uu.getLastRow(), 8).setValue(true);
+  refused(env.call({ action: 'spend_hook', key: 'FEEDKEY', user: 'mgr', object: 'Restaurant', amount: 1000, payment: 'Main safe' }), /only the owner/);
+  // owner 24/12: what the owner takes for himself = Expense / Staff / Boss (column K), through the robot only
   assert.strictEqual(o.items.Boss, 'Staff', 'the people of column K are offered, under Staff');
   const b = env.call({ action: 'spend_hook', key: 'FEEDKEY', user: 'seb', object: 'Boss', amount: 1000000, payment: 'Main safe', comment: 'personal' });
   assert.strictEqual(b.ok, true, JSON.stringify(b));

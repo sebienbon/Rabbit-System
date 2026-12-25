@@ -494,19 +494,29 @@ test('expense: written like the old Daily Expenses dialog, in both sheets, and N
   assert.ok(!env.call({ action: 'pull', token: ayu }).guests.some(g => /^Expense/.test(g)));
 });
 
-test('expense paid from the Main safe (owner 23/12): owner / manager only, written Extern Cash + "Main safe" in the comment', () => {
+test('expense paid from the Main safe (owner 23/12): since 25/12 the owner only, its own payment type', () => {
   const env = freshEnv();
-  const boss = login(env, 'boss');
+  env.book['UI_Users'].appendRow(['seb', 'Seb', 'admin', 'seb@x', 'pw', '', '', '']);
+  const boss = login(env, 'seb');
   const e1 = expense('Restaurant', 150000, 'Main safe', { comment: 'paku' });
   const r = push(env, boss, e1);
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
   const e = findE(env, e1.payload.ts);
-  assert.deepStrictEqual([e[1], e[3], e[11], e[13], e[16]], ['Expense', 'Restaurant', 150000, 'Extern Cash', 'Main safe · paku']);
+  assert.deepStrictEqual([e[1], e[3], e[11], e[13], e[16]], ['Expense', 'Restaurant', 150000, 'Main safe', 'paku']);
   const m = findM(env, e1.payload.ts);
-  assert.deepStrictEqual([m[11], m[13], m[15]], [150000, 'Extern Cash', 'Main safe · paku']);
+  assert.deepStrictEqual([m[11], m[13], m[15]], [150000, 'Main safe', 'paku']);
   const e2 = expense('Restaurant', 5000, 'Main safe');
   push(env, boss, e2);
-  assert.strictEqual(findE(env, e2.payload.ts)[16], 'Main safe');
+  assert.deepStrictEqual([findE(env, e2.payload.ts)[13], findE(env, e2.payload.ts)[16]], ['Main safe', '']);
+  // a manager cannot pay from it, nor change or delete such a line
+  const mgr = login(env, 'boss');
+  const e4 = expense('Restaurant', 5000, 'Main safe');
+  assert.strictEqual(push(env, mgr, e4).results[0].status, 'rejected');
+  assert.strictEqual(push(env, mgr, op('line_update', { ts: e1.payload.ts, payment: 'Cash' })).results[0].status, 'rejected');
+  assert.strictEqual(push(env, mgr, op('line_delete', { ts: e1.payload.ts })).results[0].status, 'rejected');
+  // a retry of a line written the old way (Extern Cash + the word in the comment) is not a different line
+  const row = env.book['Entries'].data.find(x => x[14] === e1.payload.ts); row[13] = 'Extern Cash'; row[16] = 'Main safe · paku';
+  assert.strictEqual(push(env, boss, { ...e1, id: 'again' + Math.random() }).results[0].status, 'applied');
   // a staff on shift cannot
   const ayu = login(env, 'ayu'); openShift(env, ayu);
   const e3 = expense('Restaurant', 5000, 'Main safe');

@@ -29,6 +29,7 @@ function env0(day = 16) {
   users.appendRow(['ayu', 'Ayu', 'staff', 'r1@x', 'pw', '', '', '']);
   users.appendRow(['dewa', 'Dewa', 'staff', 'r2@x', 'pw', '', '', '']);
   users.appendRow(['boss', 'Seb', 'manager', 'boss@x', 'pw', '', '', '']);
+  users.appendRow(['owner', 'Sebastien', 'admin', 'owner@x', 'pw', '', '', '']);
   env.setDay = d => env.ctx.SAFE._clock(() => dayOf(d));
   env.setDay(day);
   return env;
@@ -110,7 +111,7 @@ test('kasbon (owner 15/12): from the safe for anyone; another payment type only 
   const env = env0(20), ayu = login(env, 'ayu'), boss = login(env, 'boss');
   openShift(env, ayu);
   let st = env.call({ action: 'sf_kasbon_state', token: ayu });
-  assert.deepStrictEqual(st.pays, ['Extern Cash', 'Main safe', 'Cash', 'Transfer/Others']);
+  assert.deepStrictEqual(st.pays, ['Extern Cash', 'Cash', 'Transfer/Others'], 'the main safe is not even shown');
   assert.strictEqual(st.otherPays, false);
   const no = give(env, ayu, 'I Nyoman Yasa', 100000, { pay: 'Cash' });
   assert.strictEqual(no.error, 'forbidden'); assert.match(no.message, /ask the boss/);
@@ -124,8 +125,13 @@ test('kasbon (owner 15/12): from the safe for anyone; another payment type only 
   assert.ok(give(env, ayu, 'I Nyoman Yasa', 100000).ok, 'no pay given = the safe');
   assert.strictEqual(kasbonRows(env)[1][13], 'Extern Cash');
   assert.strictEqual(give(env, ayu, 'I Nyoman Yasa', 100000, { pay: 'Main safe' }).error, 'forbidden');
-  assert.ok(give(env, boss, 'I Nyoman Yasa', 100000, { pay: 'Main safe' }).ok);
-  assert.deepStrictEqual([kasbonRows(env)[2][13], /· Main safe/.test(kasbonRows(env)[2][15])], ['Extern Cash', true]);
+  assert.strictEqual(give(env, boss, 'I Nyoman Yasa', 100000, { pay: 'Main safe' }).error, 'forbidden', 'owner 25/12: not a manager either');
+  const seb = login(env, 'owner');
+  assert.ok(env.call({ action: 'sf_kasbon_state', token: seb }).pays.includes('Main safe'));
+  const ms = give(env, seb, 'I Nyoman Yasa', 100000, { pay: 'Main safe' });
+  assert.ok(ms.ok, JSON.stringify(ms));
+  assert.deepStrictEqual([kasbonRows(env)[2][13], /Main safe/.test(kasbonRows(env)[2][15])], ['Main safe', false], 'a way to pay, not a word in the comment');
+  assert.strictEqual(push(env, boss, op('line_delete', { ts: ms.receipt.ts })).results[0].status, 'rejected', 'a manager cannot delete it');
   assert.strictEqual(give(env, boss, 'I Nyoman Yasa', 100000, { pay: 'Credit / Debit Card' }).error, 'bad_payload', 'no card for a kasbon');
   st = env.call({ action: 'sf_kasbon_state', token: ayu });
   assert.strictEqual(st.staff.find(x => x.name === 'I Nyoman Yasa').used, 300000, 'all count in the month');
@@ -165,17 +171,20 @@ test('kasbon lines cannot be edited by the desk', () => {
   assert.match(res.detail || res.message || JSON.stringify(res), /kasbon cannot be edited/);
 });
 
-test('cash supply: from the reception safe by default; "main safe" ticked = noted on both lines + an email', () => {
-  const env = env0(16), ayu = login(env, 'ayu');
+test('cash supply: from the reception safe by default; "main safe" = the owner only, its own payment type + an email', () => {
+  const env = env0(16), ayu = login(env, 'ayu'), seb = login(env, 'owner'), boss = login(env, 'boss');
   openShift(env, ayu);
   const t = Date.now();
   let r = push(env, ayu, op('cash_supply', { ts: tsAt(t), ts2: tsAt(t + 1), amount: 200000 }));
   assert.strictEqual(r.results[0].status, 'applied');
-  r = push(env, ayu, op('cash_supply', { ts: tsAt(t + 2), ts2: tsAt(t + 3), amount: 500000, mainSafe: true }));
+  assert.strictEqual(push(env, ayu, op('cash_supply', { ts: tsAt(t + 4), ts2: tsAt(t + 5), amount: 1000, mainSafe: true })).results[0].status, 'rejected');
+  r = push(env, seb, op('cash_supply', { ts: tsAt(t + 2), ts2: tsAt(t + 3), amount: 500000, mainSafe: true }));
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
   const rows = env.book['Entries Manual'].data.filter(x => x[3] === 'Cash Supply');
   assert.deepStrictEqual(rows.map(x => x[15] || ''), ['', '', 'Main safe', 'Main safe']);
+  assert.deepStrictEqual(rows.map(x => x[13]), ['Cash', 'Extern Cash', 'Cash', 'Main safe']);
   assert.strictEqual(env.mails.length, 1); assert.match(env.mails[0].subject, /MAIN safe: Rp 500000/);
+  for (const x of [2, 3]) assert.strictEqual(push(env, boss, op('line_delete', { ts: tsAt(t + x) })).results[0].status, 'rejected', 'neither half deleted by a manager');
 });
 
 // ---------- count of the safe (owner 02/12): blind, cross-check, the staff fix and justify, finish ----------
@@ -197,6 +206,7 @@ function envCount() {
     barOut: row(20, 'BAR Cash-out', '', 300000, '', 'Extern cash', 'bar@x', 'Bar till service #42: cash taken out by Ketut · change for the bar'),
     supply: row(10, 'Expense', 'Cash Supply', '', 500000, 'Extern Cash', 'r2@x', ''),
     main: row(9, 'Expense', 'Cash Supply', '', 200000, 'Extern Cash', 'r2@x', 'Main safe'),
+    main2: row(9, 'Expense', 'Maintenance', '', 200000, 'Main safe', 'boss@x', 'freezer'),
     kasbon: row(8, 'Expense', 'I Nyoman Yasa', '', 300000, 'Extern Cash', 'r1@x', 'Kasbon · given by Ayu [KB-abcdef12]'),
     other: row(7, 'Expense', 'Maintenance', '', 90000, 'Extern Cash', 'boss@x', 'paint'),
     zero: row(6, 'Cash-out', '', '', 0, '', 'r2@x', ''),

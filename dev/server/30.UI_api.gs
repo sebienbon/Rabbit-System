@@ -1065,6 +1065,8 @@ var UIAPI = (function () {
     return last && last[COL.status] === 'Open' && String(last[COL.user]) === me.username ? last : null;
   }
   function assertCanChange_(me, row, change) {
+    var supplyOfSafe = String(row[E.obj]) === 'Cash Supply' && String(row[E.comment]).trim() === MAIN_SAFE; // both of its lines
+    if ((supplyOfSafe || isMainSafe_(row[E.pay], row[E.comment])) && !canMainSafe_(me)) throw apiError_('forbidden', 'This money came out of the main safe: only the owner changes this line');
     if (me.role !== 'staff') return;
     var sh = myOpenShift_(me);
     var ts = String(row[E.ts]);
@@ -1155,7 +1157,11 @@ var UIAPI = (function () {
     return { to: to, from: from, all: all };
   }
   function partnerLabelsOut_() { var l = partnerLabels_(); return { to: l.to, from: l.from }; }
-  var MAIN_SAFE = 'Main safe'; // comment of a cash supply taken from the owner's safe (owner 02/12)
+  var MAIN_SAFE = 'Main safe'; // the owner's own safe: a way to pay of its own since 25/12 (before: a word in the comment)
+  // owner 25/12: only him (role admin), not even a manager: paying from it, changing or deleting such a line.
+  function canMainSafe_(me) { return !!me && me.role === 'admin'; }
+  function isMainSafe_(pay, comment) { return String(pay).trim() === MAIN_SAFE || oldMainSafe_(pay, comment); }
+  function oldMainSafe_(pay, comment) { return /^extern cash$/i.test(String(pay).trim()) && /main safe/i.test(String(comment || '')); }
   var MAIL = { bills: 'therabbittreegilimeno@gmail.com', alerts: 'rabbittree.system.alerts.com@gmail.com' };
   function partnerItems_() {
     var s = ss_().getSheetByName(SHEETS.catalog);
@@ -2240,11 +2246,11 @@ var UIAPI = (function () {
       var p = op.payload || {};
       var at = parseAt_(op.at);
       var ts = lineTs_(p.ts, at);
-      // owner 23/12: the owner or a manager pays from the MAIN safe (Seb's): written as the compta reads it,
-      // "Extern Cash" + "Main safe" in the comment = out of the owner's safe, not the shift's box nor the reception safe.
+      // owner 25/12, for him only (not the managers): paid from the MAIN safe (Seb's) = its own way to pay "Main safe" in column N (tab Comptes gives it the
+      // account "Coffre de Seb"). Before: "Extern Cash" + "Main safe" in the comment, still read for the old lines.
       var mainSafe = String(p.payment || '').trim() === MAIN_SAFE;
-      if (mainSafe && !(me.role === 'manager' || me.role === 'admin')) throw apiError_('forbidden', 'Main safe: only the owner or a manager');
-      var pay = mainSafe ? 'Extern Cash' : payment_(p.payment, true);
+      if (mainSafe && !canMainSafe_(me)) throw apiError_('forbidden', 'Main safe: only the owner');
+      var pay = mainSafe ? MAIN_SAFE : payment_(p.payment, true);
       if (pay === 'Paid to Partner') throw apiError_('bad_payment', 'Paid to Partner is not used for expenses');
       var amount = amount_(p.amount, 'amount');
       if (amount <= 0) throw apiError_('bad_amount', 'Invalid amount');
@@ -2264,12 +2270,11 @@ var UIAPI = (function () {
       }
       var guest = 'Expense' + obj;
       var note = text_(p.comment, 300, 'Comment');
-      if (mainSafe) note = (MAIN_SAFE + (String(note || '').trim() ? ' · ' + note : '')).slice(0, 300);
       var row = [day, 'Expense', category, obj, '', '', '', '', me.author || me.username, '', '', amount, guest, pay, ts, '', note];
       var ent = entries_(), man = manual_();
       var ex = ent.row(ts);
       if (ex && (String(ex[E.type]) !== 'Expense' || !same_(ex[E.obj], obj) || num_(ex[E.realCost]) !== amount ||
-          String(ex[E.pay]) !== pay || String(ex[E.author]) !== row[E.author])) {
+          !(String(ex[E.pay]) === pay || (mainSafe && oldMainSafe_(ex[E.pay], ex[E.comment]))) || String(ex[E.author]) !== row[E.author])) {
         throw apiError_('ts_collision', 'The sheet already has a different line with this id. Nothing was written.');
       }
       if (!ex) appendEntries_(ent, [row]);
@@ -2341,10 +2346,11 @@ var UIAPI = (function () {
       assertCashRight_(me);
       var author = me.author || me.username, day = dateOnly_(at);
       // owner 02/12: the cash comes from the reception safe; "Main safe" ticked = from the owner's safe (comment, alert)
+      if (p.mainSafe === true && !canMainSafe_(me)) throw apiError_('forbidden', 'Main safe: only the owner. Record it from the reception/bar safe, or ask Seb to enter it');
       var main = p.mainSafe === true, note = main ? MAIN_SAFE : '';
       var rows = [
         [day, 'Income', 'Other', 'Cash Supply', '', '', '', amount, author, '', '', '', 'Cash Supply', 'Cash', ts, '', note],
-        [day, 'Expense', 'Other', 'Cash Supply', '', '', '', '', author, '', '', amount, 'Cash Supply', 'Extern Cash', ts2, '', note]
+        [day, 'Expense', 'Other', 'Cash Supply', '', '', '', '', author, '', '', amount, 'Cash Supply', main ? MAIN_SAFE : 'Extern Cash', ts2, '', note]
       ];
       var ent = entries_(), man = manual_();
       rows.forEach(function (r) {

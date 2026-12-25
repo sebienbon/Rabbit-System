@@ -154,8 +154,6 @@ const SCREENS = {
         'Siapa dan kenapa', 'Selalu tulis siapa dan kenapa (misalnya: kembalian untuk Elias, kamar 3).'],
       [sec('Cash supply'), 'Cash supply', 'Cash taken from the reception/bar safe and put in the box, for change. A mistake: a manager deletes it and records it again.',
         'Cash supply', 'Uang yang diambil dari brankas resepsi/bar dan dimasukkan ke kotak, untuk kembalian. Salah: manajer menghapus dan mencatat ulang.'],
-      ['#supMain', 'Main safe', 'Only when Seb gave the cash from his own safe (the reception/bar safe was empty): tick it. Seb gets an email each time.',
-        'Brankas utama', 'Hanya kalau Seb memberi uang dari brankasnya sendiri (brankas resepsi/bar kosong): centang. Seb mendapat email setiap kali.'],
       ['#kbCard', 'Kasbon', 'Advance on salary, in cash from the *reception/bar safe*. From the *15th* of the month, up to the limit per person (Rp 800.000 now). The person on shift may give one to himself. From the safe; another way to pay only by Seb or a manager.\nNeeds the Internet: the limit is checked on the sheet.',
         'Kasbon', 'Uang muka gaji, tunai dari *brankas resepsi/bar*. Mulai tanggal *15*, sampai batas per orang (sekarang Rp 800.000). Yang sedang shift boleh memberi kasbon ke dirinya sendiri. Dari brankas; cara bayar lain hanya oleh Seb atau manajer.\nPerlu internet: batasnya dicek di sheet.'],
       ['#kbStaff', 'Who and how much', 'Choose the person: the list shows how much each one can still receive this month. Then the amount, and *Give kasbon*.',

@@ -49,7 +49,7 @@ export async function renderKasbon(el, d) {
         <span class="moneybox"><span class="cur">Rp</span><input id="kbAmount" inputmode="numeric" autocomplete="off" value="${f.amount ? money(f.amount) : ''}"></span></label>
       <fieldset class="field"><legend>Paid with</legend>
         <div class="pays">${pays.map(p => { const off = p !== 'Extern Cash' && !st.otherPays; return `<button type="button" class="pay${f.pay === p ? ' on' : ''}" data-kbpay="${esc(p)}" aria-pressed="${f.pay === p}"${off ? ' disabled title="Ask the boss (Seb or a manager)"' : ''}>${esc(PAY_NAME[p] || p)}</button>`; }).join('')}</div>
-        ${st.otherPays ? '' : '<p class="muted small">Main safe, cash or transfer: ask the boss (Seb or a manager).</p>'}
+        ${st.otherPays ? '' : '<p class="muted small">Cash or transfer: ask the boss (Seb or a manager).</p>'}
       </fieldset>
       <label class="field"><span>Note <span class="reqif">optional</span></span><input id="kbNote" maxlength="120" value="${esc(f.note)}"></label>
       ${kb.confirm ? `<div class="inline warn"><span>Give Rp ${money(f.amount)} to ${esc(f.staff)}${person && person.self ? ' (yourself)' : ''} ${f.pay === 'Extern Cash' ? 'from the reception/bar safe? Write a voucher (bon) with the date, the name and the amount; ' + (person && person.self ? 'sign it' : 'both of you sign it') + ' and put it in the safe.' : 'paid with ' + esc(PAY_NAME[f.pay] || f.pay) + '?'}</span>
