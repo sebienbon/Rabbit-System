@@ -50,10 +50,16 @@ const expenseLabel = obj => (expenseItems.find(x => x.object === obj) || EXPENSE
 export function newCart() { return { guests: [], items: [], payment: null, comment: '' }; }
 export const cartBusy = ui => !!(ui.cart && (ui.cart.items.length || ui.cart.guests.length));
 
+/** Owner 25/12: a bill written "Booking <id>" (booking made with no name) is shown with the name Beds24 has now,
+ *  "Lisa (Booking 98096509)", and found by it. Display only: the lines keep their guest. */
+let guestNames = {};
+export const guestLabel = g => (guestNames[g] ? `${guestNames[g]} (${g})` : g);
+
 /** Shared data for one render. */
 async function load(ctx) {
-  const [lines, rawCatalog, payments, guestList, gear, expenses, features] = await Promise.all([
-    ledgerView(), db.get('catalog'), db.get('payments'), db.get('guests'), gearView(), db.get('expenses'), db.get('features')]);
+  const [lines, rawCatalog, payments, guestList, gear, expenses, features, gNames] = await Promise.all([
+    ledgerView(), db.get('catalog'), db.get('payments'), db.get('guests'), gearView(), db.get('expenses'), db.get('features'), db.get('guestNames')]);
+  guestNames = gNames || {};
   const catalog = await catalogWithPending(rawCatalog); // tours edited here show at once
   expenseItems = expenseButtons(expenses);
   const names = new Map();
@@ -195,7 +201,7 @@ function renderSell(root, d) {
   };
 
   const renderGuests = () => {
-    boxEl.innerHTML = cart.guests.map((g, i) => `<span class="chip">${esc(g)}<button type="button" data-grm="${i}" aria-label="Remove ${esc(g)}">×</button></span>`).join('') +
+    boxEl.innerHTML = cart.guests.map((g, i) => `<span class="chip">${esc(guestLabel(g))}<button type="button" data-grm="${i}" aria-label="Remove ${esc(g)}">×</button></span>`).join('') +
       `<input id="guestIn" autocomplete="off" placeholder="${cart.guests.length ? 'Add another guest' : 'Type a name'}" aria-controls="guestSug">`;
     const inp = boxEl.querySelector('#guestIn');
     inp.addEventListener('input', () => suggest(inp.value));
@@ -209,12 +215,12 @@ function renderSell(root, d) {
   const suggest = q => {
     const n = norm(q);
     if (!n) { sugEl.hidden = true; return; }
-    const hits = d.guests.filter(g => norm(g).includes(n) && !cart.guests.includes(g))
+    const hits = d.guests.filter(g => norm(guestLabel(g)).includes(n) && !cart.guests.includes(g))
       .sort((a, b) => (norm(a).startsWith(n) ? 0 : 1) - (norm(b).startsWith(n) ? 0 : 1) || a.localeCompare(b)).slice(0, 8);
     const exact = hits.some(g => norm(g) === n);
     sugEl.innerHTML = hits.map(g => {
       const u = d.unpaid.get(g);
-      return `<li><button type="button" data-sug="${esc(g)}">${esc(g)}${u ? `<span class="owes">owes Rp ${money(u.total)}</span>` : ''}</button></li>`;
+      return `<li><button type="button" data-sug="${esc(g)}">${esc(guestLabel(g))}${u ? `<span class="owes">owes Rp ${money(u.total)}</span>` : ''}</button></li>`;
     }).join('') + (exact ? '' : `<li><button type="button" class="newguest" data-sug="${esc(q.trim())}">New guest: “${esc(q.trim())}”</button></li>`);
     sugEl.hidden = false;
   };
@@ -655,7 +661,7 @@ function billRow(u, opt = {}) {
     : opt.when === 'tomorrow' ? '<span class="cotag tomorrow">Check-out tomorrow</span>'
     : opt.dep ? `<span class="muted small">until ${ddmm(opt.dep)}</span>` : '';
   return `<li class="${opt.outside ? 'co-outside' : opt.when ? 'co-' + opt.when : ''}"><button type="button" data-open="${esc(u.guest)}">
-    <span><b class="gname">${esc(u.guest)}</b>${u.noShow ? ' ' + NOSHOW_BADGE : ''}${/volunteer/i.test(opt.house || '') ? ' <span class="cotag vol">Volunteer</span>' : ''} ${tag}<small>${opt.room ? esc(opt.room) + ' · ' : ''}${u.count} item${u.count > 1 ? 's' : ''} since ${lineDay(u.oldest)}</small></span>
+    <span><b class="gname">${esc(guestLabel(u.guest))}</b>${u.noShow ? ' ' + NOSHOW_BADGE : ''}${/volunteer/i.test(opt.house || '') ? ' <span class="cotag vol">Volunteer</span>' : ''} ${tag}<small>${opt.room ? esc(opt.room) + ' · ' : ''}${u.count} item${u.count > 1 ? 's' : ''} since ${lineDay(u.oldest)}</small></span>
     <span class="owes">Rp ${money(u.total)}</span></button></li>`;
 }
 
@@ -664,10 +670,10 @@ function billList(d) {
     const q = norm(d.ui.billQuery);
     let body;
     if (q) {
-      const hits = d.guests.filter(g => norm(g).includes(q)).sort((a, b) => a.localeCompare(b)).slice(0, 30);
+      const hits = d.guests.filter(g => norm(guestLabel(g)).includes(q)).sort((a, b) => guestLabel(a).localeCompare(guestLabel(b))).slice(0, 30);
       body = hits.length ? `<ul class="glist">${hits.map(g => {
         const u = d.unpaid.get(g);
-        return `<li><button type="button" data-open="${esc(g)}"><span>${esc(g)}${u && u.noShow ? ' ' + NOSHOW_BADGE : ''}</span>${u ? `<span class="owes">owes Rp ${money(u.total)}</span>` : ''}</button></li>`;
+        return `<li><button type="button" data-open="${esc(g)}"><span>${esc(guestLabel(g))}${u && u.noShow ? ' ' + NOSHOW_BADGE : ''}</span>${u ? `<span class="owes">owes Rp ${money(u.total)}</span>` : ''}</button></li>`;
       }).join('')}</ul>` : '<p class="muted">No guest with that name.</p>';
     } else {
       const list = [...d.unpaid.values()].sort((a, b) => (a.oldest < b.oldest ? -1 : 1));
@@ -709,7 +715,7 @@ function renderBill(root, d, guest) {
   const selTotal = () => unpaid.filter(l => ui.billSel.has(l.ts)).reduce((s, l) => s + (l.total || 0), 0);
   root.innerHTML = `<section class="card bill">
     <button type="button" class="link back" data-back>All bills</button>
-    <h2>${esc(guest)}</h2>
+    <h2>${esc(guestLabel(guest))}</h2>
     ${unpaid.length && !cashRight(d.user, d.shift) ? '<p class="muted">Only the person on shift or a manager can record a payment.</p>' : ''}
     ${unpaid.length && cashRight(d.user, d.shift) ? `<form id="payForm">
       <h3 class="sub">To pay ${helpTip('How to record a payment', PAY_RULES)}</h3>

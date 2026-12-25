@@ -240,6 +240,26 @@ var B24 = (function () {
     return { sheet: s, lines: lines, last: dataLast };
   }
   function isRoom_(l) { return l.type === 'Income' && l.sub === 'Room'; }
+  var PH_PROP = 'B24_PLACEHOLDER_NAMES';
+  /** {"Booking <id>": name in Beds24} for every bill still written under a placeholder; an older name is kept when the
+   *  booking is outside this run's window, a placeholder no longer in Entries is dropped. */
+  function savePlaceholderNames_(ent, realNames) {
+    var props = PropertiesService.getScriptProperties(), old = {};
+    try { old = JSON.parse(props.getProperty(PH_PROP) || '{}') || {}; } catch (e) { old = {}; }
+    var out = {};
+    ent.lines.forEach(function (l) {
+      var m = /^Booking (\d+)$/.exec(l.guest);
+      if (!m) return;
+      var name = realNames[m[1]] || old[l.guest];
+      if (name) out[l.guest] = name;
+    });
+    var json = JSON.stringify(out);
+    if (json !== (props.getProperty(PH_PROP) || '{}')) props.setProperty(PH_PROP, json);
+  }
+  /** For the reception's pull: the names to show next to the "Booking <id>" bills. */
+  function placeholderNames() {
+    try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(PH_PROP) || '{}') || {}; } catch (e) { return {}; }
+  }
   /** Row number in Entries Manual of the line with this timestamp (column Q), or 0. */
   var manualTs_ = null;
   function manualRow_(ts) {
@@ -340,6 +360,7 @@ var B24 = (function () {
         }
       });
 
+    var realNames = {}; // booking id → its name in Beds24 now (for the bills written "Booking <id>": placeholderNames)
     Object.keys(books).forEach(function (id) {
       var b = books[id], guest = guestName_(b), room = roomName_(b);
       var mine = ent.lines.filter(function (l) { return isRoom_(l) && l.bookId === id; });
@@ -381,6 +402,8 @@ var B24 = (function () {
         }
         l.guest = guest;
       });
+
+      if (!/^Booking \d+$/.test(guest)) realNames[id] = guest;
 
       // 2. Beds24 → Entries, and checks on lines sent from the reception
       payments_(b).forEach(function (i) {
@@ -464,6 +487,10 @@ var B24 = (function () {
         issues.push([id, guest, 'More paid than charged', String(-due)]);
       }
     });
+
+    // Bills written "Booking <id>" (a booking made with no name, owner 25/12): the reception shows the name Beds24
+    // has now, "Lisa (Booking 98096509)". Display only: nothing is renamed in the sheet nor in the POS.
+    if (live) savePlaceholderNames_(ent, realNames);
 
     if (live) writeRows_(ent, newRows);
     report_(live, plan, issues, ctl, live ? imported : []);
@@ -677,7 +704,7 @@ var B24 = (function () {
     if (!b || String(b.lastNight) !== String(lastNight)) throw new Error('Beds24 did not shorten booking ' + bookId + ': ' + JSON.stringify(r).slice(0, 200));
     return b;
   }
-  return { run: run, setup: setup, arrivals: arrivals, house: house, units: units,
+  return { run: run, placeholderNames: placeholderNames, setup: setup, arrivals: arrivals, house: house, units: units,
     booking: booking, offer: offer, roomNights: roomNights, create: create, charges: charges, addCharge: addCharge, moveRoom: moveRoom, shorten: shorten };
 })();
 

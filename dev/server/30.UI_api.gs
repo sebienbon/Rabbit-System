@@ -555,6 +555,8 @@ var UIAPI = (function () {
       expenses: readExpenseItems_(),
       partnerLabels: partnerLabelsOut_(),
       guests: readGuests_(),
+      // owner 25/12: a bill written "Booking <id>" (booking made with no name) shows the name Beds24 has now (display only)
+      guestNames: typeof B24 !== 'undefined' && B24.placeholderNames ? B24.placeholderNames() : {},
       shift: shiftState_(),
       lines: readLines_(ent),
       cashbox: readCashbox_(),

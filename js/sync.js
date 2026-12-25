@@ -151,6 +151,7 @@ async function doPull(opts = {}) {
       ['kv', 'put', r.expenses || [], 'expenses'],
       ['kv', 'put', r.partnerLabels || null, 'partnerLabels'],
       ['kv', 'put', r.guests, 'guests'],
+      ['kv', 'put', r.guestNames || {}, 'guestNames'], // "Booking <id>" → its name in Beds24 now (display only, owner 25/12)
       ['kv', 'put', r.lines || [], 'lines'],
       ['kv', 'put', r.cashbox || [], 'cashbox'],
       ['kv', 'put', r.partners || { items: [], lines: [] }, 'partners'],

@@ -12,9 +12,9 @@ const HEAD = ['Date', 'Category', 'Sub-category', 'object', 'Qty', 'Auto price p
   'Theorical cost per unit', 'Theorical cost', 'Real cost (if different)', 'Guest', 'Payment Type', 'Time stamp', 'month correction', 'Comment',
   'Pouchnation time', 'Status', 'Seller', 'Booking', 'Line'];
 
-function setup(bookings) {
+function setup(bookings, extra = {}) {
   const da = [['']]; ['Cash', 'Credit / Debit Card', 'Transfer/Others', 'Unpaid'].forEach((p, i) => { da[i + 1] = []; da[i + 1][16] = p; });
-  const env = makeEnv({ sheets: { 'Entries': [HEAD], 'Entries Manual': [HEAD.slice(0, 18)], 'Data activities': da } });
+  const env = makeEnv({ sheets: Object.assign({ 'Entries': [HEAD], 'Entries Manual': [HEAD.slice(0, 18)], 'Data activities': da }, extra) });
   Object.assign(env.props, { B24_API_KEY: 'k', B24_PROP_KEY: 'p', B24_LIVE: 'yes', B24_START: '2020-01-01' });
   env.ctx.UrlFetchApp = { fetch: (url, opt) => {
     const body = JSON.parse(opt.payload), fn = url.split('/').pop();
@@ -158,4 +158,31 @@ test('owner 14/12: a room line put on another bill at the desk (bill_move) is no
   data[i][12] = 'Clara moreau'; data[i][16] = 'From Beds24: still to pay · moved from Lucy anne harper';
   env.ctx.B24.run();
   assert.deepStrictEqual(rows(env).map(x => [x[12], x[13]]), [['Clara moreau', 'Unpaid']]);
+});
+
+test('owner 25/12: a booking made with no name ("Booking <id>"): the name Beds24 has now is kept for the display, nothing renamed', () => {
+  const b = booking('98096509', '', 'Pillow Room', 277020, [pay('901', 277020, 'Credit / Debit Card')]);
+  const other = booking('98096510', '', 'Bola Bola', 100000);
+  const env = setup([b, other]);
+  env.ctx.B24.run();
+  const posRow = ts => { const r = []; r[0] = '25/12/2026'; r[1] = 'Income'; r[2] = 'Service'; r[3] = 'Restaurant'; r[7] = 75000;
+    r[8] = 'Bar POS'; r[12] = 'Booking 98096509'; r[13] = 'Unpaid'; r[14] = ts; r[16] = 'Tempeh Schnitzel · Bar POS bill #57 (open)'; return r; };
+  env.book['Entries'].data.push(posRow('20261225202800439'));
+  env.ctx.B24.run();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(env.ctx.B24.placeholderNames())), {}, 'no name in Beds24 yet: nothing to show');
+  const before = JSON.stringify(env.book['Entries'].data);
+  b.guestFirstName = 'Lisa';                                          // the desk types the name in Beds24 afterwards
+  env.ctx.B24.run();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(env.ctx.B24.placeholderNames())), { 'Booking 98096509': 'Lisa' });
+  assert.ok(rows(env).filter(r => r[14] === '20261225202800439' || r[13] === 'Credit / Debit Card').every(r => r[12] === 'Booking 98096509'), 'the rows keep their guest');
+  assert.strictEqual(JSON.stringify(env.book['Entries'].data).includes('"Lisa"'), false, 'nothing written as Lisa in the sheet');
+  assert.ok(before.length > 0);
+  // the booking leaves the sync window: the name stays known while its bills are there
+  env.ctx.UrlFetchApp = { fetch: () => ({ getResponseCode: () => 200, getContentText: () => '[]' }) };
+  env.ctx.B24.run();
+  assert.strictEqual(env.ctx.B24.placeholderNames()['Booking 98096509'], 'Lisa');
+  // its bills gone from Entries: forgotten
+  env.book['Entries'].data = env.book['Entries'].data.filter((r, k) => k === 0 || r[12] !== 'Booking 98096509');
+  env.ctx.B24.run();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(env.ctx.B24.placeholderNames())), {});
 });
