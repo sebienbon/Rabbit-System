@@ -1042,3 +1042,8 @@ details.bfold[open] > summary .bgroup::after { transform: rotate(90deg); }
 .btot .bad-t { color: #b91c1c; font-weight: 700; }
 .bnothing { margin-top: 10px; }
 @media (max-width: 860px) { .billgrid { grid-template-columns: 1fr; } .billphoto { position: static; } }
+/* owner 26/12: from 11:00, the guests leaving today not marked Out (checkindesk.js coPanel) */
+.ci .cotodo { margin: 10px 0; }
+.ci .cotodo .cilist li { gap: 8px; flex-wrap: wrap; }
+.ci .cotodo .cochoice { display: flex; gap: 6px; flex-wrap: wrap; }
+.ci .cotodo .cogo { margin: 6px 0 0; font-weight: 600; color: var(--ink); background: #fff; border-radius: var(--radius-sm); padding: 6px 10px; }

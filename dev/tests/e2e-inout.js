@@ -39,6 +39,8 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
       require('./ci-menu')(desk); await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
       desk.on('pageerror', e => errors.push(tag + ': ' + e.message));
       desk.on('dialog', d => d.accept());
+      // owner 26/12: before 11:00 (hostel time) no check-out box; the steps below start at 10:00
+      await desk.clock.setFixedTime(new Date(T + 'T10:00:00+08:00'));
       await desk.goto(base);
       if (tag === 'pc') {
         await desk.fill('#u', 'boss'); await desk.fill('#p', 'boss123'); await desk.check('#reg'); await desk.click('button.primary'); await desk.click('button.primary');
@@ -85,7 +87,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         assert.strictEqual(srv.env.book['CI_Moves'].data.length, 1, 'cancelled: nothing written');
         desk.on('dialog', d => d.accept());
         step('Out with an unpaid bill: red "Owes", and Out asks first (cancel = nothing written)');
-        assert.strictEqual(await desk.locator('[data-hk="out"]').count(), 2);
+        assert.strictEqual(await desk.locator('.citoday [data-hk="out"]').count(), 2);
         assert.strictEqual(await desk.locator('[data-hk="in"]').count(), 1);
         await desk.waitForSelector('text=Passion');
         step('Check-in tab: 2 guests leaving (one in Passion), 1 arriving, each with its button');
@@ -103,6 +105,23 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.click('[data-hk="out"][data-undo]');
         await desk.waitForFunction(() => document.querySelectorAll('[data-hk="out"]:not([data-undo])').length === 2);
         step('Undo puts the Out button back');
+        assert.strictEqual(await desk.locator('.cotodo').count(), 0, 'no check-out box before 11:00');
+        await desk.clock.setFixedTime(new Date(T + 'T11:05:00+08:00'));
+        await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell'); await desk.click('[data-tab="checkin"]');
+        await desk.waitForSelector('.cotodo');
+        assert.match(await desk.textContent('.cotodo'), /Check-out time \(11:00\) has passed · 2 guests not marked as left[\s\S]*Calum Hull-Flower[\s\S]*Sophie James[\s\S]*Owes Rp 40[.,]000/);
+        const calum = await desk.getAttribute('.cotodo li:has-text("Calum") [data-hk="out"]', 'data-id');
+        await desk.click(`.cotodo [data-cosee="${calum}"]`);
+        await desk.waitForSelector('.cotodo .cogo');
+        assert.match(await desk.textContent('.cotodo li:has-text("Calum")'), /Please go to .+ and ask the guest to free the room \(check-out was at 11:00\), or to extend the stay/);
+        assert.strictEqual(await desk.locator('.cotodo li:has-text("Calum") [data-ex]').count(), 1, 'Still here · Extend?');
+        await desk.screenshot({ path: shots + '/checkout-11h.png', fullPage: true });
+        await desk.click(`.cotodo [data-hk="out"][data-id="${calum}"]`);
+        await desk.waitForFunction(() => /1 guest not marked/.test(document.querySelector('.cotodo')?.textContent || ''));
+        assert.deepStrictEqual(srv.env.book['CI_Moves'].data.slice(-1).map(r => [r[1], r[2]]), [['out', calum]]);
+        await desk.click('.cotodo li:has-text("Sophie") [data-ex]');
+        await desk.waitForSelector('.ciex');
+        step('from 11:00: a box for each guest not marked Out: Already checked out (= Out) · Still here · Extend? · Not seen the guest yet (go to the room)');
         assert.ok(await desk.locator('[data-book="96026082"]').count(), 'Start check-in still there');
       } else {
         await desk.screenshot({ path: shots + '/inout-phone.png' });
