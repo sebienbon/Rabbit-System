@@ -218,4 +218,8 @@ var MONTHEND = (function () {
 /** Run once from the editor: creates the tab UI_MonthEnd and the daily trigger of the e-mail of the 2nd. */
 function ME_setup() { var r = MONTHEND.setup(); Logger.log(r); return r; }
 /** Daily trigger (~08:00 WITA): the 2nd of the month, e-mails Seb what was done for the month just closed. */
-function ME_morningMail() { var r = MONTHEND.morningMail(); Logger.log(r); return r; }
+function ME_morningMail() {
+  // owner 26/12: the balances of the tab Comptes carried to the new month (41.Accounts.gs), 1st to 15th
+  if (typeof ACCOUNTS !== 'undefined') Logger.log(ACCOUNTS.morning());
+  var r = MONTHEND.morningMail(); Logger.log(r); return r;
+}
