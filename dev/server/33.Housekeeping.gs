@@ -41,7 +41,7 @@ var HK = (function () {
   var MOVES = 'CI_Moves', UNITS = 'Units', GUESTS = 'CI_Guests';
   var MOVES_HEAD = ['At', 'Type', 'Booking id', 'Guest', 'Room', 'Unit', 'By', 'Day'];
   var UNITS_HEAD = ['Room id', 'Unit id', 'Beds24 room', 'Beds24 unit', 'Staff App room', 'Note'];
-  var CHECKOUT_HOUR = 14;
+  var CHECKOUT_HOUR = 11; // owner 26/12: check-out is at 11:00 (14:00 is the check-in); after it an unmarked departure is 'checked_out_auto' for the Staff App
   var WA_TEMPLATE = 'rt_stay_cleaning', WA_LANG = { en: 'en', id: 'id', fr: 'fr', es: 'es', zh: 'zh_CN' };
   var WA_AUTO = 'WhatsApp (auto)';
   var CACHE_S = 120;
