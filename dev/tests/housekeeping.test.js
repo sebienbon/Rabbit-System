@@ -76,7 +76,7 @@ test('feed for the Staff App: needs the key, no personal data, statuses follow t
   assert.deepStrictEqual(f.arrivals.map(a => [a.guest, a.room, a.unit, a.status]), [['Ben In', 'Bola Bola', '2', 'expected']]);
   assert.deepStrictEqual(f.stays.map(a => [a.guest, a.room, a.since]), [['Cleo Stay', 'Tree House', YEST]]);
   assert.strictEqual(f.departures[0].unit, 'Passion');
-  assert.strictEqual(f.departures[0].status, HOUR >= 14 ? 'checked_out_auto' : 'expected', 'not tapped: gone by itself from 14:00');
+  assert.strictEqual(f.departures[0].status, HOUR >= 12 ? 'checked_out_auto' : 'expected', 'not tapped: gone by itself from 12:00');
   env.call({ action: 'hk_mark', token, bookId: '1', type: 'out' });
   env.call({ action: 'hk_mark', token, bookId: '2', type: 'in' });
   f = env.call({ action: 'hk_moves', key, date: TODAY });

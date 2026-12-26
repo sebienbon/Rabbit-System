@@ -41,7 +41,10 @@ var HK = (function () {
   var MOVES = 'CI_Moves', UNITS = 'Units', GUESTS = 'CI_Guests';
   var MOVES_HEAD = ['At', 'Type', 'Booking id', 'Guest', 'Room', 'Unit', 'By', 'Day'];
   var UNITS_HEAD = ['Room id', 'Unit id', 'Beds24 room', 'Beds24 unit', 'Staff App room', 'Note'];
-  var CHECKOUT_HOUR = 11; // owner 26/12: check-out is at 11:00 (14:00 is the check-in); after it an unmarked departure is 'checked_out_auto' for the Staff App
+  var CHECKOUT_HOUR = 11; // owner 26/12: check-out is at 11:00 (14:00 is the check-in): "check-out time has passed" at the desk
+  // owner 26/12 (later): telling the housekeeping to clean at 11:00 is too soon (a guest out of the room may come back for
+  // his bags): an unmarked departure becomes 'checked_out_auto' for the Staff App only from 12:00.
+  var AUTO_OUT_HOUR = 12;
   var WA_TEMPLATE = 'rt_stay_cleaning', WA_LANG = { en: 'en', id: 'id', fr: 'fr', es: 'es', zh: 'zh_CN' };
   var WA_AUTO = 'WhatsApp (auto)';
   var CACHE_S = 120;
@@ -525,7 +528,7 @@ var HK = (function () {
   // ---------- Staff App ----------
   function feed_(dayStr) {
     var now = new Date(), today = ymd_(now), list = house_(dayStr, false), marks = marks_(dayStr), map = unitMap_();
-    var late = dayStr < today || (dayStr === today && hour_(now) >= CHECKOUT_HOUR);
+    var late = dayStr < today || (dayStr === today && hour_(now) >= AUTO_OUT_HOUR);
     var out = { date: dayStr, generatedAt: now.toISOString(), checkoutHour: CHECKOUT_HOUR, arrivals: [], departures: [], stays: [], units: rooms_(map) };
     list.forEach(function (b) {
       var p = place_(b, map), x = { bookId: b.bookId, guest: b.name, room: p.room, unit: String(p.unit), guests: b.guests };
