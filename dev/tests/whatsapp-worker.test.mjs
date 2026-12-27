@@ -84,3 +84,24 @@ test('room message (owner 19/12): an interactive button RBK.… is a room tap; a
   assert.strictEqual(roomTap(ev('interactive', { type: 'button_reply', button_reply: { id: 'other' } })), null);
   assert.strictEqual(roomTap(ev('text', null)), null);
 });
+
+test('normal messages and answers from the phone go to the reception (owner 27/12); reactions and the robot\'s own events do not', async () => {
+  const { deskMessage, messageText } = await import('../../bridge/whatsapp-worker.js');
+  const inb = m => ({ type: 'whatsapp.inbound_message.received', whatsappInboundMessage: { id: 'w1', wamid: 'wamid.1', from: '+33611', to: '+62', sendTime: '2026-12-27T01:00:00.000Z', customerProfile: { name: 'Eva' }, ...m } });
+  const echo = m => ({ type: 'whatsapp.smb.message.echoes', whatsappMessage: { id: 'e1', wamid: 'wamid.2', from: '+62', to: '+33611', sendTime: '2026-12-27T01:03:00.000Z', type: 'text', text: { body: 'Yes' }, ...m } });
+  assert.deepStrictEqual(deskMessage(inb({ type: 'text', text: { body: 'Hello' } })), { kind: 'in', id: 'wamid.1', contact: '+33611', name: 'Eva', at: '2026-12-27T01:00:00.000Z', text: 'Hello' });
+  assert.deepStrictEqual(deskMessage(echo({})), { kind: 'out', id: 'wamid.2', contact: '+33611', name: '', at: '2026-12-27T01:03:00.000Z', text: 'Yes' });
+  assert.strictEqual(deskMessage(inb({ from: undefined, fromUserId: 'US.12345', type: 'text', text: { body: 'x' } })).contact, 'US.12345');
+  assert.strictEqual(deskMessage(inb({ type: 'reaction', reaction: { emoji: '👍' } })), null);
+  assert.strictEqual(messageText({ type: 'image', image: { caption: 'my bed' } }), '[Photo: see the reception phone] my bed');
+  assert.strictEqual(messageText({ type: 'audio', audio: {} }), '[Voice message: see the reception phone]');
+  assert.strictEqual(deskMessage({ type: 'whatsapp.message.updated', whatsappMessage: { id: 'y', type: 'text', status: 'delivered' } }), null);
+  assert.strictEqual(deskMessage({ type: 'whatsapp.message.updated', whatsappMessage: { id: 'y', type: 'text', status: 'failed', errorMessage: 'no' } }).kind, 'failed');
+  const calls = []; let ok = true;
+  globalThis.fetch = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return new Response(JSON.stringify(ok ? { ok: true, added: 1 } : { ok: false })); };
+  const env = { GAS_URL: 'https://script.google.com/x', GAS_SECRET: 'gs' };
+  const post = e => worker.fetch(new Request('https://w', { method: 'POST', body: JSON.stringify(e) }), env);
+  assert.strictEqual((await post(inbound('Hi, is the kitchen open?'))).status, 200);
+  assert.deepStrictEqual([calls.length, calls[0].body.action, calls[0].body.secret, calls[0].body.kind], [1, 'msg_wa_in', 'gs', 'in']);
+  ok = false; assert.strictEqual((await post(echo({}))).status, 502, 'the sheet is down: YCloud tries again');
+});

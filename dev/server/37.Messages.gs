@@ -33,15 +33,23 @@
  * the answers written in Gmail in a kept conversation come too. An email conversation is 'm' + the Gmail thread id in
  * the column 'Booking id', channel 'email'. An answer written at the desk waits in MAIL_OUTBOX (row id 'out-…') until
  * the mailbox script sends it from the hostel address (within 5 minutes) and gives back its Gmail id.
- * WhatsApp is not here: the desk answers it on the reception phone (a line says it at the top of the window).
+ *
+ * WhatsApp (owner 27/12): the small robot on Cloudflare (bridge/whatsapp-worker.js) passes every message a person writes
+ * to the reception's number: msg_wa_in {secret, kind, id, contact, name, at, text} (secret = CI_WA_SECRET).
+ *   kind 'in' = from the guest · 'out' = answered on the reception phone (no name: 'Phone') · 'failed' = not delivered.
+ * A conversation is 'w' + the phone digits (or 'wu' + the WhatsApp user id when the number is hidden), channel
+ * 'whatsapp', and its address is in the column 'Email'. An answer from the desk goes at once by YCloud (WA_YCLOUD_KEY,
+ * from CI_WA_NUMBER), only within 24 h of the guest's last message (WhatsApp's rule); after that: the reception phone.
+ * OFF until the script property MSG_WA_LIVE = yes: nothing is written, and the desk screen stays as it was.
+ * "No answer needed" (msg_noanswer, every channel): kept with the name and the time, for the answer-time count.
  */
 var MESSAGES = (function () {
   var BASE = 'https://beds24.com/api/v2';
   var TZ = 'Asia/Singapore';               // hostel time (UTC+8), as 35.Safe.gs
   var SHEET = 'UI_Messages';
   var HEAD = ['Message id', 'Booking id', 'Time', 'From', 'Message', 'Read in Beds24', 'Guest', 'Channel', 'Room id',
-    'Arrival', 'Departure', 'Seen at', 'Seen by', 'Sent by', 'AI suggestions', 'Email'];
-  var C = { id: 0, book: 1, time: 2, from: 3, text: 4, read: 5, guest: 6, channel: 7, room: 8, arr: 9, dep: 10, seenAt: 11, seenBy: 12, by: 13, ai: 14, email: 15 };
+    'Arrival', 'Departure', 'Seen at', 'Seen by', 'Sent by', 'AI suggestions', 'Email', 'No answer at', 'No answer by'];
+  var C = { id: 0, book: 1, time: 2, from: 3, text: 4, read: 5, guest: 6, channel: 7, room: 8, arr: 9, dep: 10, seenAt: 11, seenBy: 12, by: 13, ai: 14, email: 15, noAt: 16, noBy: 17 };
   // Email conversations the desk said are not from a guest (owner 12/12): one row each, never deleted by the app.
   // To bring one back, delete its row in this tab.
   var NOT_GUEST = 'UI_MailNotGuest', NOT_GUEST_HEAD = ['Time', 'Conversation', 'Email', 'By'];
@@ -50,10 +58,15 @@ var MESSAGES = (function () {
   var DAYS = 7;          // read in Beds24: the messages of the last 7 days
   var SHOW_DAYS = 14;    // shown at the desk: conversations with a message in the last 14 days
   var MAX_THREADS = 40, MAX_PER_THREAD = 12, MAX_TEXT = 1500;
-  var THREAD_RE = /^(\d{1,12}|m[0-9a-f]{8,24})$/;     // a Beds24 booking id, or 'm' + a Gmail thread id
+  var THREAD_RE = /^(\d{1,12}|m[0-9a-f]{8,24}|w\d{6,16}|wu[A-Za-z0-9]{4,140})$/;   // a Beds24 booking id, 'm' + a Gmail thread id, 'w' + a WhatsApp contact
   var GMAIL_ID = /^[0-9a-f]{8,24}$/;
   var MAIL = { maxIn: 60, maxOut: 20, perDay: 40 };
   function isMail_(b) { return /^m/.test(String(b)); }
+  function isWa_(b) { return /^w/.test(String(b)); }
+  var WA_WINDOW = 24 * 3600000;   // WhatsApp: a free text can be sent only 24 h after the guest's last message
+  function waOn_() { return String(props_().getProperty('MSG_WA_LIVE') || '').toLowerCase() === 'yes'; }
+  /** A row with every column (the last ones are often empty). */
+  function full_(r) { r = r.slice(); while (r.length < HEAD.length) r.push(''); return r; }
 
   var clock_ = function () { return new Date(); };
   var fetch_ = function (url, opt) { return UrlFetchApp.fetch(url, opt); };   // tests replace it
@@ -164,7 +177,7 @@ var MESSAGES = (function () {
         safe_(k ? k[C.guest] : (b.guest || '')), k ? k[C.channel] : (b.channel || ''), k ? k[C.room] : (b.room || ''),
         k ? k[C.arr] : (b.arr || ''), k ? k[C.dep] : (b.dep || ''), '', '', '', '', ''];
     });
-    if (add.length) s.getRange(s.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add);
+    if (add.length) s.getRange(s.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add.map(full_));
     props_().setProperty('MSG_LAST_POLL', clock_().toISOString());
     var ai = suggestNew_(), cleaned = cleanup_(), price = priceDaily_(), review = reviewMonthly_();
     return add.length + ' new message(s), ' + msgs.length + ' read in Beds24' + ai + cleaned + price + review;
@@ -175,19 +188,24 @@ var MESSAGES = (function () {
   function ymd_(v) { var d = v instanceof Date ? v : null; return d ? Utilities.formatDate(d, TZ, 'yyyy-MM-dd') : String(v || '').slice(0, 10); }
   /** The conversations of the last days, newest first, for every pull. */
   function summary() {
-    var since = clock_().getTime() - SHOW_DAYS * 86400000, by = {}, hidden = notGuest_().threads;
+    var since = clock_().getTime() - SHOW_DAYS * 86400000, by = {}, hidden = notGuest_().threads, wa = waOn_();
     rows_().forEach(function (r) {
       var b = String(r[C.book]);
-      if (hidden[b]) return;
+      if (hidden[b] || (isWa_(b) && !wa)) return;
       (by[b] = by[b] || []).push(r);
     });
     var threads = Object.keys(by).map(function (b) {
       var list = by[b].sort(function (x, y) { return iso_(x[C.time]) < iso_(y[C.time]) ? -1 : 1; });
       var last = list[list.length - 1], first = list[0];
       var isNew = last[C.from] === 'guest' && !last[C.seenAt] && last[C.read] !== true;
+      var waLast = isWa_(b) ? lastGuest_(list) : 0;
       return {
-        bookingId: b, guest: String(first[C.guest] || ''), channel: String(first[C.channel] || ''), roomId: String(first[C.room] || ''),
-        arrival: ymd_(first[C.arr]), departure: ymd_(first[C.dep]), last: iso_(last[C.time]), isNew: isNew,
+        // to answer: the guest wrote last and nobody said "no answer needed"; since = his first message without an answer
+        waiting: last[C.from] === 'guest' && !last[C.noAt] ? iso_(waitingFrom_(list)[C.time]) : '',
+        noAnswer: last[C.from] === 'guest' && last[C.noAt] ? { at: iso_(last[C.noAt]), by: String(last[C.noBy] || '') } : null,
+        wa: isWa_(b), phone: /^w\d/.test(b) ? '+' + b.slice(1) : '', until: waLast ? new Date(waLast + WA_WINDOW).toISOString() : '',
+        bookingId: b, guest: String((isWa_(b) ? last : first)[C.guest] || ''), channel: String(first[C.channel] || ''), roomId: String(first[C.room] || ''),
+        arrival: ymd_((isWa_(b) ? last : first)[C.arr]), departure: ymd_((isWa_(b) ? last : first)[C.dep]), last: iso_(last[C.time]), isNew: isNew,
         newIds: isNew ? list.filter(function (r) { return r[C.from] === 'guest' && !r[C.seenAt] && r[C.read] !== true; }).map(function (r) { return String(r[C.id]); }) : [],
         seen: last[C.seenAt] ? { at: iso_(last[C.seenAt]), by: String(last[C.seenBy] || '') } : null,
         mail: isMail_(b), email: isMail_(b) ? String(first[C.email] || '') : '',
@@ -198,12 +216,25 @@ var MESSAGES = (function () {
         })
       };
     }).filter(function (t) { return new Date(t.last).getTime() >= since; })
-      .sort(function (x, y) { return x.last < y.last ? 1 : -1; }).slice(0, MAX_THREADS);
+      .sort(function (x, y) { return x.last < y.last ? 1 : -1; });
+    // the newest of each side: many WhatsApp conversations never push a booking message out of the list
+    var nWa = 0, nOther = 0;
+    threads = threads.filter(function (t) { return (t.wa ? ++nWa : ++nOther) <= MAX_THREADS; });
     var p = props_();
     threads.forEach(function (t) { t.suggestions = suggestions_(by[t.bookingId]); });
-    return { on: !!(p.getProperty('MSG_REFRESH') || p.getProperty('MAIL_SECRET')), lastPoll: p.getProperty('MSG_LAST_POLL') || '',
+    return { on: !!(p.getProperty('MSG_REFRESH') || p.getProperty('MAIL_SECRET') || wa), waOn: wa, lastPoll: p.getProperty('MSG_LAST_POLL') || '',
       mailOn: !!p.getProperty('MAIL_SECRET'), mailLastSync: p.getProperty('MAIL_LAST_SYNC') || '',
       newCount: threads.filter(function (t) { return t.isNew; }).length, threads: threads, replies: replies_() };
+  }
+  /** Time (ms) of the guest's last message, 0 when there is none. */
+  function lastGuest_(list) {
+    return list.reduce(function (n, r) { return r[C.from] === 'guest' ? Math.max(n, new Date(iso_(r[C.time])).getTime() || 0) : n; }, 0);
+  }
+  /** The first message of the guest since the last answer (or since "no answer needed"); the list is sorted. */
+  function waitingFrom_(list) {
+    var i = list.length - 1;
+    while (i > 0 && list[i - 1][C.from] === 'guest' && !list[i - 1][C.noAt]) i--;
+    return list[i];
   }
   function stateCall(body, ctx) { ctx.user(body.token); return { messages: summary() }; }
   function seen(body, ctx) {
@@ -214,6 +245,20 @@ var MESSAGES = (function () {
       rows_().forEach(function (r) {
         if (String(r[C.book]) === b && r[C.from] === 'guest' && !r[C.seenAt]) s.getRange(r.row, C.seenAt + 1, 1, 2).setValues([[now, me.name]]);
       });
+      return { messages: summary() };
+    });
+  }
+
+  /** "No answer needed" (every channel): the guest's messages without an answer are closed, with the name and the time. */
+  function noAnswer(body, ctx) {
+    var me = ctx.user(body.token), b = String(body.bookingId || '');
+    if (!THREAD_RE.test(b)) throw err_('bad_request', 'Which conversation?');
+    return ctx.lock(function () {
+      var s = sheet_(), now = clock_().toISOString(), list = sorted_(rows_().filter(function (r) { return String(r[C.book]) === b; }));
+      for (var i = list.length - 1; i >= 0 && list[i][C.from] === 'guest' && !list[i][C.noAt]; i--) {
+        s.getRange(list[i].row, C.noAt + 1, 1, 2).setValues([[now, me.name]]);
+        if (!list[i][C.seenAt]) s.getRange(list[i].row, C.seenAt + 1, 1, 2).setValues([[now, me.name]]);
+      }
       return { messages: summary() };
     });
   }
@@ -535,6 +580,7 @@ var MESSAGES = (function () {
     if (!first) throw err_('bad_request', 'Unknown conversation');
     check_(text, first[C.channel]);
     if (isMail_(b)) return sendMail_(me, b, text, first, ctx);
+    if (isWa_(b)) return sendWa_(me, b, text, first, ctx);
     var at = token_();
     if (!at) throw err_('forbidden', 'Messages are not connected to Beds24');
     var res = raw_('POST', '/bookings/messages', { token: at }, [{ bookingId: Number(b), message: text }]);
@@ -546,13 +592,80 @@ var MESSAGES = (function () {
     var id = r0.new && r0.new.id ? String(r0.new.id) : 'sent-' + clock_().getTime();
     return ctx.lock(function () {
       var s = sheet_(), now = clock_().toISOString();
-      s.getRange(s.getLastRow() + 1, 1, 1, HEAD.length).setValues([[id, b, now, 'host', safe_(text), true, safe_(String(first[C.guest] || '')),
-        first[C.channel], first[C.room], first[C.arr], first[C.dep], '', '', me.name, '', '']]);
+      s.getRange(s.getLastRow() + 1, 1, 1, HEAD.length).setValues([full_([id, b, now, 'host', safe_(text), true, safe_(String(first[C.guest] || '')),
+        first[C.channel], first[C.room], first[C.arr], first[C.dep], '', '', me.name])]);
       // answered = seen: the guest's messages of this conversation are not new any more
       rows_().forEach(function (r) {
         if (String(r[C.book]) === b && r[C.from] === 'guest' && !r[C.seenAt]) s.getRange(r.row, C.seenAt + 1, 1, 2).setValues([[now, me.name]]);
       });
       return { messages: summary() };
+    });
+  }
+
+  // ---------- WhatsApp of the reception (owner 27/12) ----------
+  /** An answer to a WhatsApp conversation: sent now by YCloud, from the reception's number. */
+  function sendWa_(me, b, text, first, ctx) {
+    var p = props_(), key = p.getProperty('WA_YCLOUD_KEY'), from = String(p.getProperty('CI_WA_NUMBER') || '').replace(/[^0-9]/g, '');
+    if (!waOn_() || !key || !from) throw err_('not_set_up', 'WhatsApp is not connected here: answer on the reception phone.');
+    var list = rows_().filter(function (r) { return String(r[C.book]) === b; });
+    if (clock_().getTime() - lastGuest_(list) >= WA_WINDOW) throw err_('too_late', 'The guest wrote more than 24 hours ago: WhatsApp only accepts the answer from the reception phone.');
+    var msg = { from: '+' + from, type: 'text', text: { body: text, preview_url: true } };
+    if (/^w\d/.test(b)) msg.to = '+' + b.slice(1);
+    else msg.recipient = String((list.filter(function (r) { return r[C.email]; })[0] || [])[C.email] || '');
+    var res = fetch_('https://api.ycloud.com/v2/whatsapp/messages/sendDirectly', { method: 'post', contentType: 'application/json',
+      headers: { 'X-API-Key': key }, muteHttpExceptions: true, payload: JSON.stringify(msg) });
+    var code = res.getResponseCode(), out = {};
+    try { out = JSON.parse(res.getContentText() || '{}') || {}; } catch (e) { out = {}; }
+    if (code < 200 || code >= 300 || out.status === 'failed') {
+      var why = (out.error && (out.error.message || out.error.code)) || out.errorMessage || ('HTTP ' + code);
+      throw err_('whatsapp_refused', 'WhatsApp did not send it: ' + String(why).slice(0, 200) + '. Answer on the reception phone.');
+    }
+    return ctx.lock(function () {
+      var s = sheet_(), now = clock_().toISOString();
+      s.getRange(s.getLastRow() + 1, 1, 1, HEAD.length).setValues([full_(['wa-' + (out.wamid || out.id || clock_().getTime()), b, now, 'host', safe_(text), true,
+        safe_(String(first[C.guest] || '')), 'whatsapp', first[C.room], first[C.arr], first[C.dep], '', '', me.name])]);
+      markSeen_(s, b, now, me.name);
+      return { messages: summary() };
+    });
+  }
+  /** The robot (Cloudflare): one message of the reception's WhatsApp. Called again by YCloud when it failed: never twice in the tab. */
+  function waIn(body, ctx) {
+    if (!sameSecret_(body.secret, props_().getProperty('CI_WA_SECRET'))) throw err_('forbidden', 'Not allowed');
+    if (!waOn_()) return { off: true };
+    var kind = String(body.kind || ''), id = 'wa-' + text_(body.id, 200);
+    if (id === 'wa-') throw err_('bad_request', 'Message id missing');
+    if (kind === 'failed') {
+      return ctx.lock(function () {
+        var id2 = 'wa-' + text_(body.id2, 200);   // the desk's answer may be kept under YCloud's own id
+        var r = rows_().filter(function (x) { var k = String(x[C.id]); return k === id || (body.id2 && k === id2); })[0];
+        if (!r || / NOT SENT/.test(String(r[C.by]))) return { added: 0 };
+        sheet_().getRange(r.row, C.by + 1).setValue(safe_(String(r[C.by] || '') + ' — NOT SENT: ' + text_(body.text || 'refused by WhatsApp', 150)));
+        return { failed: 1 };
+      });
+    }
+    var contact = String(body.contact || ''), digits = /^\+?\d{6,16}$/.test(contact) ? contact.replace('+', '') : '';
+    var b = digits ? 'w' + digits : 'wu' + contact.replace(/[^A-Za-z0-9]/g, ''), at = new Date(String(body.at || ''));
+    if (!THREAD_RE.test(b) || (kind !== 'in' && kind !== 'out')) throw err_('bad_request', 'Who wrote it?');
+    if (isNaN(at.getTime())) at = clock_();
+    if (notGuest_().threads[b]) return { added: 0, notGuest: true };
+    var stay = kind === 'in' && digits && typeof CHECKIN !== 'undefined' && CHECKIN.byPhone ? CHECKIN.byPhone(digits) : null;
+    return ctx.lock(function () {
+      var s = sheet_(), rows = rows_(), first = null;
+      for (var i = 0; i < rows.length; i++) {
+        if (String(rows[i][C.id]) === id) return { added: 0 };
+        if (String(rows[i][C.book]) === b) first = rows[i];
+      }
+      if (!first && kind === 'out') return { added: 0 };   // the team wrote first, from the phone: not a guest's question
+      var guest = stay ? stay.name : first ? String(first[C.guest] || '') : text_(body.name, 80);
+      s.getRange(s.getLastRow() + 1, 1, 1, HEAD.length).setValues([full_([id, b, at.toISOString(), kind === 'in' ? 'guest' : 'host', safe_(text_(body.text, MAX_TEXT)), kind === 'out',
+        safe_(guest), 'whatsapp', first ? first[C.room] : '', stay ? stay.arrival : first ? first[C.arr] : '', stay ? stay.departure : first ? first[C.dep] : '',
+        '', '', kind === 'out' ? 'Phone' : '', '', kind === 'in' ? safe_(contact) : ''])]);
+      if (kind === 'out') {   // answered on the phone = seen, only what was written before that answer
+        rows.forEach(function (r) {
+          if (String(r[C.book]) === b && r[C.from] === 'guest' && !r[C.seenAt] && new Date(iso_(r[C.time])) <= at) s.getRange(r.row, C.seenAt + 1, 1, 2).setValues([[at.toISOString(), 'Phone']]);
+        });
+      }
+      return { added: 1 };
     });
   }
 
@@ -577,8 +690,8 @@ var MESSAGES = (function () {
       if (box.length >= MAIL.maxOut) throw err_('busy', 'Too many emails waiting to be sent: is the hostel mailbox script running?');
       box.push({ out: out, thread: b.slice(1), text: text });
       props_().setProperty('MAIL_OUTBOX', JSON.stringify(box));
-      s.getRange(s.getLastRow() + 1, 1, 1, HEAD.length).setValues([[out, b, now, 'host', safe_(text), true, safe_(String(first[C.guest] || '')),
-        'email', '', '', '', '', '', me.name, '', '']]);
+      s.getRange(s.getLastRow() + 1, 1, 1, HEAD.length).setValues([full_([out, b, now, 'host', safe_(text), true, safe_(String(first[C.guest] || '')),
+        'email', '', '', '', '', '', me.name])]);
       markSeen_(s, b, now, me.name);
       return { messages: summary() };
     });
@@ -627,10 +740,10 @@ var MESSAGES = (function () {
     });
     return out;
   }
-  /** "Not a guest" (desk, email conversations only): hidden from the list, later mails of the same address left out. */
+  /** "Not a guest" (desk, email and WhatsApp conversations): hidden from the list, later mails of the same address left out. */
   function notGuest(body, ctx) {
     var me = ctx.user(body.token), b = String(body.bookingId || '');
-    if (!THREAD_RE.test(b) || !isMail_(b)) throw err_('bad_request', 'Only an email conversation can be marked "not a guest".');
+    if (!THREAD_RE.test(b) || !(isMail_(b) || isWa_(b))) throw err_('bad_request', 'Only an email or a WhatsApp conversation can be marked "not a guest".');
     return ctx.lock(function () {
       var list = rows_().filter(function (r) { return String(r[C.book]) === b; });
       if (!list.length) throw err_('not_found', 'This conversation is not in the list any more.');
@@ -820,7 +933,7 @@ var MESSAGES = (function () {
           from === 'guest' ? safe_(m.email) : ''];
         add.push(row); byId[id] = row; if (!first) threads[b] = row;
       });
-      if (add.length) s.getRange(s.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add);
+      if (add.length) s.getRange(s.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add.map(full_));
       props_().setProperty('MAIL_OUTBOX', JSON.stringify(box));
       props_().setProperty('MAIL_LAST_SYNC', now);
       return { outbox: box, added: add.length, skipped: skipped, guests: add.filter(function (r) { return r[C.from] === 'guest'; }).length };
@@ -840,7 +953,7 @@ var MESSAGES = (function () {
     return 'Tab ' + SHEET + ' ready. Reading Beds24 every 5 minutes: ' + (has ? 'already installed' : 'installed');
   }
 
-  var DESK = { msg_state: stateCall, msg_seen: seen, msg_send: send, msg_mail_sync: mailSync, msg_notguest: notGuest };
+  var DESK = { msg_state: stateCall, msg_seen: seen, msg_send: send, msg_mail_sync: mailSync, msg_notguest: notGuest, msg_noanswer: noAnswer, msg_wa_in: waIn };
   function handle(body, ctx) {
     var fn = DESK[body.action];
     if (!fn) throw err_('unknown_action', 'Unknown action');

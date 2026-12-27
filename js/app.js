@@ -507,7 +507,7 @@ function gearBanner(g, ga) {
   return `<div class="notice gearnote" role="status">${due ? 'Gear evening check not done yet today. ' : ''}${ga.diffs ? `${ga.diffs} gear difference${ga.diffs > 1 ? 's' : ''} to solve. ` : ''}<button type="button" class="ghost small" data-tab="gear">Open Gear</button>${ask}</div>`;
 }
 bindMonthEnd(() => ui, () => render());
-bindMessages(() => ui, () => render());
+bindMessages(() => ui, () => render(), () => afterSync());
 // Food orders nobody took yet (owner 10/12): the red band at the top and the sound that rings faster (js/orders.js).
 startOrders(() => ui);
 document.addEventListener('click', e => {

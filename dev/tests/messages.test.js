@@ -628,3 +628,75 @@ test('"Not a guest": the email conversation leaves the list, the next emails of 
   st = env.call({ action: 'msg_state', token: ayu }).messages;
   assert.ok(st.threads.some(t => t.bookingId === 'maa11bb22cc33'), 'back in the list');
 });
+
+// ---------- WhatsApp of the reception (owner 27/12) ----------
+function envWa() {
+  const env = env0();
+  Object.assign(env.props, { CI_WA_SECRET: 'gs', WA_YCLOUD_KEY: 'k', CI_WA_NUMBER: '+62 881-0370-92855', MSG_WA_LIVE: 'yes' });
+  env.wa = { sent: [], status: 200, reply: { id: 'y1', wamid: 'wamid.OUT1', status: 'accepted' } };
+  env.ctx.MESSAGES._fetch((url, opt) => {
+    assert.strictEqual(url, 'https://api.ycloud.com/v2/whatsapp/messages/sendDirectly');
+    env.wa.sent.push({ key: opt.headers['X-API-Key'], b: JSON.parse(opt.payload) });
+    return { getResponseCode: () => env.wa.status, getContentText: () => JSON.stringify(env.wa.reply) };
+  });
+  env.in = o => env.call({ action: 'msg_wa_in', secret: 'gs', kind: 'in', id: 'wamid.A', contact: '+33612345678', name: 'Giulia', at: '2026-12-10T11:50:00Z', text: 'Is there a room tonight?', ...o });
+  return env;
+}
+test('WhatsApp: off = nothing written, nothing shown; a wrong secret is refused', () => {
+  const env = envWa(); delete env.props.MSG_WA_LIVE;
+  assert.strictEqual(env.in().off, true);
+  assert.strictEqual(env.in({ secret: 'no' }).error, 'forbidden');
+  const st = env.call({ action: 'msg_state', token: login(env, 'ayu') }).messages;
+  assert.deepStrictEqual([st.on, st.waOn, st.threads.length], [false, false, 0]);
+});
+test('WhatsApp: a message arrives once, waits, is answered from the desk with the name and the time', () => {
+  const env = envWa(), ayu = login(env, 'ayu');
+  assert.strictEqual(env.in().added, 1); assert.strictEqual(env.in().added, 0, 'YCloud sends it twice: written once');
+  env.in({ id: 'wamid.B', at: '2026-12-10T11:55:00Z', text: '=HYPERLINK("x")' });
+  let t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.deepStrictEqual([t.bookingId, t.guest, t.channel, t.wa, t.phone, t.isNew, t.waiting], ['w33612345678', 'Giulia', 'whatsapp', true, '+33612345678', true, '2026-12-10T11:50:00.000Z']);
+  assert.strictEqual(t.until, '2026-12-11T11:55:00.000Z');
+  t = env.call({ action: 'msg_send', token: ayu, bookingId: 'w33612345678', text: 'Yes! See therabbittree.com *now*' }).messages.threads[0];
+  assert.deepStrictEqual(env.wa.sent[0], { key: 'k', b: { from: '+62881037092855', type: 'text', text: { body: 'Yes! See therabbittree.com *now*', preview_url: true }, to: '+33612345678' } });
+  assert.deepStrictEqual([t.waiting, t.isNew, t.messages[2].by, t.messages[2].at], ['', false, 'Ayu', '2026-12-10T12:00:00.000Z']);
+  env.in({ kind: 'failed', id: 'wamid.OUT1', id2: 'y1', text: 'blocked' });
+  assert.match(env.call({ action: 'msg_state', token: ayu }).messages.threads[0].messages[2].by, /^Ayu — NOT SENT: blocked$/);
+});
+test('WhatsApp: refused by WhatsApp, or more than 24 h = nothing written, answer on the phone', () => {
+  const env = envWa(), ayu = login(env, 'ayu'); env.in();
+  env.wa.status = 400; env.wa.reply = { error: { message: 'No funds' } };
+  const send = () => env.call({ action: 'msg_send', token: ayu, bookingId: 'w33612345678', text: 'Hi' });
+  assert.match(send().message, /No funds.*reception phone/);
+  env.ctx.MESSAGES._clock(() => new Date('2026-12-11T11:50:00Z'));
+  assert.strictEqual(send().error, 'too_late');
+  assert.strictEqual(env.wa.sent.length, 1); assert.strictEqual(env.book['UI_Messages'].getLastRow(), 2);
+});
+test('WhatsApp: answered on the phone = shown without a name; a conversation the team starts is not brought', () => {
+  const env = envWa(), ayu = login(env, 'ayu');
+  assert.strictEqual(env.in({ kind: 'out', id: 'wamid.P0', contact: '+62811111111' }).added, 0);
+  env.in(); env.in({ kind: 'out', id: 'wamid.P1', at: '2026-12-10T11:56:00Z', text: 'Yes we have' });
+  const t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.deepStrictEqual([t.waiting, t.isNew, t.messages[1].from, t.messages[1].by, t.messages[1].at], ['', false, 'host', 'Phone', '2026-12-10T11:56:00.000Z']);
+});
+test('WhatsApp: "no answer needed" keeps the name and the time; the next message waits again', () => {
+  const env = envWa(), ayu = login(env, 'ayu'); env.in();
+  let t = env.call({ action: 'msg_noanswer', token: ayu, bookingId: 'w33612345678' }).messages.threads[0];
+  assert.deepStrictEqual([t.waiting, t.noAnswer, t.isNew], ['', { at: '2026-12-10T12:00:00.000Z', by: 'Ayu' }, false]);
+  env.in({ id: 'wamid.C', at: '2026-12-10T12:05:00Z', text: 'One more thing' });
+  t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.strictEqual(t.waiting, '2026-12-10T12:05:00.000Z');
+});
+test('WhatsApp: hidden number = answered by the user id; "not a guest" stops the conversation; checked-in guest = name and dates', () => {
+  const env = envWa(), ayu = login(env, 'ayu');
+  env.in({ contact: 'US.1349120865530274' });
+  env.call({ action: 'msg_send', token: ayu, bookingId: 'wuUS1349120865530274', text: 'Hi' });
+  assert.strictEqual(env.wa.sent[0].b.recipient, 'US.1349120865530274'); assert.ok(!('to' in env.wa.sent[0].b));
+  assert.strictEqual(env.call({ action: 'msg_notguest', token: ayu, bookingId: 'wuUS1349120865530274' }).messages.threads.length, 0);
+  assert.strictEqual(env.in({ id: 'wamid.Z', contact: 'US.1349120865530274' }).notGuest, true);
+  env.ctx.CI_setup();
+  const row = new Array(20).fill(''); row[4] = 'Giulia Varcasia'; row[6] = '2026-12-09'; row[7] = '2099-01-01'; row[12] = 'checked in'; row[17] = '+33612345678';
+  env.book['CI_Guests'].appendRow(row);
+  const got = env.in({ id: 'wamid.D' }); assert.strictEqual(got.added, 1, JSON.stringify(got));
+  const t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.deepStrictEqual([t.guest, t.arrival, t.departure], ['Giulia Varcasia', '2026-12-09', '2099-01-01']);
+});

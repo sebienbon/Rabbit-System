@@ -40,6 +40,7 @@ const step = m => console.log('  ✓ ' + m);
   const errors = [];
   try {
     const p = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    await p.addInitScript(() => { globalThis.RABBIT_MSG_MS = 2000; });   // WhatsApp read every 2 s here (30 s for real)
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(base);
     await p.fill('#u', 'boss'); await p.fill('#p', 'boss123'); await p.check('#reg'); await p.click('button.primary'); await p.click('button.primary');
@@ -120,7 +121,8 @@ const step = m => console.log('  ✓ ' + m);
     await p.click('[data-msg="thread"][data-book="maa11bb22cc33"]');
     await p.waitForSelector('[data-msg="notguest"]');
     assert.match(await p.innerText('.msgpanel'), /Email conversation with sales@kadek\.example/);
-    await (await p.$('li.msgthread:has([data-msg="notguest"])')).screenshot({ path: shots + '/messages-notguest.png' });
+    await p.waitForFunction(() => /Opened here by/.test(document.querySelector('.msgthread:has([data-msg="notguest"])').innerText));
+    await p.screenshot({ path: shots + '/messages-notguest.png' });
     p.once('dialog', d => d.accept());
     await p.click('[data-msg="notguest"]');
     await p.waitForSelector('.msgpanel .note.ok');
@@ -129,6 +131,40 @@ const step = m => console.log('  ✓ ' + m);
     assert.strictEqual(srv.env.call({ action: 'msg_mail_sync', secret: 'S3CRET-phrase', sent: [], mails: [{ id: 'b1b2c3d4e5', thread: 'bb11bb22cc33',
       at: new Date().toISOString(), fromMe: false, name: 'Kadek', email: 'sales@kadek.example', subject: 'Reminder', text: 'Hello again' }] }).added, 0);
     step('email from a company: address shown, "Not a guest" takes it out and its next emails stay out');
+    // owner 27/12: WhatsApp in the same list, read every 30 s (faster here), answered from the desk
+    assert.match(await p.innerText('.msgpanel'), /WhatsApp messages are not here/);
+    Object.assign(srv.env.props, { MSG_WA_LIVE: 'yes', CI_WA_SECRET: 'gs', WA_YCLOUD_KEY: 'k', CI_WA_NUMBER: '+6281234567890' });
+    const wa = [];
+    M._fetch((url, opt) => { wa.push(JSON.parse(opt.payload)); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ id: 'y1', wamid: 'wamid.OUT', status: 'accepted' }) }; });
+    const waIn = o => srv.env.call({ action: 'msg_wa_in', secret: 'gs', kind: 'in', ...o });
+    waIn({ id: 'wamid.1', contact: '+33612345678', name: 'Giulia', at: ago(4), text: 'Hello! Do you still have two beds for tonight?' });
+    waIn({ id: 'wamid.2', contact: '+4915112345678', name: 'Jonas', at: ago(30 * 60), text: 'Can we leave our bags?' });
+    waIn({ id: 'wamid.3', contact: '+34611222333', name: 'Lucia', at: ago(12), text: 'Thank you!' });
+    await p.click('#refreshBtn');
+    await p.waitForSelector('[data-book="w33612345678"]');
+    assert.match(await p.innerText('.msgthread:has([data-book="w33612345678"])'), /WhatsApp\s*Giulia\s*To answer · 4 min/);
+    await p.screenshot({ path: shots + '/messages-whatsapp-list.png' });
+    await p.click('[data-msg="thread"][data-book="w34611222333"]'); await p.click('[data-msg="noanswer"]');
+    await p.waitForFunction(() => /No answer needed: Ayu/.test(document.querySelector('.msgpanel').innerText));
+    await p.click('[data-msg="thread"][data-book="w4915112345678"]');
+    await p.waitForSelector('.msglate'); assert.strictEqual(await p.$('[data-msg="send"]'), null, 'after 24 h: the phone only');
+    await p.click('[data-msg="thread"][data-book="w33612345678"]');
+    await p.waitForFunction(() => /Opened here by/.test(document.querySelector('.msgthread:has([data-book="w33612345678"])').innerText));
+    await p.fill('[data-msgtext="w33612345678"]', 'Yes, two beds are free tonight. See you soon!');
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.screenshot({ path: shots + '/messages-whatsapp-open.png' });
+    await p.click('[data-msg="send"]');
+    await p.waitForSelector('.msgpanel .note.ok');
+    assert.strictEqual(wa[0].to, '+33612345678');
+    assert.match(await p.innerText('.msgchat'), /Rabbit Tree \(Ayu\)/);
+    // a new message while the desk is typing: it comes by itself and the typing is kept
+    await p.fill('[data-msgtext="w33612345678"]', 'I also want to say');
+    waIn({ id: 'wamid.4', contact: '+33612345678', name: 'Giulia', at: new Date().toISOString(), text: 'Great, what time is dinner?' });
+    await p.waitForFunction(() => /what time is dinner/.test(document.querySelector('.msgchat').innerText), null, { timeout: 15000 });
+    assert.strictEqual(await p.inputValue('[data-msgtext="w33612345678"]'), 'I also want to say');
+    assert.strictEqual(await p.evaluate(() => document.activeElement.dataset.msgtext), 'w33612345678', 'the cursor stays in the box');
+    await p.screenshot({ path: shots + '/messages-whatsapp-answered.png' });
+    step('WhatsApp: arrives by itself, "To answer", no answer needed, 24 h limit, answered with the name, typing kept');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-messages: all good');
   } finally { await browser.close(); srv.server.close(); }

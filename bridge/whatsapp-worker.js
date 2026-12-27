@@ -11,7 +11,10 @@
  * hk_wa_answer, same GAS_SECRET), which writes the answer for the housekeeping, and thanks the guest.
  * Room message (owner 19/12): ~20 min after the check-in the script sends a message about the guest's room with buttons
  * (ids "RBK.…"); a tap goes to the script (action rb_wa_answer), which writes it for the desk and gives the thanks to send.
- * Every other message is left alone: the staff answer it on the phone as usual.
+ * Every other message (owner 27/12) goes to the script (action msg_wa_in), which shows it in the reception's messages; an
+ * answer written on the reception phone goes there too, so the conversation is complete. Until the script property
+ * MSG_WA_LIVE = yes the script writes nothing. Nothing is answered by this robot. YCloud's webhook must send the events
+ * whatsapp.inbound_message.received, whatsapp.smb.message.echoes (answers from the phone) and whatsapp.message.updated.
  *
  * Settings of the Worker (Cloudflare › the Worker › Settings › Variables and secrets), never in this file:
  *   YCLOUD_API_KEY         secret  YCloud › Developers › API Keys
@@ -121,6 +124,41 @@ async function roomAnswer(tap, env) {
   return new Response('ok');
 }
 
+const MEDIA = { image: 'Photo', video: 'Video', audio: 'Voice message', voice: 'Voice message', document: 'Document', sticker: 'Sticker', contacts: 'Contact card' };
+/** What a message says, as text: a photo, a voice message… stays on the phone, a line says it. '' = nothing to show (a 👍 reaction). */
+export function messageText(m) {
+  if (!m || m.type === 'reaction') return '';
+  if (m.type === 'text') return String((m.text && m.text.body) || '');
+  if (m.type === 'button') return String((m.button && m.button.text) || '');
+  if (m.type === 'interactive') { const i = m.interactive || {}, r = i.button_reply || i.list_reply; return String((r && r.title) || (i.body && i.body.text) || '[Message: see the reception phone]'); }
+  if (m.type === 'location') { const l = m.location || {}; return `[Location] ${[l.name, l.address].filter(Boolean).join(', ')} https://maps.google.com/?q=${l.latitude},${l.longitude}`; }
+  const c = m[m.type] || {}, more = c.caption || c.filename;
+  return `[${MEDIA[m.type] || 'Message'}: see the reception phone]${more ? ' ' + more : ''}`;
+}
+/** The event as the reception's messages want it, or null when it is not for them. */
+export function deskMessage(event) {
+  const type = event && event.type, w = (event && event.whatsappMessage) || {};
+  if (type === 'whatsapp.message.updated') {
+    return w.status === 'failed' && w.type === 'text' && (w.wamid || w.id) ? { kind: 'failed', id: w.wamid || w.id, id2: w.id || '', text: String(w.errorMessage || w.errorCode || '') } : null;
+  }
+  const inbound = type === 'whatsapp.inbound_message.received';
+  if (!inbound && type !== 'whatsapp.smb.message.echoes') return null;
+  const m = inbound ? event.whatsappInboundMessage || {} : w;
+  const contact = inbound ? m.from || m.fromUserId : m.to || m.toUserId || m.recipientUserId;
+  const text = messageText(m), id = m.wamid || m.id;
+  if (!text || !contact || !id) return null;
+  return { kind: inbound ? 'in' : 'out', id, contact, name: (inbound && m.customerProfile && m.customerProfile.name) || '', at: m.sendTime || m.createTime || event.createTime || '', text: text.slice(0, 1500) };
+}
+async function toDesk(d, env) {
+  const res = await fetch(env.GAS_URL, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+    body: JSON.stringify({ action: 'msg_wa_in', secret: env.GAS_SECRET, ...d }),
+  });
+  const r = await res.json().catch(() => null);
+  if (!r || r.ok === false) { console.log('sheet refused', JSON.stringify(r)); return new Response('sheet error', { status: 502 }); } // YCloud tries again
+  return new Response('ok');
+}
+
 async function handle(request, env) {
   if (request.method !== 'POST') return new Response('Rabbit Tree WhatsApp robot', { status: 200 });
   const raw = await request.text();
@@ -134,7 +172,7 @@ async function handle(request, env) {
   const room = roomTap(event);
   if (room) return roomAnswer(room, env);
   const msg = codeMessage(event);
-  if (!msg) return new Response('ok'); // a normal message: for the staff, on the phone
+  if (!msg) { const d = deskMessage(event); return d ? toDesk(d, env) : new Response('ok'); } // a normal message: for the reception
   const res = await fetch(env.GAS_URL, {
     method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
     body: JSON.stringify({ action: 'ci_wa_link', secret: env.GAS_SECRET, code: msg.code, phone: msg.from, profileName: msg.profileName }),

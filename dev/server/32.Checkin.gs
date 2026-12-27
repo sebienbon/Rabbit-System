@@ -375,6 +375,14 @@ var CHECKIN = (function () {
       return nameKey_(r[C.bookName]) === k && String(r[C.status]) === ST.done && !staffRow_(r) && !isHouse_(r[C.book]) && (!day || cellYmd_(r[C.dep]) >= day);
     }).map(function (r) { return { pid: String(r[C.pid]), name: String(r[C.name]), wa: String(r[C.wa] || ''), departure: cellYmd_(r[C.dep]), book: String(r[C.book]).replace(/^'/, '') }; });
   }
+  /** Who is this WhatsApp number (digits)? The newest checked-in guest whose stay is not over, or null (37.Messages.gs, owner 27/12). */
+  function byPhone(digits) {
+    var d = phone_('+' + digits), today = ymd_(new Date());
+    var r = !d ? null : rows_().filter(function (x) {
+      return waOf_(x) === d && String(x[C.status]) === ST.done && !staffRow_(x) && (!cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today);
+    }).pop();
+    return r ? { name: String(r[C.name] || r[C.bookName] || ''), arrival: cellYmd_(r[C.arr]), departure: cellYmd_(r[C.dep]) } : null;
+  }
   /**
    * Room change of one person: the check-in row (passport, photo, phone) goes to the new booking, so the person is
    * not checked in again; the phone keeps working (menu, extend) for the new room. Returns 1 when moved, 0 otherwise.
@@ -845,7 +853,7 @@ var CHECKIN = (function () {
     throw err_('unknown_action', 'Unknown action');
   }
   return { handle: handle, cleanup: cleanup, setup: setup, phone: phone_, stayOf: stayOf, moveDeparture: moveDeparture,
-    peopleOf: peopleOf, endStay: endStay, peopleByName: peopleByName, setRoom: setRoom, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
+    peopleOf: peopleOf, endStay: endStay, peopleByName: peopleByName, byPhone: byPhone, setRoom: setRoom, movePerson: movePerson, house: house, setDeparture: setDeparture, isHouse: isHouse_, staffInfo: staffInfo, staffTemplate: staffTemplate,
     actions: Object.keys(GUEST).concat(Object.keys(DESK)) };
 })();
 
