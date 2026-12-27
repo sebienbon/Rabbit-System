@@ -165,6 +165,17 @@ const step = m => console.log('  ✓ ' + m);
     assert.strictEqual(await p.evaluate(() => document.activeElement.dataset.msgtext), 'w33612345678', 'the cursor stays in the box');
     await p.screenshot({ path: shots + '/messages-whatsapp-answered.png' });
     step('WhatsApp: arrives by itself, "To answer", no answer needed, 24 h limit, answered with the name, typing kept');
+    // owner 27/12: "Send to Manager" (the Staff App's Telegram robot is pretended here)
+    const given = []; M._hook(x => { given.push(x); return { code: 200, body: { ok: true } }; });
+    await p.click('#refreshBtn');
+    await p.waitForSelector('[data-msg="manager"]');
+    await p.screenshot({ path: shots + '/messages-manager-button.png', fullPage: true });
+    await p.click('[data-msg="manager"]');
+    await p.waitForSelector('.msgmgr');
+    assert.match(await p.innerText('.msgmgr'), /Sent to the manager by Ayu/);
+    assert.strictEqual(given[0].thread, 'w33612345678');
+    await p.screenshot({ path: shots + '/messages-manager.png', fullPage: true });
+    step('Send to Manager: given once, shown with the name of the receptionist');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-messages: all good');
   } finally { await browser.close(); srv.server.close(); }

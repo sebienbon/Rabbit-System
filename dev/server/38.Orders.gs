@@ -175,6 +175,9 @@ var ORDERS = (function () {
     if (!fn) throw err_('unknown_action', 'Unknown action');
     return fn(body, ctx);
   }
-  return { handle: handle, open: open,
+  /** The Staff App's /api/hooks/<name>, same key (37.Messages.gs "Send to Manager", owner 27/12). null = not linked. */
+  function hook(name, payload) { var l = link_(); return l ? post_(l.url.replace(/\/orders$/, '/' + name), l.key, payload) : null; }
+  function linked() { return !!link_(); }
+  return { hook: hook, linked: linked, handle: handle, open: open,
     _clock: function (f) { clock_ = f; }, _fetch: function (f) { fetch_ = f; }, _cache: function (c) { cacheStore_ = c; } };
 })();

@@ -90,12 +90,14 @@ function messagesPanel(ui, st) {
     const last = (t.messages || []).slice(-1)[0] || {};
     const head = `<button type="button" class="msghead" data-msg="thread" data-book="${esc(t.bookingId)}" aria-expanded="${open}">
       ${t.isNew ? '<span class="msgdot" aria-label="new"></span>' : ''}<span class="msgch">${esc(channelName(t.channel))}</span>
-      <b>${esc(who(t))}</b>${st.waOn && t.waiting ? `<span class="msgwait">To answer · ${esc(waited(t.waiting))}</span>` : ''}<span class="muted small">${t.arrival ? esc(dm(t.arrival)) + '–' + esc(dm(t.departure)) : ''}</span>
+      <b>${esc(who(t))}</b>${st.waOn && t.waiting ? `<span class="msgwait">To answer · ${esc(waited(t.waiting))}</span>` : ''}${t.manager ? '<span class="msgwith">With the manager</span>' : ''}<span class="muted small">${t.arrival ? esc(dm(t.arrival)) + '–' + esc(dm(t.departure)) : ''}</span>
       <span class="msgwhen">${esc(when(t.last))}</span></button>`;
     const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree' + (m.by ? ' (' + esc(m.by) + ')' : '')} · ${esc(when(m.at))}${m.pending ? ' · waiting to be sent…' : ''}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
       ${replyBox(ui, st, t)}
       <p class="muted small">${t.mail ? 'Email conversation' + (t.email ? ' with ' + esc(t.email) : '') + '.' : t.wa ? 'WhatsApp' + (t.phone ? ' ' + esc(t.phone) : '') + '. Photos and voice messages: on the reception phone.' : 'Booking ' + esc(t.bookingId) + '.'} ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>
       ${st.waOn && t.waiting ? `<p class="small"><button type="button" class="ghost small" data-msg="noanswer" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>No answer needed</button> <span class="muted">A "thank you", an "ok"…: your name is kept.</span></p>` : ''}
+      ${st.managerOn && t.messages.length && last.from === 'guest' && !t.manager && !t.noAnswer ? `<p class="small"><button type="button" class="ghost small" data-msg="manager" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>Send to Manager</button> <span class="muted">Not for you to decide? The manager gets it on Telegram and answers the guest from there.</span></p>` : ''}
+      ${t.manager ? `<p class="note msgmgr">Sent to the manager by ${esc(t.manager.by)} ${esc(when(t.manager.at))}. The manager's answer will show here.</p>` : ''}
       ${t.noAnswer ? `<p class="muted small">No answer needed: ${esc(t.noAnswer.by)} ${esc(when(t.noAnswer.at))}.</p>` : ''}
       ${t.mail || t.wa ? `<p class="small"><button type="button" class="ghost small" data-msg="notguest" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>Not a guest</button> <span class="muted">A company, an agency, a supplier…: hidden here, and the next ${t.wa ? 'messages of this number stay on the phone' : `emails of ${t.email ? esc(t.email) : 'this address'} are left out`}.</span></p>` : ''}`
       : `<p class="msgpeek">${last.from === 'guest' ? '' : '↩ '}${esc(String(last.text || '').slice(0, 140))}</p>`;
@@ -173,11 +175,12 @@ async function notGuest(ui, render, id) {
   render();
 }
 
-/** "No answer needed" (owner 27/12): closes the wait of this conversation, with the name and the time. */
-async function noAnswer(ui, render, id) {
+/** One tap on a conversation (owner 27/12), kept with the name and the time: "No answer needed" (msg_noanswer) closes the
+ *  wait; "Send to Manager" (msg_manager) gives it to the manager on Telegram. */
+async function tap(ui, render, id, action) {
   acts++; ui.msgSending = true; ui.msgError = ''; await render();
   try {
-    const r = await api('msg_noanswer', { token: await tokenFor(ui.user.username), bookingId: id }, 20000);
+    const r = await api(action, { token: await tokenFor(ui.user.username), bookingId: id }, 30000);
     if (r.messages) await db.set('messages', r.messages);
   } catch (err) {
     ui.msgError = err.network ? 'No Internet: nothing changed. Try again.' : err.message;
@@ -247,7 +250,7 @@ export function bindMessages(getUi, render0, refresh = render0) {
     if (a === 'close') { ui.msgOpen = false; ui.msgThread = null; ui.msgError = ''; ui.msgNotice = ''; render(); return; }
     if (a === 'chip' || a === 'send') { await answer(ui, render, a, b); return; }
     if (a === 'notguest') { await notGuest(ui, render, b.dataset.book); return; }
-    if (a === 'noanswer') { await noAnswer(ui, render, b.dataset.book); return; }
+    if (a === 'noanswer' || a === 'manager') { await tap(ui, render, b.dataset.book, a === 'manager' ? 'msg_manager' : 'msg_noanswer'); return; }
     if (a !== 'thread') return;
     const id = b.dataset.book;
     ui.msgThread = ui.msgThread === id ? null : id; ui.msgNotice = ''; ui.msgError = '';

@@ -42,14 +42,18 @@
  * from CI_WA_NUMBER), only within 24 h of the guest's last message (WhatsApp's rule); after that: the reception phone.
  * OFF until the script property MSG_WA_LIVE = yes: nothing is written, and the desk screen stays as it was.
  * "No answer needed" (msg_noanswer, every channel): kept with the name and the time, for the answer-time count.
+ * "Send to Manager" (msg_manager, every channel, owner 27/12): the Staff App's Telegram robot gives the conversation to the
+ * manager (no manager yet = the owner). The receptionist's wait stops there ('Manager at', 'Manager by'). The manager
+ * answers the robot's message in Telegram: msg_manager_reply {key, bookingId, text, name} (the Staff App's key) sends it
+ * to the guest where he wrote, exactly as an answer from the desk, with the manager's name.
  */
 var MESSAGES = (function () {
   var BASE = 'https://beds24.com/api/v2';
   var TZ = 'Asia/Singapore';               // hostel time (UTC+8), as 35.Safe.gs
   var SHEET = 'UI_Messages';
   var HEAD = ['Message id', 'Booking id', 'Time', 'From', 'Message', 'Read in Beds24', 'Guest', 'Channel', 'Room id',
-    'Arrival', 'Departure', 'Seen at', 'Seen by', 'Sent by', 'AI suggestions', 'Email', 'No answer at', 'No answer by'];
-  var C = { id: 0, book: 1, time: 2, from: 3, text: 4, read: 5, guest: 6, channel: 7, room: 8, arr: 9, dep: 10, seenAt: 11, seenBy: 12, by: 13, ai: 14, email: 15, noAt: 16, noBy: 17 };
+    'Arrival', 'Departure', 'Seen at', 'Seen by', 'Sent by', 'AI suggestions', 'Email', 'No answer at', 'No answer by', 'Manager at', 'Manager by'];
+  var C = { id: 0, book: 1, time: 2, from: 3, text: 4, read: 5, guest: 6, channel: 7, room: 8, arr: 9, dep: 10, seenAt: 11, seenBy: 12, by: 13, ai: 14, email: 15, noAt: 16, noBy: 17, mgAt: 18, mgBy: 19 };
   // Email conversations the desk said are not from a guest (owner 12/12): one row each, never deleted by the app.
   // To bring one back, delete its row in this tab.
   var NOT_GUEST = 'UI_MailNotGuest', NOT_GUEST_HEAD = ['Time', 'Conversation', 'Email', 'By'];
@@ -201,8 +205,9 @@ var MESSAGES = (function () {
       var waLast = isWa_(b) ? lastGuest_(list) : 0;
       return {
         // to answer: the guest wrote last and nobody said "no answer needed"; since = his first message without an answer
-        waiting: last[C.from] === 'guest' && !last[C.noAt] ? iso_(waitingFrom_(list)[C.time]) : '',
+        waiting: last[C.from] === 'guest' && !closed_(last) ? iso_(waitingFrom_(list)[C.time]) : '',
         noAnswer: last[C.from] === 'guest' && last[C.noAt] ? { at: iso_(last[C.noAt]), by: String(last[C.noBy] || '') } : null,
+        manager: last[C.from] === 'guest' && last[C.mgAt] ? { at: iso_(last[C.mgAt]), by: String(last[C.mgBy] || '') } : null,
         wa: isWa_(b), phone: /^w\d/.test(b) ? '+' + b.slice(1) : '', until: waLast ? new Date(waLast + WA_WINDOW).toISOString() : '',
         bookingId: b, guest: String((isWa_(b) ? last : first)[C.guest] || ''), channel: String(first[C.channel] || ''), roomId: String(first[C.room] || ''),
         arrival: ymd_((isWa_(b) ? last : first)[C.arr]), departure: ymd_((isWa_(b) ? last : first)[C.dep]), last: iso_(last[C.time]), isNew: isNew,
@@ -222,7 +227,7 @@ var MESSAGES = (function () {
     threads = threads.filter(function (t) { return (t.wa ? ++nWa : ++nOther) <= MAX_THREADS; });
     var p = props_();
     threads.forEach(function (t) { t.suggestions = suggestions_(by[t.bookingId]); });
-    return { on: !!(p.getProperty('MSG_REFRESH') || p.getProperty('MAIL_SECRET') || wa), waOn: wa, lastPoll: p.getProperty('MSG_LAST_POLL') || '',
+    return { on: !!(p.getProperty('MSG_REFRESH') || p.getProperty('MAIL_SECRET') || wa), waOn: wa, managerOn: managerOn_(), lastPoll: p.getProperty('MSG_LAST_POLL') || '',
       mailOn: !!p.getProperty('MAIL_SECRET'), mailLastSync: p.getProperty('MAIL_LAST_SYNC') || '',
       newCount: threads.filter(function (t) { return t.isNew; }).length, threads: threads, replies: replies_() };
   }
@@ -230,10 +235,12 @@ var MESSAGES = (function () {
   function lastGuest_(list) {
     return list.reduce(function (n, r) { return r[C.from] === 'guest' ? Math.max(n, new Date(iso_(r[C.time])).getTime() || 0) : n; }, 0);
   }
+  /** Nothing more to do at the desk for this message: "no answer needed", or given to the manager. */
+  function closed_(r) { return !!(r[C.noAt] || r[C.mgAt]); }
   /** The first message of the guest since the last answer (or since "no answer needed"); the list is sorted. */
   function waitingFrom_(list) {
     var i = list.length - 1;
-    while (i > 0 && list[i - 1][C.from] === 'guest' && !list[i - 1][C.noAt]) i--;
+    while (i > 0 && list[i - 1][C.from] === 'guest' && !closed_(list[i - 1])) i--;
     return list[i];
   }
   function stateCall(body, ctx) { ctx.user(body.token); return { messages: summary() }; }
@@ -253,14 +260,42 @@ var MESSAGES = (function () {
   function noAnswer(body, ctx) {
     var me = ctx.user(body.token), b = String(body.bookingId || '');
     if (!THREAD_RE.test(b)) throw err_('bad_request', 'Which conversation?');
-    return ctx.lock(function () {
-      var s = sheet_(), now = clock_().toISOString(), list = sorted_(rows_().filter(function (r) { return String(r[C.book]) === b; }));
-      for (var i = list.length - 1; i >= 0 && list[i][C.from] === 'guest' && !list[i][C.noAt]; i--) {
-        s.getRange(list[i].row, C.noAt + 1, 1, 2).setValues([[now, me.name]]);
-        if (!list[i][C.seenAt]) s.getRange(list[i].row, C.seenAt + 1, 1, 2).setValues([[now, me.name]]);
-      }
-      return { messages: summary() };
-    });
+    return ctx.lock(function () { close_(b, C.noAt, me.name); return { messages: summary() }; });
+  }
+  /** Closes the guest's messages without an answer: `col` = the time, the next column = the name (in the lock). `upTo` = the last one shown (id). */
+  function close_(b, col, name, upTo) {
+    var s = sheet_(), now = clock_().toISOString(), list = sorted_(rows_().filter(function (r) { return String(r[C.book]) === b; }));
+    if (upTo) while (list.length && String(list[list.length - 1][C.id]) !== upTo) list.pop();   // written meanwhile: still to answer
+    for (var i = list.length - 1; i >= 0 && list[i][C.from] === 'guest' && !closed_(list[i]); i--) {
+      s.getRange(list[i].row, col + 1, 1, 2).setValues([[now, name]]);
+      if (!list[i][C.seenAt]) s.getRange(list[i].row, C.seenAt + 1, 1, 2).setValues([[now, name]]);
+    }
+  }
+
+  // ---------- "Send to Manager" (owner 27/12) ----------
+  var hook_ = function (payload) { return ORDERS.hook('manager-message', payload); };   // tests replace it
+  function managerOn_() { return typeof ORDERS !== 'undefined' && !!ORDERS.linked && ORDERS.linked(); }
+  function toManager(body, ctx) {
+    var me = ctx.user(body.token), b = String(body.bookingId || '');
+    if (!THREAD_RE.test(b)) throw err_('bad_request', 'Which conversation?');
+    var list = sorted_(rows_().filter(function (r) { return String(r[C.book]) === b; })), last = list[list.length - 1];
+    if (!last || last[C.from] !== 'guest') throw err_('bad_request', 'The last message is already an answer.');
+    if (last[C.mgAt]) return { messages: summary() };   // tapped twice
+    var res = managerOn_() ? hook_({ thread: b, channel: String(last[C.channel] || ''), guest: String(last[C.guest] || ''), by: me.name,
+      arrival: ymd_(last[C.arr]), departure: ymd_(last[C.dep]), until: isWa_(b) ? new Date(lastGuest_(list) + WA_WINDOW).toISOString() : '',
+      messages: list.slice(-4).map(function (r) { return { from: String(r[C.from]), by: String(r[C.by] || ''), at: iso_(r[C.time]), text: text_(r[C.text], 900) }; }) }) : null;
+    if (!res || res.code !== 200 || !res.body || res.body.ok !== true) {
+      throw err_('manager_not_reached', res && res.body && res.body.error === 'nobody' ? 'No manager is linked to Telegram yet: tell them another way.' : 'Not sent to the manager. Try again, or tell them another way.');
+    }
+    return ctx.lock(function () { close_(b, C.mgAt, me.name, String(last[C.id])); return { messages: summary() }; });
+  }
+  /** The manager's answer written in Telegram (Staff App): sent to the guest where he wrote. */
+  function managerReply(body, ctx) {
+    var p = props_();
+    if (!sameSecret_(body.key, p.getProperty('DIRECTORY_KEY') || p.getProperty('HK_FEED_KEY'))) throw err_('forbidden', 'Not allowed');
+    var name = text_(body.name, 60).trim() || 'Manager';
+    sendAs_({ name: name + ' (Telegram)' }, String(body.bookingId || ''), body.text, ctx);
+    return { sent: true };
   }
 
   // ---------- answering ----------
@@ -574,7 +609,11 @@ var MESSAGES = (function () {
     }
   }
   function send(body, ctx) {
-    var me = ctx.user(body.token), b = String(body.bookingId || ''), text = String(body.text || '').replace(/\r\n/g, '\n').trim();
+    return sendAs_(ctx.user(body.token), String(body.bookingId || ''), body.text, ctx);
+  }
+  /** An answer of `me` ({name}) to a conversation, in its own channel. */
+  function sendAs_(me, b, raw, ctx) {
+    var text = String(raw || '').replace(/\r\n/g, '\n').trim();
     if (!THREAD_RE.test(b)) throw err_('bad_request', 'Which booking?');
     var first = rows_().filter(function (r) { return String(r[C.book]) === b; })[0];
     if (!first) throw err_('bad_request', 'Unknown conversation');
@@ -953,14 +992,14 @@ var MESSAGES = (function () {
     return 'Tab ' + SHEET + ' ready. Reading Beds24 every 5 minutes: ' + (has ? 'already installed' : 'installed');
   }
 
-  var DESK = { msg_state: stateCall, msg_seen: seen, msg_send: send, msg_mail_sync: mailSync, msg_notguest: notGuest, msg_noanswer: noAnswer, msg_wa_in: waIn };
+  var DESK = { msg_state: stateCall, msg_seen: seen, msg_send: send, msg_mail_sync: mailSync, msg_notguest: notGuest, msg_noanswer: noAnswer, msg_manager: toManager, msg_manager_reply: managerReply, msg_wa_in: waIn };
   function handle(body, ctx) {
     var fn = DESK[body.action];
     if (!fn) throw err_('unknown_action', 'Unknown action');
     return fn(body, ctx);
   }
   return { handle: handle, summary: summary, poll: poll, connect: connect, setup: setup, aiTest: aiTest, aiExamples: aiExamples, priceSync: priceSync, review: review,
-    _clock: function (f) { clock_ = f; }, _fetch: function (f) { fetch_ = f; }, _doc: function (f) { doc_ = f; }, _offer: function (f) { offer_ = f; } };
+    _clock: function (f) { clock_ = f; }, _fetch: function (f) { fetch_ = f; }, _doc: function (f) { doc_ = f; }, _offer: function (f) { offer_ = f; }, _hook: function (f) { hook_ = f; managerOn_ = function () { return true; }; } };
 })();
 
 /** Run once by the owner, from a temporary function, with a fresh Beds24 invite code (then delete the function). */
