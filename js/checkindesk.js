@@ -142,6 +142,15 @@ export async function renderCheckin(root, d) {
   const nameBtn = (x, n, bold) => ci.exOff || x.house || (x.names || x.checkedIn || []).length < 2 ? (bold ? `<b>${esc(n)}</b>` : esc(n))
     : `<button type="button" class="linkname" style="background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;${bold ? 'font-weight:700' : ''}" data-mvname="${esc(n)}" data-mvb="${esc(x.bookId)}" title="Change room or extend for ${esc(n)} alone">${esc(n)}</button>`;
   const withNames = x => { const o = (x.names || []).filter(n => n && n.toLowerCase() !== String(x.name || '').toLowerCase()); return o.length ? ` <span class="muted">· with ${o.map(n => nameBtn(x, n)).join(', ')}</span>` : ''; };
+  // An open "⋯" stays open when the screen is redrawn under it (a sync, the minute check); picking an action closes it.
+  // Owner 27/12: "📞 Contact" in the "⋯" of every guest: the numbers known for the booking (each person checked in on his
+  // phone, then Beds24's), each with WhatsApp and Call. Read from the sheet (CI_Guests column R) and Beds24.
+  const contact = x => { const ps = (x && x.phones) || [];
+    return ps.length ? `<div class="cicontact"><b>📞 Contact</b>${ps.map(p => `<div class="cicline"><span>${esc(p.label)}<br><b class="num">+${esc(p.number)}</b></span>
+      <span><a class="ghost small" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(p.number)}">WhatsApp</a> <a class="ghost small" href="tel:+${encodeURIComponent(p.number)}">Call</a></span></div>`).join('')}</div>`
+      : x && !x.house ? `<div class="cicontact muted">📞 No phone number known yet</div>` : ''; };
+  const more = (key, btns) => { const b = btns.filter(x => x && x.trim()).join(' ');
+    return b ? `<details class="cimore" data-more="${esc(key)}" ${ci.moreOpen === key ? 'open' : ''}><summary aria-label="More actions" title="More actions">⋯</summary><div class="cimenu">${b}</div></details>` : ''; };
   const stayRow = x => x.house ? houseRow(x) : `<li><div>${nameBtn(x, x.name, true)}${withNames(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}${guestsNote(x)}</span>${exTags(x)}
       ${x.due ? ' <span class="badge">Cleaning day</span>' : ''} ${stayState(x)}
       ${ci.waSent === x.bookId ? `<div class="cinote">Did the message leave? <button type="button" class="primary small" data-wasent="${esc(x.bookId)}">Yes, sent</button>
@@ -243,15 +252,6 @@ export async function renderCheckin(root, d) {
   // Owner 15/12 ("C compacte"): arrivals on the left, departures on the right. One line per guest with its main
   // button; the rare actions (Extend, Change room, In…) are behind "⋯"; what is done goes grey to the bottom of
   // its column, and the title says "n to do · m done".
-  // An open "⋯" stays open when the screen is redrawn under it (a sync, the minute check); picking an action closes it.
-  // Owner 27/12: "📞 Contact" in the "⋯" of every guest: the numbers known for the booking (each person checked in on his
-  // phone, then Beds24's), each with WhatsApp and Call. Read from the sheet (CI_Guests column R) and Beds24.
-  const contact = x => { const ps = (x && x.phones) || [];
-    return ps.length ? `<div class="cicontact"><b>📞 Contact</b>${ps.map(p => `<div class="cicline"><span>${esc(p.label)}<br><b class="num">+${esc(p.number)}</b></span>
-      <span><a class="ghost small" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(p.number)}">WhatsApp</a> <a class="ghost small" href="tel:+${encodeURIComponent(p.number)}">Call</a></span></div>`).join('')}</div>`
-      : x && !x.house ? `<div class="cicontact muted">📞 No phone number known yet</div>` : ''; };
-  const more = (key, btns) => { const b = btns.filter(x => x && x.trim()).join(' ');
-    return b ? `<details class="cimore" data-more="${esc(key)}" ${ci.moreOpen === key ? 'open' : ''}><summary aria-label="More actions" title="More actions">⋯</summary><div class="cimenu">${b}</div></details>` : ''; };
   const withIn = x => { const o = (x.names || []).filter(n => n && n.toLowerCase() !== String(x.name || '').toLowerCase()); return o.length ? `with ${o.map(n => nameBtn(x, n)).join(', ')} · ` : ''; };
   const blk = (cls, title, todo, done, hint, body) => `<section class="ciblk ${cls}"><header><span class="ico"></span><h3>${title}</h3>${todo + done ? `<span class="n">${todo} to do${done ? ` · ${done} done` : ''}</span>` : ''}</header>
     ${hint ? `<p class="hint">${hint}</p>` : ''}${body}</section>`;
@@ -458,6 +458,7 @@ export async function renderCheckin(root, d) {
   // "⋯" of a line: one open at a time, closed by a tap anywhere else
   root.querySelectorAll('details.cimore').forEach(d => {
     d.ontoggle = () => {
+      if (!d.isConnected) return;   // redrawn meanwhile: its late event must not close the one now on the screen
       if (d.open) { ci.moreOpen = d.dataset.more; root.querySelectorAll('details.cimore[open]').forEach(o => { if (o !== d) o.open = false; }); }
       else if (ci.moreOpen === d.dataset.more) ci.moreOpen = null;
     };
