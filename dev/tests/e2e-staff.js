@@ -103,6 +103,23 @@ const step = m => console.log('  ✓ ' + m);
     await desk.waitForFunction(() => /new limit Rp 300\.000/.test(document.body.textContent), null, { timeout: 15000 });
     step('Allow 100 000 more: code by e-mail, typed at the desk → limit 300 000');
 
+    // owner 27/12: the code asked from another screen (or before a reload) is typed with "Type the code"
+    const before2 = srv.env.mails.length;
+    await desk.click('[data-stmore="Komang"]');
+    await desk.waitForSelector('#stCodeIn');
+    const code2 = /Code: (\d{6})/.exec(srv.env.mails[before2].body)[1];
+    await desk.reload(); await desk.waitForSelector('nav');
+    await desk.click('[data-tab="checkin"]');
+    await desk.waitForSelector('[data-stcodeopen="Komang"]', { state: 'attached' });
+    assert.strictEqual(await desk.locator('#stCodeIn').count(), 0, 'after a reload no code box until asked');
+    await desk.click('[data-stcodeopen="Komang"]');
+    await desk.waitForSelector('#stCodeIn');
+    assert.match(await desk.textContent('.cinote:has(#stCodeIn)'), /Type the code Seb received/);
+    await desk.fill('#stCodeIn', code2);
+    await desk.click('[data-stcodego]');
+    await desk.waitForFunction(() => /new limit Rp 400\.000/.test(document.body.textContent), null, { timeout: 15000 });
+    step('a code asked from another screen or before a reload: "Type the code" → limit 400 000');
+
     // stop
     await desk.click('[data-ststop="Komang"]');
     await desk.waitForFunction(() => /No staff phone yet/.test(document.body.textContent), null, { timeout: 15000 });

@@ -687,11 +687,12 @@ function staffPart(ci) {
       const over = p.unpaid != null && p.unpaid >= p.cap;
       return `<li><div><b>${esc(p.name)}</b> <span class="muted">· phone since ${esc(p.since ? new Date(p.since).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' }) : '?')}${p.idCard ? ' · ID card ✓' : ''}${p.whatsapp ? ' · WhatsApp ✓' : ''}</span>
         <div class="${over ? 'cinote' : 'muted'}">Unpaid ${p.unpaid == null ? '?' : rp(p.unpaid)} · limit ${rp(p.cap)}${over ? ' · the phone cannot order any more' : ''}</div>
-        ${ci.stCode === p.name ? `<div class="cinote">A code was sent to Seb (${esc(ci.stSent || '')}). Ask him, then type it:
+        ${ci.stCode === p.name ? `<div class="cinote">${ci.stSent ? `A code was sent to Seb (${esc(ci.stSent)}). Ask him, then type it:` : 'Type the code Seb received:'}
           <input type="text" inputmode="numeric" maxlength="6" id="stCodeIn" placeholder="6 digits" size="8"> <button type="button" class="primary small" data-stcodego="${esc(p.name)}">OK</button>
           <button type="button" class="tool" data-stcodex="1">Cancel</button></div>` : ''}</div>
         <span><button type="button" class="ghost small" data-stchange="${esc(p.name)}">Change phone</button>
           <button type="button" class="ghost small" data-stmore="${esc(p.name)}">Allow ${rp(st.step)} more</button>
+          ${ci.stCode === p.name ? '' : `<button type="button" class="tool" data-stcodeopen="${esc(p.name)}" title="The code can be typed on any screen, also when it was asked from another phone">Type the code</button>`}
           <button type="button" class="tool" data-ststop="${esc(p.name)}">Stop</button></span></li>`;
     }).join('')}</ul>` : '<p class="muted">No staff phone yet.</p>'}
     <form id="stForm" class="ciwalk">
@@ -735,6 +736,8 @@ function bindStaff(root, ci, call, rerender) {
     rerender();
   });
   root.querySelectorAll('[data-stcodex]').forEach(b => b.onclick = () => { ci.stCode = null; rerender(); });
+  // owner 27/12: the code may have been asked from another screen (Seb's phone) or before a reload: type it anyway
+  root.querySelectorAll('[data-stcodeopen]').forEach(b => b.onclick = () => { ci.stCode = b.dataset.stcodeopen; ci.stSent = ''; ci.stError = ''; rerender(); });
   root.querySelectorAll('[data-stcodego]').forEach(b => b.onclick = async () => {
     const code = (root.querySelector('#stCodeIn')?.value || '').trim();
     if (!/^\d{6}$/.test(code)) { ci.stError = 'Type the 6 digits of the code'; return rerender(); }
