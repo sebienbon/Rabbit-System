@@ -702,7 +702,9 @@ var CHECKIN = (function () {
     var s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LIMIT_SHEET), out = {}, m = month_();
     if (!s || s.getLastRow() < 2) return out;
     s.getRange(2, 1, s.getLastRow() - 1, LIMIT_HEAD.length).getValues().forEach(function (r) {
-      if (String(r[4]) !== m) return;
+      // owner 27/12: Sheets turns the text "2026-12" into a date: read both (the limit did not move after the code)
+      var mo = r[4] instanceof Date ? Utilities.formatDate(r[4], tz_(), 'yyyy-MM') : String(r[4]).trim();
+      if (mo !== m) return;
       var k = nameKey_(r[1]); out[k] = (out[k] || 0) + (Number(r[2]) || 0);
     });
     return out;
@@ -792,7 +794,7 @@ var CHECKIN = (function () {
       props_().deleteProperty(k); // once
       var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName(LIMIT_SHEET);
       if (!s) { s = ss.insertSheet(LIMIT_SHEET); s.getRange(1, 1, 1, LIMIT_HEAD.length).setValues([LIMIT_HEAD]); s.setFrozenRows(1); }
-      s.appendRow([new Date(), safe_(name), capStep_(), u.author || u.username, month_()]);
+      s.appendRow([new Date(), safe_(name), capStep_(), u.author || u.username, "'" + month_()]); // kept as text, not a date
       return { name: name, cap: capOf_(name) };
     });
   }
