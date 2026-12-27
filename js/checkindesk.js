@@ -15,9 +15,18 @@ const rp = n => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 const hm = iso => { if (!iso) return ''; const t = new Date(iso); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
 // Owner 26/12: check-out time, hostel time (Lombok). From then a guest leaving today and not marked Out is asked about.
 const CHECKOUT_H = 11, CHECKOUT_HM = '11:00';
-const hostelParts = (t = new Date()) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Makassar', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(p => [p.type, p.value]));
+const hostelParts = (t = new Date()) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Makassar', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(p => [p.type, p.value]));
 const hostelDay = (t) => { const p = hostelParts(t); return `${p.year}-${p.month}-${p.day}`; };
 const coLate = (t) => Number(hostelParts(t).hour) >= CHECKOUT_H;
+// 0 before 11:00 · 1 from 11:00 (the box) · 2 from 11:30 (a WhatsApp message ready) · 3 from 12:00 (the room, if needed)
+const coStage = (t) => { const p = hostelParts(t), m = Number(p.hour) * 60 + Number(p.minute); return m < 660 ? 0 : m < 690 ? 1 : m < 720 ? 2 : 3; };
+// Owner 26/12: the message sent from the desk's WhatsApp at 11:30 to a guest not marked Out (his language, else English)
+const CO_MSG = {
+  en: 'Hi {first}! 🐰 Check-out time was 11:00. Are you still in your room? Please come to the reception to hand back the key, or tell us if you would like to stay another night. Thank you!',
+  fr: 'Bonjour {first} ! 🐰 Le check-out était à 11h00. Êtes-vous encore dans votre chambre ? Merci de passer à la réception pour rendre la clé, ou dites-nous si vous voulez rester une nuit de plus. Merci !',
+  id: 'Halo {first}! 🐰 Waktu check-out jam 11:00. Apakah Anda masih di kamar? Silakan ke resepsionis untuk mengembalikan kunci, atau beri tahu kami kalau ingin menginap satu malam lagi. Terima kasih!',
+  es: '¡Hola {first}! 🐰 La hora del check-out era a las 11:00. ¿Sigues en tu habitación? Pasa por la recepción para devolver la llave, o dinos si quieres quedarte una noche más. ¡Gracias!' };
+const coWa = (x, p) => `https://wa.me/${encodeURIComponent(p.number)}?text=${encodeURIComponent((CO_MSG[p.lang] || CO_MSG.en).replace('{first}', String(x.name || '').split(' ')[0]))}`;
 const STATUS = { filling: ['Filling in…', 'wait'], ready: ['Ready', 'ok'] };
 
 const ciStart = new WeakMap(); // the check-in's start(), shared with the staff part
@@ -77,7 +86,7 @@ export async function renderCheckin(root, d) {
   // a guest's answer (clean.html) shows by itself: looked for every minute while this list is on screen
   if (!ci.hkTimer) ci.hkTimer = setInterval(() => {
     // owner 26/12: the "check-out time has passed" box shows by itself at 11:00, even with nothing new from the sheet
-    if (document.querySelector('.ci') && coLate() !== ci.coLateShown) { ci.coLateShown = coLate(); rerender(); }
+    if (document.querySelector('.ci') && coStage() !== ci.coLateShown) { ci.coLateShown = coStage(); rerender(); }
     if (ci.sid || !document.querySelector('.ci') || document.hidden || ci.waSent || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return;
     call('hk_day').then(r => { const k = JSON.stringify(r); if (k !== JSON.stringify(ci.hk)) { ci.hk = r; rerender(); } }).catch(() => {});
   }, 60000);
@@ -288,12 +297,20 @@ export async function renderCheckin(root, d) {
   // Owner 26/12: the staff forget to tap Out. From 11:00 (check-out time, hostel time) every guest leaving today and
   // not marked Out gets a box at the top: already checked out (= Out) · still here (= Extend?) · not seen yet (= go to
   // the room and ask the guest to free it, or to extend).
-  ci.coLateShown = coLate();
+  ci.coLateShown = coStage();
   const coTodo = ci.coLateShown && hk.today === hostelDay() ? hk.departures.filter(x => !x.at) : [];
+  const coMore = x => {
+    const wa = ci.coLateShown >= 2 && (x.phones || []).length ? `<p class="cowa">Still not sorted at 11:30: send the guest a message ${(x.phones || []).map(p => `<a class="ghost small" target="_blank" rel="noopener" href="${esc(coWa(x, p))}">💬 WhatsApp ${esc(p.label)}</a>`).join(' ')}</p>` : '';
+    const room = !x.needed ? (ci.coLateShown >= 3 ? `<p class="muted">No one arrives on this bed today: nothing happens by itself. The room is cleaned once you tap <b>Already checked out</b>.</p>` : '')
+      : ci.coLateShown >= 3 ? `<p class="coneed">🛏️ Someone arrives on this bed today: from 12:00 the housekeeping packs the guest's things and brings them to the reception, then cleans.</p>`
+        : `<p class="coneed">🛏️ Someone arrives on this bed today: at 12:00 the housekeeping will pack the guest's things.</p>`;
+    return wa + room;
+  };
   ci.coSeen = ci.coSeen || {};
   const coPanel = !coTodo.length ? '' : `<div class="cinote cotodo"><b>⏰ Check-out time (${CHECKOUT_HM}) has passed · ${coTodo.length} guest${coTodo.length > 1 ? 's' : ''} not marked as left</b>
     <p class="muted">For each one: has the guest left?</p>
     <ul class="cilist">${coTodo.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)}</span>${owes(x) ? ' ' + owesTag(x) : ''}
+      ${coMore(x)}
       ${ci.coSeen[x.bookId] ? `<p class="cogo">🚪 Please go to <b>${where(x)}</b> and ask the guest to free the room (check-out was at ${CHECKOUT_HM}), or to extend the stay. Then tap <b>Already checked out</b> or <b>Still here · Extend?</b></p>` : ''}</div>
       <span class="cochoice"><button type="button" class="primary small" data-hk="out" data-id="${esc(x.bookId)}">Already checked out</button>
         ${x.house || ci.exOff ? '' : `<button type="button" class="ghost small" data-ex="${esc(x.bookId)}">Still here · Extend?</button>`}

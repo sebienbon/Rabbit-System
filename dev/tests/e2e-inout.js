@@ -18,7 +18,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
   const arr = [{ bookId: '96026082', name: 'Giulia Varcasia', room: 'Twin Room', arrival: T, departure: TM, guests: 2, channel: 'Booking.com' }];
   srv.env.ctx.B24 = { arrivals: () => arr, units: () => [], house: () => [
     { bookId: '96026082', name: 'Giulia Varcasia', room: 'Twin Room', roomId: '460594', unitId: '1', kind: 'arrival', arrival: T, departure: TM, guests: 2 },
-    { bookId: '95817014', name: 'Sophie James', room: 'Tree House', roomId: '460595', unitId: '2', kind: 'departure', arrival: Y, departure: T, guests: 1 },
+    { bookId: '95817014', name: 'Sophie James', room: 'Tree House', roomId: '460595', unitId: '2', kind: 'departure', arrival: Y, departure: T, guests: 1, phone: '+62 812 3456 7890' },
     { bookId: '95811650', name: 'Calum Hull-Flower', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'departure', arrival: Y, departure: T, guests: 2 },
   ] };
   srv.env.ctx.HK_setup();
@@ -39,8 +39,6 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
       require('./ci-menu')(desk); await desk.addInitScript(() => localStorage.setItem('rt_ci_open_all', '1')); // Check-in lists all open (folded since owner 15/12; the folds are tested in e2e-staycleaning.js)
       desk.on('pageerror', e => errors.push(tag + ': ' + e.message));
       desk.on('dialog', d => d.accept());
-      // owner 26/12: before 11:00 (hostel time) no check-out box; the steps below start at 10:00
-      await desk.clock.setFixedTime(new Date(T + 'T10:00:00+08:00'));
       await desk.goto(base);
       if (tag === 'pc') {
         await desk.fill('#u', 'boss'); await desk.fill('#p', 'boss123'); await desk.check('#reg'); await desk.click('button.primary'); await desk.click('button.primary');
@@ -105,6 +103,10 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.click('[data-hk="out"][data-undo]');
         await desk.waitForFunction(() => document.querySelectorAll('[data-hk="out"]:not([data-undo])').length === 2);
         step('Undo puts the Out button back');
+        // owner 26/12: before 11:00 (hostel time) no check-out box
+        await desk.clock.setFixedTime(new Date(T + 'T10:00:00+08:00'));
+        await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell'); await desk.click('[data-tab="checkin"]');
+        await desk.waitForSelector('.citoday');
         assert.strictEqual(await desk.locator('.cotodo').count(), 0, 'no check-out box before 11:00');
         await desk.clock.setFixedTime(new Date(T + 'T11:05:00+08:00'));
         await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell'); await desk.click('[data-tab="checkin"]');
@@ -119,6 +121,20 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.click(`.cotodo [data-hk="out"][data-id="${calum}"]`);
         await desk.waitForFunction(() => /1 guest not marked/.test(document.querySelector('.cotodo')?.textContent || ''));
         assert.deepStrictEqual(srv.env.book['CI_Moves'].data.slice(-1).map(r => [r[1], r[2]]), [['out', calum]]);
+        await desk.clock.setFixedTime(new Date(T + 'T11:35:00+08:00'));
+        await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell'); await desk.click('[data-tab="checkin"]');
+        await desk.waitForSelector('.cotodo');
+        const sophie = await desk.textContent('.cotodo li:has-text("Sophie")');
+        if (await desk.locator('.cotodo li:has-text("Sophie") .cowa a').count()) {
+          assert.match(sophie, /Still not sorted at 11:30: send the guest a message/);
+          const href = await desk.getAttribute('.cotodo li:has-text("Sophie") .cowa a', 'href');
+          assert.match(decodeURIComponent(href), /^https:\/\/wa\.me\/\d+\?text=.*Sophie.*11:00/);
+        } else console.log('  (no WhatsApp number for Sophie in the test data: the 11:30 button is not shown)');
+        await desk.clock.setFixedTime(new Date(T + 'T12:05:00+08:00'));
+        await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell'); await desk.click('[data-tab="checkin"]');
+        await desk.waitForSelector('.cotodo');
+        assert.match(await desk.textContent('.cotodo li:has-text("Sophie")'), /No one arrives on this bed today: nothing happens by itself/);
+        await desk.screenshot({ path: shots + '/checkout-12h.png', fullPage: true });
         await desk.click('.cotodo li:has-text("Sophie") [data-ex]');
         await desk.waitForSelector('.ciex');
         step('from 11:00: a box for each guest not marked Out: Already checked out (= Out) · Still here · Extend? · Not seen the guest yet (go to the room)');

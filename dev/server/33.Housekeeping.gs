@@ -45,6 +45,20 @@ var HK = (function () {
   // owner 26/12 (later): telling the housekeeping to clean at 11:00 is too soon (a guest out of the room may come back for
   // his bags): an unmarked departure becomes 'checked_out_auto' for the Staff App only from 12:00.
   var AUTO_OUT_HOUR = 12;
+  // owner 26/12 (later still): at 12:00 an unmarked departure is taken as gone ONLY when its room is needed: someone
+  // arrives today on the same bed / room (a dorm with a free bed for the newcomer = not needed). Then the housekeeping
+  // packs the guest's things and brings them to the reception (packBags). Otherwise nothing by itself: the desk decides.
+  /** The bookings leaving today whose bed / room an arrival of today takes (same Beds24 room and unit). */
+  function neededRooms_(list) {
+    var arr = list.filter(function (x) { return x.kind === 'arrival' && !x.house; }), out = {};
+    list.forEach(function (d) {
+      if (d.kind !== 'departure' || d.house) return;
+      out[d.bookId] = arr.some(function (a) {
+        return String(a.roomId) === String(d.roomId) && (!a.unitId || !d.unitId || String(a.unitId) === String(d.unitId));
+      });
+    });
+    return out;
+  }
   var WA_TEMPLATE = 'rt_stay_cleaning', WA_LANG = { en: 'en', id: 'id', fr: 'fr', es: 'es', zh: 'zh_CN' };
   var WA_AUTO = 'WhatsApp (auto)';
   var CACHE_S = 120;
@@ -231,7 +245,7 @@ var HK = (function () {
       return l;
     });
     var byName = function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; };
-    var due = due_(today), guests = values_(GUESTS, 18);
+    var due = due_(today), guests = values_(GUESTS, 18), needed = neededRooms_(list);
     var stays = list.filter(function (b) { return b.kind === 'stay'; }).map(function (b) {
       var p = place_(b, map), a = marks[b.bookId + '|ask'], c = marks[b.bookId + '|clean'];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, since: b.arrival, departure: b.departure, names: namesOf_(b, guests),
@@ -241,7 +255,10 @@ var HK = (function () {
     }).sort(function (a, b) { return (b.due === true) - (a.due === true) || byName(a, b); });
     return { today: today, checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due, changes: changes.sort(byName),
       arrivals: list.filter(function (b) { return b.kind === 'arrival'; }).map(function (b) { return line(b, 'in'); }).sort(byName),
-      departures: list.filter(function (b) { return b.kind === 'departure' && !hidden[b.bookId]; }).map(function (b) { return line(b, 'out'); }).sort(byName) };
+      departures: list.filter(function (b) { return b.kind === 'departure' && !hidden[b.bookId]; }).map(function (b) {
+        // owner 26/12: for the check-out box: is the room needed today, and the guest's WhatsApp for the 11:30 message
+        var l = line(b, 'out'); l.needed = !!needed[b.bookId]; if (!l.at && !b.house) l.phones = phones_(b, guests); return l;
+      }).sort(byName) };
   }
   // ---------- who is on which booking (owner 14/12) ----------
   // A check-in row carries the booking number it was made for. A person follows her stay through the bookings made
@@ -528,7 +545,7 @@ var HK = (function () {
   // ---------- Staff App ----------
   function feed_(dayStr) {
     var now = new Date(), today = ymd_(now), list = house_(dayStr, false), marks = marks_(dayStr), map = unitMap_();
-    var late = dayStr < today || (dayStr === today && hour_(now) >= AUTO_OUT_HOUR);
+    var past = dayStr < today, noon = dayStr === today && hour_(now) >= AUTO_OUT_HOUR, needed = neededRooms_(list);
     var out = { date: dayStr, generatedAt: now.toISOString(), checkoutHour: CHECKOUT_HOUR, arrivals: [], departures: [], stays: [], units: rooms_(map) };
     list.forEach(function (b) {
       var p = place_(b, map), x = { bookId: b.bookId, guest: b.name, room: p.room, unit: String(p.unit), guests: b.guests };
@@ -538,7 +555,9 @@ var HK = (function () {
         out.arrivals.push(x);
       } else if (b.kind === 'departure') {
         var o = marks[b.bookId + '|out'];
-        x.status = o ? 'checked_out' : late ? 'checked_out_auto' : 'expected'; x.checkedOutAt = o ? iso_(o.at) : null;
+        var auto = !o && (past || (noon && needed[b.bookId]));
+        x.status = o ? 'checked_out' : auto ? 'checked_out_auto' : 'expected'; x.checkedOutAt = o ? iso_(o.at) : null;
+        if (auto && !past) x.packBags = true; // the guest may still have things in the room: pack them, bring them to the reception
         out.departures.push(x);
       } else {
         var c = marks[b.bookId + '|clean'];

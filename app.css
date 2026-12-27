@@ -1047,3 +1047,5 @@ details.bfold[open] > summary .bgroup::after { transform: rotate(90deg); }
 .ci .cotodo .cilist li { gap: 8px; flex-wrap: wrap; }
 .ci .cotodo .cochoice { display: flex; gap: 6px; flex-wrap: wrap; }
 .ci .cotodo .cogo { margin: 6px 0 0; font-weight: 600; color: var(--ink); background: #fff; border-radius: var(--radius-sm); padding: 6px 10px; }
+.ci .cotodo .cowa { margin: 6px 0 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ci .cotodo .coneed { margin: 6px 0 0; font-weight: 600; color: #b42318; }

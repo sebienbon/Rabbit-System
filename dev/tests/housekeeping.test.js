@@ -76,13 +76,33 @@ test('feed for the Staff App: needs the key, no personal data, statuses follow t
   assert.deepStrictEqual(f.arrivals.map(a => [a.guest, a.room, a.unit, a.status]), [['Ben In', 'Bola Bola', '2', 'expected']]);
   assert.deepStrictEqual(f.stays.map(a => [a.guest, a.room, a.since]), [['Cleo Stay', 'Tree House', YEST]]);
   assert.strictEqual(f.departures[0].unit, 'Passion');
-  assert.strictEqual(f.departures[0].status, HOUR >= 12 ? 'checked_out_auto' : 'expected', 'not tapped: gone by itself from 12:00');
+  assert.strictEqual(f.departures[0].status, 'expected', 'not tapped, nobody arrives on that room: never gone by itself (owner 26/12)');
   env.call({ action: 'hk_mark', token, bookId: '1', type: 'out' });
   env.call({ action: 'hk_mark', token, bookId: '2', type: 'in' });
   f = env.call({ action: 'hk_moves', key, date: TODAY });
   assert.deepStrictEqual([f.departures[0].status, f.arrivals[0].status], ['checked_out', 'checked_in']);
   assert.ok(f.departures[0].checkedOutAt && f.arrivals[0].checkedInAt);
   assert.doesNotMatch(JSON.stringify(f), /passport|email|price|amount/i);
+});
+
+test('owner 26/12: an unmarked departure is taken as gone at 12:00 only when an arrival of today takes its bed / room', () => {
+  const coming = { bookId: '7', name: 'Dan Next', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'arrival', arrival: TODAY, departure: TOMORROW, guests: 2 };
+  const other = { bookId: '8', name: 'Eva Bed', room: 'Double inside building', roomId: '353330', unitId: '2', kind: 'arrival', arrival: TODAY, departure: TOMORROW, guests: 1 };
+  const env = env0(HOUSE.concat([coming])), key = env.props.HK_FEED_KEY, token = login(env, 'ayu');
+  let f = env.call({ action: 'hk_moves', key, date: TODAY });
+  const anna = f.departures.find(d => d.guest === 'Anna Out');
+  assert.strictEqual(anna.status, HOUR >= 12 ? 'checked_out_auto' : 'expected');
+  assert.strictEqual(!!anna.packBags, HOUR >= 12, 'the housekeeping packs the guest\'s things');
+  const d = env.call({ action: 'hk_day', token });
+  assert.strictEqual(d.departures.find(x => x.name === 'Anna Out').needed, true);
+  // another bed of the same room type is free for the newcomer: not needed, nothing by itself
+  const env2 = env0(HOUSE.concat([other]));
+  f = env2.call({ action: 'hk_moves', key: env2.props.HK_FEED_KEY, date: TODAY });
+  assert.strictEqual(f.departures.find(x => x.guest === 'Anna Out').status, 'expected');
+  assert.strictEqual(env2.call({ action: 'hk_day', token: login(env2, 'ayu') }).departures.find(x => x.name === 'Anna Out').needed, false);
+  // a day already past: gone
+  f = env.call({ action: 'hk_moves', key, date: YEST });
+  assert.ok(f.departures.every(x => x.status !== 'expected' || false) || f.departures.length === 0);
 });
 
 test('Beds24 is read once and kept: the desk and the Staff App share one reading', () => {
