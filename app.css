@@ -1049,3 +1049,7 @@ details.bfold[open] > summary .bgroup::after { transform: rotate(90deg); }
 .ci .cotodo .cogo { margin: 6px 0 0; font-weight: 600; color: var(--ink); background: #fff; border-radius: var(--radius-sm); padding: 6px 10px; }
 .ci .cotodo .cowa { margin: 6px 0 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .ci .cotodo .coneed { margin: 6px 0 0; font-weight: 600; color: #b42318; }
+/* owner 27/12: "📞 Contact" in the ⋯ menu of a guest */
+.ci .cimenu .cicontact { flex-basis: 100%; border-top: 1px solid var(--line, #eee); padding-top: 6px; margin-top: 4px; font-size: .9rem; }
+.ci .cimenu .cicline { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.ci .cimenu .cicline .num { font-variant-numeric: tabular-nums; user-select: all; }

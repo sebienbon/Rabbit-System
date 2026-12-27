@@ -147,7 +147,7 @@ export async function renderCheckin(root, d) {
       ${ci.waSent === x.bookId ? `<div class="cinote">Did the message leave? <button type="button" class="primary small" data-wasent="${esc(x.bookId)}">Yes, sent</button>
         <button type="button" class="ghost small" data-wafail="1">No</button></div>` : ''}
       ${ci.waFail === x.bookId ? `<div class="cinote">WhatsApp Web is probably not connected on this computer. Open <b>web.whatsapp.com</b>, connect it with the hostel's phone (Linked devices), then tap WhatsApp again.</div>` : ''}</div>
-    <span>${x.phones.length > 1 ? `<select class="tool" data-waphone="${esc(x.bookId)}">${x.phones.map(p => `<option value="${esc(p.number)}">${esc(p.label)}</option>`).join('')}</select> ` : ''}
+    <span>${more('st' + x.bookId, [contact(x)])} ${x.phones.length > 1 ? `<select class="tool" data-waphone="${esc(x.bookId)}">${x.phones.map(p => `<option value="${esc(p.number)}">${esc(p.label)}</option>`).join('')}</select> ` : ''}
       ${x.phones.length ? `<button type="button" class="${x.due && !x.askedAt && !x.answer ? 'primary' : 'ghost'} small" data-wa="${esc(x.bookId)}">WhatsApp</button>` : `<button type="button" class="ghost small" data-wanum="${esc(x.bookId)}">+ Number</button>`}
       ${exBtn(x)} ${mvBtn(x, Math.max((x.names || []).length, x.guests || 0))}
       ${x.answer ? `<button type="button" class="tool" data-clean="none" data-id="${esc(x.bookId)}">Undo</button>`
@@ -244,6 +244,12 @@ export async function renderCheckin(root, d) {
   // button; the rare actions (Extend, Change room, In…) are behind "⋯"; what is done goes grey to the bottom of
   // its column, and the title says "n to do · m done".
   // An open "⋯" stays open when the screen is redrawn under it (a sync, the minute check); picking an action closes it.
+  // Owner 27/12: "📞 Contact" in the "⋯" of every guest: the numbers known for the booking (each person checked in on his
+  // phone, then Beds24's), each with WhatsApp and Call. Read from the sheet (CI_Guests column R) and Beds24.
+  const contact = x => { const ps = (x && x.phones) || [];
+    return ps.length ? `<div class="cicontact"><b>📞 Contact</b>${ps.map(p => `<div class="cicline"><span>${esc(p.label)}<br><b class="num">+${esc(p.number)}</b></span>
+      <span><a class="ghost small" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(p.number)}">WhatsApp</a> <a class="ghost small" href="tel:+${encodeURIComponent(p.number)}">Call</a></span></div>`).join('')}</div>`
+      : x && !x.house ? `<div class="cicontact muted">📞 No phone number known yet</div>` : ''; };
   const more = (key, btns) => { const b = btns.filter(x => x && x.trim()).join(' ');
     return b ? `<details class="cimore" data-more="${esc(key)}" ${ci.moreOpen === key ? 'open' : ''}><summary aria-label="More actions" title="More actions">⋯</summary><div class="cimenu">${b}</div></details>` : ''; };
   const withIn = x => { const o = (x.names || []).filter(n => n && n.toLowerCase() !== String(x.name || '').toLowerCase()); return o.length ? `with ${o.map(n => nameBtn(x, n)).join(', ')} · ` : ''; };
@@ -252,7 +258,7 @@ export async function renderCheckin(root, d) {
   const twoParts = (rows, isDone, row, doneTitle) => { const a = rows.filter(x => !isDone(x)), z = rows.filter(isDone);
     return `<ul class="cilist">${a.map(row).join('')}${z.length ? `<li class="cidonehead">${doneTitle} · ${z.length}</li>${z.map(row).join('')}` : ''}</ul>`; };
   const depRow = x => `<li class="${x.at ? 'done' : ''}"><div>${nameBtn(x, x.name, true)}${tag(x)}<div class="cimeta">${withIn(x)}${where(x)}${guestsNote(x)}${exTags(x)}</div></div>
-      <span>${more('dep' + x.bookId, [exBtn(x), x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1), x.at ? '' : untilBtn(x)])} ${markBtn(x, 'out')}</span></li>`;
+      <span>${more('dep' + x.bookId, [exBtn(x), x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1), x.at ? '' : untilBtn(x), contact(x)])} ${markBtn(x, 'out')}</span></li>`;
   const outN = hk.departures.filter(x => x.at).length;
   const leaving = !ci.hk ? '' : blk('dep', 'Leaving today', hk.departures.length - outN, outN,
     hk.departures.length ? `Tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}` : '',
@@ -279,7 +285,7 @@ export async function renderCheckin(root, d) {
       <div><b>${esc(b.name)}</b>${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived ${day(b.arrival)} · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
         <div class="cimeta">${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}${mk && mk.at && !full ? ` · <span class="cidone">✓ In ${hm(mk.at)}</span>` : ''}</div>
         ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}</div>` : ''}</div>
-      <span>${more('arr' + b.bookId, [b.arrival === ci.today ? mvBtn(b, 1) : '', mk ? markBtn(mk, 'in') : '', full ? start : ''])} ${full ? '' : start}</span>
+      <span>${more('arr' + b.bookId, [b.arrival === ci.today ? mvBtn(b, 1) : '', mk ? markBtn(mk, 'in') : '', full ? start : '', contact(mk)])} ${full ? '' : start}</span>
     </li>`; };
   // Owner 15/12: "Arriving today" is today's bookings only. A booking of an earlier day that still has somebody to
   // check in is under its own title, folded; tomorrow's too.

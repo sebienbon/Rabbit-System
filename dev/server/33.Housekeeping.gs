@@ -228,7 +228,8 @@ var HK = (function () {
     function line(b, type) {
       var p = place_(b, map), k = marks[b.bookId + '|' + type];
       return { bookId: b.bookId, name: b.name, room: p.room, unit: p.unit, guests: b.house ? b.guests : guestsOf_(b), arrival: b.arrival, departure: b.departure,
-        at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '', names: namesOf_(b, everyone), next: nextOf_(b, everyone) };
+        at: k ? iso_(k.at) : null, by: k ? k.by : '', house: b.house || '', names: namesOf_(b, everyone), next: nextOf_(b, everyone),
+        phones: b.house ? [] : phones_(b, everyone) }; // owner 27/12: "📞 Contact" in the desk's "⋯" of every guest
     }
     // Changing room today (owner 14/12): not a departure plus an arrival. An arrival that continues a stay (the next
     // booking of a chain in another room, or one person's own booking) is one line; the booking it continues, when it
@@ -257,7 +258,7 @@ var HK = (function () {
       arrivals: list.filter(function (b) { return b.kind === 'arrival'; }).map(function (b) { return line(b, 'in'); }).sort(byName),
       departures: list.filter(function (b) { return b.kind === 'departure' && !hidden[b.bookId]; }).map(function (b) {
         // owner 26/12: for the check-out box: is the room needed today, and the guest's WhatsApp for the 11:30 message
-        var l = line(b, 'out'); l.needed = !!needed[b.bookId]; if (!l.at && !b.house) l.phones = phones_(b, guests); return l;
+        var l = line(b, 'out'); l.needed = !!needed[b.bookId]; return l;
       }).sort(byName) };
   }
   // ---------- who is on which booking (owner 14/12) ----------

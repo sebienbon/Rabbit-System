@@ -103,6 +103,18 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - 86400000), TM = ymd(Date.now() +
         await desk.click('[data-hk="out"][data-undo]');
         await desk.waitForFunction(() => document.querySelectorAll('[data-hk="out"]:not([data-undo])').length === 2);
         step('Undo puts the Out button back');
+        // owner 27/12: "📞 Contact" in the ⋯ of a guest: his numbers, WhatsApp and Call
+        await desk.locator('details[data-more="dep95817014"] summary').click(); // the ⋯ itself (desk.click would open it twice)
+        await desk.waitForSelector('details[data-more="dep95817014"][open] .cicontact a[href^="tel:"]', { state: 'visible' });
+        const ct = await desk.textContent('details[data-more="dep95817014"] .cicontact');
+        assert.match(ct, /Contact[\s\S]*Sophie James \(Beds24\)[\s\S]*\+6281234567890/);
+        assert.strictEqual(await desk.getAttribute('details[data-more="dep95817014"] .cicontact a[href^="tel:"]', 'href'), 'tel:+6281234567890');
+        assert.strictEqual(await desk.getAttribute('details[data-more="dep95817014"] .cicontact a[href*="wa.me"]', 'href'), 'https://wa.me/6281234567890');
+        assert.ok(await desk.isVisible('details[data-more="dep95817014"] .cicontact a[href^="tel:"]'), 'the contact is visible on screen');
+        await desk.locator('details[data-more="dep95817014"]').scrollIntoViewIfNeeded();
+        await desk.screenshot({ path: shots + '/contact.png' });
+        await desk.click('h2');
+        step('📞 Contact in the ⋯ of a guest: his numbers with WhatsApp and Call');
         // owner 26/12: before 11:00 (hostel time) no check-out box
         await desk.clock.setFixedTime(new Date(T + 'T10:00:00+08:00'));
         await desk.click('[data-tab="sell"]'); await desk.waitForSelector('.sell'); await desk.click('[data-tab="checkin"]');
