@@ -700,3 +700,25 @@ test('WhatsApp: hidden number = answered by the user id; "not a guest" stops the
   const t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
   assert.deepStrictEqual([t.guest, t.arrival, t.departure], ['Giulia Varcasia', '2026-12-09', '2099-01-01']);
 });
+
+test('"Send to Manager": given with its origin, the wait stops with the name; the answer from Telegram goes to the guest', () => {
+  const env = envWa(), ayu = login(env, 'ayu'), given = []; env.in();
+  let answer = { code: 200, body: { ok: true } };
+  env.ctx.MESSAGES._hook(x => { given.push(x); return answer; });
+  const give = () => env.call({ action: 'msg_manager', token: ayu, bookingId: 'w33612345678' });
+  answer = { code: 200, body: { ok: false, error: 'nobody' } };
+  assert.match(give().message, /No manager is linked/);
+  assert.ok(env.call({ action: 'msg_state', token: ayu }).messages.threads[0].waiting, 'not given: still to answer');
+  answer = { code: 200, body: { ok: true } };
+  let t = give().messages.threads[0];
+  assert.deepStrictEqual([given[1].thread, given[1].channel, given[1].guest, given[1].by, given[1].messages[0].text, given[1].until], ['w33612345678', 'whatsapp', 'Giulia', 'Ayu', 'Is there a room tonight?', '2026-12-11T11:50:00.000Z']);
+  assert.deepStrictEqual([t.waiting, t.manager], ['', { at: '2026-12-10T12:00:00.000Z', by: 'Ayu' }]);
+  give(); assert.strictEqual(given.length, 2, 'tapped twice: given once');
+  env.props.HK_FEED_KEY = 'feed';
+  const reply = o => env.call({ action: 'msg_manager_reply', key: 'feed', bookingId: 'w33612345678', text: 'Yes, come!', name: 'Seb', ...o });
+  assert.strictEqual(reply({ key: 'no' }).error, 'forbidden'); assert.strictEqual(env.wa.sent.length, 0);
+  assert.strictEqual(reply().sent, true); assert.ok(!('messages' in reply({ text: 'And bring a towel' })), 'the other conversations are not given back');
+  assert.strictEqual(env.wa.sent[0].b.text.body, 'Yes, come!');
+  t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
+  assert.deepStrictEqual([t.manager, t.messages[1].by], [null, 'Seb (Telegram)']);
+});
