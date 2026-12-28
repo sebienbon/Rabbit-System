@@ -614,7 +614,25 @@ var HK = (function () {
     if (a === 'hk_clean') return clean(body, ui);
     if (a === 'hk_answer') return answer(body);
     if (a === 'hk_wa_answer') return waAnswer(body);
+    if (a === 'hk_rename') return rename(body, ui);
     throw err_('unknown_action', 'Unknown action');
+  }
+  /**
+   * Check-in › ⋯ › Change name (owner 28/12: a name typed wrong): in Beds24, on the guest's Unpaid lines (room, bar,
+   * extras: one bill), and the bar POS renames its open bill (UI_Renames). Then the day as hk_day gives it, fresh.
+   */
+  function rename(body, ui) {
+    var u = deskUser_(body, ui);
+    var bookId = String(body.bookId || ''), to = String(body.name || '').replace(/\s+/g, ' ').trim();
+    if (!/^\d{5,12}$/.test(bookId)) throw err_('bad_payload', 'Only a guest with a Beds24 booking can be renamed here');
+    if (to.length < 2 || to.length > 80 || /^[=+@]/.test(to) || /^Booking \d+$/i.test(to)) throw err_('bad_payload', 'Type the full name as on the passport (2 to 80 letters)');
+    if (typeof B24 === 'undefined' || !B24.renameBooking) throw err_('no_beds24', 'Beds24 is not connected');
+    var r;
+    try { r = B24.renameBooking(bookId, to, (u && (u.name || u.username)) || ''); }
+    catch (e) { throw err_(String(e.message) === 'busy' ? 'busy' : 'beds24', String(e.message) === 'busy' ? 'The sync with Beds24 is running: try again in a minute' : e.message); }
+    var out = day({ token: body.token, fresh: true }, ui);
+    out.renamed = r;
+    return out;
   }
   /** From the editor: what the Staff App would get for today, without the guests' names (rooms and statuses only). */
   function check() {

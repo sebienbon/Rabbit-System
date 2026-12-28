@@ -459,7 +459,10 @@ var UIAPI = (function () {
     // owner 22/12: what the reception bought on Gili Meno (expenses with lines) → the POS stock (40.Buys.gs)
     var buys = null;
     try { if (typeof BUYS !== 'undefined') { var ent = entries_(); buys = BUYS.recent(function (t) { return !!ent.row(t); }); } } catch (e) { buys = null; }
-    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username, stays: stays, staffPhones: staffPhones, buys: buys };
+    // owner 28/12: a guest's name changed (Beds24 or the desk) → the POS renames its open bill of the old name
+    var renames = null;
+    try { if (typeof B24 !== 'undefined' && B24.recentRenames) renames = B24.recentRenames(14); } catch (e) { renames = null; }
+    return { guests: readGuests_(), bar: readBarCashouts_(), me: caller.author || caller.username, stays: stays, staffPhones: staffPhones, buys: buys, renames: renames };
   }
   // One staff list (owner 09/11): the POS (its session, account bar-pos) reads who works here; no passwords leave.
   // Owner 28/11: one PIN per person for the till and the staff app, set in this sheet: its hash goes with the list
@@ -1737,11 +1740,16 @@ var UIAPI = (function () {
       if (!lines.length || lines.length > 200) throw apiError_('bad_payload', 'A sale needs 1 to 200 lines');
       var author = me.author || me.username;
       var day = dateOnly_(at);
+      // owner 28/12: a line sent under a name changed in the last 3 days (the POS had not heard of it yet) takes the new one
+      var renamed = {};
+      try { if (pay === 'Unpaid' && typeof B24 !== 'undefined' && B24.renameMap) renamed = B24.renameMap(); } catch (e) { renamed = {}; }
       var rows = lines.map(function (l) {
         var ts = lineTs_(l.ts, at);
         var q = qty_(l.qty), unit = amount_(l.unit, 'price'), unitCost = amount_(l.unitCost || 0, 'cost');
         var total = Math.round(q * unit), cost = Math.round(q * unitCost);
         var guest = text_(l.guest, 120, 'Guest'), obj = text_(l.object, 200, 'Product');
+        var newName = renamed[String(guest).replace(/\s+/g, ' ').trim().toLowerCase()];
+        if (newName) guest = text_(newName, 120, 'Guest');
         if (!guest || !obj) throw apiError_('bad_payload', 'Guest and product are required');
         var row = [day, 'Income', text_(l.category, 60, 'Category'), obj, q, unit, total, total, author,
           unitCost, cost, cost, guest, pay, ts, '', text_(l.comment, 300, 'Comment')];

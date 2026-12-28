@@ -270,6 +270,82 @@ var B24 = (function () {
     }
     return manualTs_[ts] || 0;
   }
+  // ---------- A guest's name changed (owner 28/12) ----------
+  // In Beds24 (the sync sees it) or at the desk (Check-in › ⋯ › Change name, which also writes it in Beds24): every
+  // Unpaid line of that guest takes the new name — the room AND the bar / extras lines, so the guest keeps ONE bill —
+  // and the change is written in UI_Renames, which the bar POS reads (pos_guests › renames) to rename its open bill.
+  // A paid line keeps the name it was paid under. Only lines dated from the day before the arrival (an older guest
+  // of the same name is left alone). "Booking <id>" names are not renamed by the sync (display only, owner 25/12).
+  var RENAMES = 'UI_Renames', RENAMES_HEAD = ['When', 'Booking', 'From', 'To', 'By', 'Source', 'Lines'];
+  var SEEN_PROP = 'B24_SEEN_NAMES';
+  function isPlaceholder_(n) { return /^Booking \d+$/.test(String(n || '').trim()); }
+  /** Renames the Unpaid lines of `from` dated `since` or later. Returns how many. */
+  function renameLines_(ent, from, to, since, live) {
+    var man = ss_().getSheetByName(MANUAL), n = 0, key = lc_(from);
+    ent.lines.forEach(function (l) {
+      if (l.type !== 'Income' || l.pay !== PAY_UNPAID || lc_(l.guest) !== key) return;
+      if (since && l.date instanceof Date && l.date < since) return;
+      if (/· moved from |^moved from /.test(String(l.comment || ''))) return; // put on this bill at the desk (bill_move)
+      if (live) {
+        ent.sheet.getRange(l.rowNo, E.guest + 1).setValue(safe_(to));
+        var mr = man ? manualRow_(l.ts) : 0;
+        if (mr) man.getRange(mr, E.guest + 1).setValue(safe_(to));
+      }
+      l.guest = to; n++;
+    });
+    return n;
+  }
+  function logRename_(bookId, from, to, by, source, lines) {
+    var ss = ss_(), s = ss.getSheetByName(RENAMES);
+    if (!s) { s = ss.insertSheet(RENAMES); s.getRange(1, 1, 1, RENAMES_HEAD.length).setValues([RENAMES_HEAD]); s.setFrozenRows(1); }
+    s.appendRow([new Date(), "'" + String(bookId || ''), safe_(String(from)), safe_(String(to)), safe_(String(by || '')), source, lines]);
+  }
+  function seenNames_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SEEN_PROP) || '{}') || {}; } catch (e) { return {}; } }
+  function saveSeen_(m) { var j = JSON.stringify(m); if (j !== (PropertiesService.getScriptProperties().getProperty(SEEN_PROP) || '{}')) PropertiesService.getScriptProperties().setProperty(SEEN_PROP, j); }
+  function sinceOf_(b) { return addDays_(Utilities.parseDate(String(b.firstNight), TS_TZ, 'yyyy-MM-dd'), -1); }
+  /** The names changed in the last `days` days, oldest first: [{id, at, bookId, from, to}] (for the bar POS). */
+  function recentRenames(days) {
+    var s = ss_().getSheetByName(RENAMES);
+    if (!s || s.getLastRow() < 2) return [];
+    var since = Date.now() - (days || 14) * 86400000;
+    return s.getRange(2, 1, s.getLastRow() - 1, RENAMES_HEAD.length).getValues().map(function (r, i) {
+      var at = r[0] instanceof Date ? r[0] : new Date(r[0]);
+      return { id: 'R' + (i + 2) + '-' + at.getTime(), at: at.toISOString(), bookId: String(r[1]), from: String(r[2]), to: String(r[3]), _t: at.getTime() };
+    }).filter(function (x) { return x._t >= since && x.from && x.to; }).map(function (x) { delete x._t; return x; });
+  }
+  /** {old name (lower case): new name} for the names changed in the last 3 days (a sale arriving late under the old name). */
+  function renameMap() {
+    var out = {};
+    recentRenames(3).forEach(function (x) { out[lc_(x.from)] = x.to; });
+    Object.keys(out).forEach(function (k) { var seen = {}, v = out[k]; while (out[lc_(v)] && !seen[v]) { seen[v] = 1; v = out[lc_(v)]; } out[k] = v; });
+    return out;
+  }
+  /**
+   * The desk changes a guest's name (owner 28/12: a name typed wrong). Written in Beds24 first (so the sync does not put
+   * the old one back), read back, then the Unpaid lines and UI_Renames. Returns {from, to, lines}.
+   */
+  function renameBooking(bookId, to, by) {
+    to = String(to || '').replace(/\s+/g, ' ').trim();
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(30000)) throw new Error('busy');
+    manualTs_ = null;
+    try {
+      var b = readBooking_(bookId);
+      if (!b) throw new Error('Booking ' + bookId + ' not found in Beds24');
+      var from = guestName0_(b);
+      if (lc_(from) === lc_(to) && from === to) return { from: from, to: to, lines: 0 };
+      var parts = to.split(' '), first = parts.shift(), last = parts.join(' ');
+      call_('setBooking', { bookId: String(bookId), guestFirstName: first, guestName: last });
+      var back = readBooking_(bookId);
+      if (!back || lc_(guestName0_(back)) !== lc_(to)) throw new Error('Beds24 did not take the new name');
+      var ent = readEntries_();
+      var n = renameLines_(ent, from, to, sinceOf_(b), true);
+      var seen = seenNames_(); seen[String(bookId)] = to; saveSeen_(seen);
+      logRename_(bookId, from, to, by, 'desk', n);
+      return { from: from, to: to, lines: n };
+    } finally { lock.releaseLock(); }
+  }
+
   /** Same change in Entries and in Entries Manual (H real price, N payment, Q/P comment). */
   function setLine_(ent, l, amount, pay, comment) {
     var man = ss_().getSheetByName(MANUAL), mr = man ? manualRow_(l.ts) : 0;
@@ -492,6 +568,18 @@ var B24 = (function () {
     // has now, "Lisa (Booking 98096509)". Display only: nothing is renamed in the sheet nor in the POS.
     if (live) savePlaceholderNames_(ent, realNames);
 
+    // A name changed in Beds24 (owner 28/12): the bar and extras lines follow too, and the bar POS is told.
+    var seenNames = seenNames_(), nowSeen = {};
+    Object.keys(books).forEach(function (id) {
+      var b = books[id], name = guestName0_(b), was = seenNames[id];
+      nowSeen[id] = name;
+      if (!was || lc_(was) === lc_(name) || isPlaceholder_(was) || isPlaceholder_(name)) return;
+      var n = renameLines_(ent, was, name, sinceOf_(b), live);
+      act('Name changed in Beds24', b, was + ' → ' + name + ' (' + n + ' Unpaid line' + (n === 1 ? '' : 's') + ', bar POS told)');
+      if (live) logRename_(id, was, name, 'Beds24', 'beds24', n);
+    });
+    if (live) saveSeen_(nowSeen);
+
     if (live) writeRows_(ent, newRows);
     report_(live, plan, issues, ctl, live ? imported : []);
     return { live: live, actions: plan.length, issues: issues.length };
@@ -704,7 +792,7 @@ var B24 = (function () {
     if (!b || String(b.lastNight) !== String(lastNight)) throw new Error('Beds24 did not shorten booking ' + bookId + ': ' + JSON.stringify(r).slice(0, 200));
     return b;
   }
-  return { run: run, placeholderNames: placeholderNames, setup: setup, arrivals: arrivals, house: house, units: units,
+  return { run: run, placeholderNames: placeholderNames, renameBooking: renameBooking, recentRenames: recentRenames, renameMap: renameMap, setup: setup, arrivals: arrivals, house: house, units: units,
     booking: booking, offer: offer, roomNights: roomNights, create: create, charges: charges, addCharge: addCharge, moveRoom: moveRoom, shorten: shorten };
 })();
 

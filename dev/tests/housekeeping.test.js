@@ -438,3 +438,21 @@ test('owner 14/12: a room change is one line (Changing room today), not a depart
   assert.ok(m.changes.find(x => x.name === 'Tom Berg').at);
   assert.strictEqual(String(env.book['CI_Guests'].data[1][7]), TOMORROW, 'Tom stays: his check-in is not ended');
 });
+
+test('owner 28/12: Check-in › ⋯ › Change name: B24.renameBooking with who did it, then the day read fresh; checks first', () => {
+  const house = JSON.parse(JSON.stringify(HOUSE).replace(/"bookId":"(\d)"/g, '"bookId":"9700000$1"'));
+  const env = env0(house), token = login(env, 'ayu');
+  env.ctx.B24.renameBooking = (id, to, by) => { env.renamed = [id, to, by]; house.find(x => x.bookId === id).name = to; return { from: 'Cleo Stay', to, lines: 2 }; };
+  const r = env.call({ action: 'hk_rename', token, bookId: '97000003', name: '  Cleo   Steyn ' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual(env.renamed, ['97000003', 'Cleo Steyn', 'Ayu']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.renamed)), { from: 'Cleo Stay', to: 'Cleo Steyn', lines: 2 });
+  assert.ok(r.stays.some(x => x.name === 'Cleo Steyn'), 'the day comes back fresh');
+  assert.strictEqual(env.call({ action: 'hk_rename', token, bookId: '97000003', name: 'X' }).error, 'bad_payload');
+  assert.strictEqual(env.call({ action: 'hk_rename', token, bookId: 'walkin-1', name: 'Cleo Steyn' }).error, 'bad_payload');
+  assert.strictEqual(env.call({ action: 'hk_rename', token, bookId: '97000003', name: '=HYPERLINK("x")' }).error, 'bad_payload');
+  assert.strictEqual(env.call({ action: 'hk_rename', token: login(env, 'gear1'), bookId: '97000003', name: 'Cleo Steyn' }).error, 'forbidden');
+  env.ctx.B24.renameBooking = () => { throw new Error('Beds24 did not take the new name'); };
+  const bad = env.call({ action: 'hk_rename', token, bookId: '97000003', name: 'Cleo Stone' });
+  assert.match(bad.message || bad.error, /did not take|beds24/);
+});

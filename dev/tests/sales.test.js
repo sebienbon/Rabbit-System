@@ -973,3 +973,20 @@ test('bill_move: unpaid lines go to the bill of another guest (split, then merge
   assert.strictEqual(r.results[0].status, 'applied', JSON.stringify(r));
   assert.deepStrictEqual(entriesRows(env).filter(x => x[12] === 'Clara Moreau').map(x => x[13]), ['Cash', 'Cash']);
 });
+
+test('owner 28/12: a sale still to pay under a name changed lately (the bar POS had not heard yet) takes the new name', () => {
+  const env = freshEnv();
+  env.ctx.B24 = { renameMap: () => ({ 'jon': 'Jon Smith' }) };
+  const t = login(env, 'ayu');
+  const s1 = sale(['Jon'], [{ qty: 1, unit: 30000, category: 'Service', object: 'Bar' }], 'Unpaid');
+  const s2 = sale(['Jon'], [{ qty: 1, unit: 30000, category: 'Service', object: 'Bar' }], 'Unpaid');
+  s2.payload.lines[0].guest = 'Ana';
+  const r = push(env, t, s1, s2);
+  assert.ok(r.results.every(x => x.status === 'applied'), JSON.stringify(r));
+  assert.strictEqual(findE(env, s1.payload.lines[0].ts)[12], 'Jon Smith');
+  assert.strictEqual(findE(env, s2.payload.lines[0].ts)[12], 'Ana');
+  openShift(env, t);
+  const s3 = sale(['Jon'], [{ qty: 1, unit: 30000, category: 'Service', object: 'Bar' }], 'Cash');
+  push(env, t, s3);
+  assert.strictEqual(findE(env, s3.payload.lines[0].ts)[12], 'Jon', 'paid at once: the name as typed');
+});

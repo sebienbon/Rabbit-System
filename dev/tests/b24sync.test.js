@@ -186,3 +186,52 @@ test('owner 25/12: a booking made with no name ("Booking <id>"): the name Beds24
   env.ctx.B24.run();
   assert.deepStrictEqual(JSON.parse(JSON.stringify(env.ctx.B24.placeholderNames())), {});
 });
+
+// owner 28/12: a name changed after the bar bill started → one bill, and the bar POS is told
+const barRow = (ts, guest, pay = 'Unpaid') => { const r = []; r[0] = new Date(); r[1] = 'Income'; r[2] = 'Service'; r[3] = 'Bar'; r[7] = 50000;
+  r[8] = 'Bar POS'; r[12] = guest; r[13] = pay; r[14] = ts; r[16] = 'Large Bintang · Bar POS bill #7 (open)'; return r; };
+test('owner 28/12: a name changed in Beds24: the bar lines still to pay follow the room line, UI_Renames tells the POS', () => {
+  const b = booking('97000001', 'Jon', 'Bola Bola', 200000);
+  const env = setup([b]);
+  env.ctx.B24.run();                                                 // first run: the name is only noted
+  env.book['Entries'].data.push(barRow('20261228090000001', 'Jon'), barRow('20261228090000002', 'Jon', 'Cash'));
+  env.ctx.B24.run();
+  assert.strictEqual(env.book['UI_Renames'], undefined, 'nothing changed: nothing logged');
+  b.guestName = 'Smith';                                             // completed in Beds24
+  env.ctx.B24.run();
+  const by = ts => rows(env).find(r => r[14] === ts);
+  assert.strictEqual(rows(env).find(r => r[2] === 'Room')[12], 'Jon Smith');
+  assert.strictEqual(by('20261228090000001')[12], 'Jon Smith', 'the bar line still to pay follows');
+  assert.strictEqual(by('20261228090000002')[12], 'Jon', 'a paid line keeps its name');
+  const log = env.book['UI_Renames'].data;
+  assert.deepStrictEqual(log.slice(1).map(r => [String(r[1]).replace("'", ''), r[2], r[3], r[5], r[6]]), [['97000001', 'Jon', 'Jon Smith', 'beds24', 1]]);
+  const rn = JSON.parse(JSON.stringify(env.ctx.B24.recentRenames(14)));
+  assert.deepStrictEqual(rn.map(x => [x.bookId, x.from, x.to]), [['97000001', 'Jon', 'Jon Smith']]);
+  assert.strictEqual(env.ctx.B24.renameMap()['jon'], 'Jon Smith');
+  env.ctx.B24.run();
+  assert.strictEqual(env.book['UI_Renames'].data.length, 2, 'once');
+});
+
+test('owner 28/12: the desk changes a name: Beds24 first (read back), then the lines, then UI_Renames', () => {
+  const b = booking('97000002', 'Marie', 'Pillow Room', 150000);
+  b.guestName = 'Dupon';
+  const env = setup([b]);
+  env.ctx.B24.run();
+  env.book['Entries'].data.push(barRow('20261228090000003', 'Marie Dupon'));
+  const fetch0 = env.ctx.UrlFetchApp.fetch;
+  env.ctx.UrlFetchApp = { fetch: (url, opt) => { const body = JSON.parse(opt.payload);
+    if (url.endsWith('setBooking') && body.guestFirstName) { b.guestFirstName = body.guestFirstName; b.guestName = body.guestName; }
+    return fetch0(url, opt); } };
+  const r = JSON.parse(JSON.stringify(env.ctx.B24.renameBooking('97000002', '  Marie   Dupont ', 'Ayu')));
+  assert.deepStrictEqual(r, { from: 'Marie Dupon', to: 'Marie Dupont', lines: 2 });
+  assert.deepStrictEqual(env.sent.filter(x => x.guestFirstName).map(x => [x.guestFirstName, x.guestName]), [['Marie', 'Dupont']]);
+  assert.ok(rows(env).every(x => x[12] === 'Marie Dupont'));
+  assert.strictEqual(manual(env)[0][12], 'Marie Dupont');
+  assert.deepStrictEqual(env.book['UI_Renames'].data.slice(1).map(x => [x[2], x[3], x[4], x[5]]), [['Marie Dupon', 'Marie Dupont', 'Ayu', 'desk']]);
+  env.ctx.B24.run();
+  assert.strictEqual(env.book['UI_Renames'].data.length, 2, 'the sync does not log it a second time');
+  // Beds24 refuses the name: nothing changed here
+  env.ctx.UrlFetchApp = { fetch: fetch0 };
+  assert.throws(() => env.ctx.B24.renameBooking('97000002', 'Marie Durand', 'Ayu'), /did not take the new name/);
+  assert.ok(rows(env).every(x => x[12] === 'Marie Dupont'));
+});

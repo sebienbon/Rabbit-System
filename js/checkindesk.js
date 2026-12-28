@@ -149,6 +149,9 @@ export async function renderCheckin(root, d) {
     return ps.length ? `<div class="cicontact"><b>📞 Contact</b>${ps.map(p => `<div class="cicline"><span>${esc(p.label)}<br><b class="num">+${esc(p.number)}</b></span>
       <span><a class="ghost small" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(p.number)}">WhatsApp</a> <a class="ghost small" href="tel:+${encodeURIComponent(p.number)}">Call</a></span></div>`).join('')}</div>`
       : x && !x.house ? `<div class="cicontact muted">📞 No phone number known yet</div>` : ''; };
+  // Owner 28/12: a name typed wrong is changed here, in Beds24, on the guest's Unpaid lines (room + bar: one bill) and
+  // on the bar POS's open bill. Only for a guest with a Beds24 booking.
+  const renBtn = x => x && !x.house && /^\d{5,12}$/.test(String(x.bookId || '')) ? `<button type="button" class="tool" data-rename="${esc(x.bookId)}" data-oldname="${esc(x.name || '')}">✏️ Change name</button>` : '';
   const more = (key, btns) => { const b = btns.filter(x => x && x.trim()).join(' ');
     return b ? `<details class="cimore" data-more="${esc(key)}" ${ci.moreOpen === key ? 'open' : ''}><summary aria-label="More actions" title="More actions">⋯</summary><div class="cimenu">${b}</div></details>` : ''; };
   const stayRow = x => x.house ? houseRow(x) : `<li><div>${nameBtn(x, x.name, true)}${withNames(x)} <span class="muted">· ${where(x)} · until ${day(x.departure)}${guestsNote(x)}</span>${exTags(x)}
@@ -156,7 +159,7 @@ export async function renderCheckin(root, d) {
       ${ci.waSent === x.bookId ? `<div class="cinote">Did the message leave? <button type="button" class="primary small" data-wasent="${esc(x.bookId)}">Yes, sent</button>
         <button type="button" class="ghost small" data-wafail="1">No</button></div>` : ''}
       ${ci.waFail === x.bookId ? `<div class="cinote">WhatsApp Web is probably not connected on this computer. Open <b>web.whatsapp.com</b>, connect it with the hostel's phone (Linked devices), then tap WhatsApp again.</div>` : ''}</div>
-    <span>${more('st' + x.bookId, [contact(x)])} ${x.phones.length > 1 ? `<select class="tool" data-waphone="${esc(x.bookId)}">${x.phones.map(p => `<option value="${esc(p.number)}">${esc(p.label)}</option>`).join('')}</select> ` : ''}
+    <span>${more('st' + x.bookId, [contact(x), renBtn(x)])} ${x.phones.length > 1 ? `<select class="tool" data-waphone="${esc(x.bookId)}">${x.phones.map(p => `<option value="${esc(p.number)}">${esc(p.label)}</option>`).join('')}</select> ` : ''}
       ${x.phones.length ? `<button type="button" class="${x.due && !x.askedAt && !x.answer ? 'primary' : 'ghost'} small" data-wa="${esc(x.bookId)}">WhatsApp</button>` : `<button type="button" class="ghost small" data-wanum="${esc(x.bookId)}">+ Number</button>`}
       ${exBtn(x)} ${mvBtn(x, Math.max((x.names || []).length, x.guests || 0))}
       ${x.answer ? `<button type="button" class="tool" data-clean="none" data-id="${esc(x.bookId)}">Undo</button>`
@@ -258,7 +261,7 @@ export async function renderCheckin(root, d) {
   const twoParts = (rows, isDone, row, doneTitle) => { const a = rows.filter(x => !isDone(x)), z = rows.filter(isDone);
     return `<ul class="cilist">${a.map(row).join('')}${z.length ? `<li class="cidonehead">${doneTitle} · ${z.length}</li>${z.map(row).join('')}` : ''}</ul>`; };
   const depRow = x => `<li class="${x.at ? 'done' : ''}"><div>${nameBtn(x, x.name, true)}${tag(x)}<div class="cimeta">${withIn(x)}${where(x)}${guestsNote(x)}${exTags(x)}</div></div>
-      <span>${more('dep' + x.bookId, [exBtn(x), x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1), x.at ? '' : untilBtn(x), contact(x)])} ${markBtn(x, 'out')}</span></li>`;
+      <span>${more('dep' + x.bookId, [exBtn(x), x.at ? '' : mvBtn(x, (x.names || [x.name]).length, 1), x.at ? '' : untilBtn(x), contact(x), renBtn(x)])} ${markBtn(x, 'out')}</span></li>`;
   const outN = hk.departures.filter(x => x.at).length;
   const leaving = !ci.hk ? '' : blk('dep', 'Leaving today', hk.departures.length - outN, outN,
     hk.departures.length ? `Tap Out when the guest has left with the bags${hk.late ? ' · check-out time has passed' : ''}` : '',
@@ -285,7 +288,7 @@ export async function renderCheckin(root, d) {
       <div><b>${esc(b.name)}</b>${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived ${day(b.arrival)} · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
         <div class="cimeta">${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}${mk && mk.at && !full ? ` · <span class="cidone">✓ In ${hm(mk.at)}</span>` : ''}</div>
         ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}</div>` : ''}</div>
-      <span>${more('arr' + b.bookId, [b.arrival === ci.today ? mvBtn(b, 1) : '', mk ? markBtn(mk, 'in') : '', full ? start : '', contact(mk)])} ${full ? '' : start}</span>
+      <span>${more('arr' + b.bookId, [b.arrival === ci.today ? mvBtn(b, 1) : '', mk ? markBtn(mk, 'in') : '', full ? start : '', contact(mk), renBtn(mk)])} ${full ? '' : start}</span>
     </li>`; };
   // Owner 15/12: "Arriving today" is today's bookings only. A booking of an earlier day that still has somebody to
   // check in is under its own title, folded; tomorrow's too.
@@ -510,6 +513,18 @@ export async function renderCheckin(root, d) {
     if (b.dataset.early && !confirm('Check out now? The last day becomes today and the housekeeping is told to clean.')) return;
     b.disabled = true;
     try { ci.hk = await call('hk_mark', { bookId: b.dataset.id, type, undo }); ci.hkError = ''; } catch (e) { ci.hkError = e.message; }
+    rerender();
+  });
+  root.querySelectorAll('[data-rename]').forEach(b => b.onclick = async () => {
+    const old = b.dataset.oldname, to = (prompt(`New name for ${old}, as on the passport.\n\nIt changes in Beds24, on this guest's bills (room and bar) and on the open bar bill.`, old) || '').replace(/\s+/g, ' ').trim();
+    if (!to || to === old) return;
+    b.disabled = true;
+    try {
+      const r = await call('hk_rename', { bookId: b.dataset.rename, name: to });
+      ci.hk = r; ci.hkError = ''; ci.arrivals = null; ci.moreOpen = '';
+      const n = r.renamed ? r.renamed.lines : 0;
+      alert(`✓ ${old} → ${to}\n\nChanged in Beds24` + (n ? ` and on ${n} line${n > 1 ? 's' : ''} still to pay (Guest bills).` : '.') + ' The bar POS takes the new name within 5 minutes.');
+    } catch (e) { alert(e.message); b.disabled = false; }
     rerender();
   });
   const rt = root.querySelector('#ciRetry'); if (rt) rt.onclick = () => { ci.error = ''; ci.hkError = ''; ci.hk = null; rerender(); };
