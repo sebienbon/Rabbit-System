@@ -1056,3 +1056,6 @@ details.bfold[open] > summary .bgroup::after { transform: rotate(90deg); }
 .ci .cimenu .cicontact { flex-basis: 100%; border-top: 1px solid var(--line, #eee); padding-top: 6px; margin-top: 4px; font-size: .9rem; }
 .ci .cimenu .cicline { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .ci .cimenu .cicline .num { font-variant-numeric: tabular-nums; user-select: all; }
+
+.rbsteps { margin: 4px 0 2px 18px; padding: 0; font-size: 13px; }
+.rbsteps li { margin: 1px 0; }

@@ -329,8 +329,9 @@ export async function renderCheckin(root, d) {
   const rbStatus = x => x.status === 'failed' ? `<span class="badge noshow" title="${esc(x.detail)}">not delivered</span>`
     : x.answer ? `<b>${esc(x.label)}</b>${x.doneBy ? ` <span class="cidone">✓ done by ${esc(x.doneBy)}</span>` : ''}` : '<span class="muted">sent, no answer yet</span>';
   const rbPanel = !rbTodo.length ? '' : `<div class="cinote rbtodo"><b>WhatsApp room message · the guest answered:</b>
-    <ul class="cilist">${rbTodo.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}</span> — ${esc(x.label)}</div>
-      <span><button type="button" class="primary small" data-rbdone="${x.row}" title="The guest is moved (Change room) or shown the room">Done</button></span></li>`).join('')}</ul></div>`;
+    <ul class="cilist">${rbTodo.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(x.room)}</span> — ${esc(x.label)}
+      ${/^(ac|tree)$/.test(x.answer) ? `<ol class="rbsteps"><li>Change room (in this tab) when the guest comes.</li><li>Help with the bags and <b>walk the guest to the new bed</b>: they may not know where it is.</li><li>Then ask the guest: <i>“Is everything OK with your new bed?”</i></li></ol>` : ''}</div>
+      <span><button type="button" class="primary small" data-rbdone="${x.row}" title="The guest is moved (Change room) or shown the room">${/^(ac|tree)$/.test(x.answer) ? 'Done, the guest is happy' : 'Done'}</button></span></li>`).join('')}</ul></div>`;
   const rbFold = ci.rbOff || !rbList.length ? '' : fold('rb', 'WhatsApp room messages · last 3 days', count(rbList.length) + (ci.rb.live ? '' : ' <span class="badge noshow">Test mode</span>'),
     'Sent by itself ~20 min after the check-in (Monk, Twin, Tree House, Flying Boat, Bird Nest). The texts are in the sheet, tab RB_Texts.',
     `<ul class="cilist">${rbList.map(x => `<li><div><b>${esc(x.guest)}</b> <span class="muted">· ${esc(RBK[x.kind] || x.room)} · ${hm(x.at)}</span> — ${rbStatus(x)}</div></li>`).join('')}</ul>`);

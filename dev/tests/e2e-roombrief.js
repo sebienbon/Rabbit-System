@@ -33,6 +33,7 @@ const step = m => console.log('  ✓ ' + m);
     await desk.waitForSelector('.rbtodo');
     assert.match(await desk.textContent('.rbtodo'), /Fred Boat.*Flying Boat.*wants the Tree House/s);
     assert.ok(!/Tina/.test(await desk.textContent('.rbtodo')), 'no answer yet: nothing to do');
+    assert.match(await desk.textContent('.rbtodo'), /Change room.*walk the guest to the new bed.*Is everything OK with your new bed\?.*Done, the guest is happy/s, 'owner 28/12: the desk goes with the guest');
     await desk.click('details[data-fold="rb"] summary');
     const fold = await desk.textContent('details[data-fold="rb"]');
     assert.match(fold, /Tina Tree.*Tree House.*sent, no answer yet/s); assert.match(fold, /Nora Nest.*Bird Nest.*not delivered/s);
