@@ -581,12 +581,13 @@ function rbOfferHtml(ci) {
   const o = ci.rbOffer;
   if (!o || !o.show) return '';
   const ac = o.ac.length, list = a => a.join(', ');
-  const show = (o.tree ? ['Tree House'] : []).concat(o.ac);
+  const show = (o.tree ? ['Tree House'] : []).concat(o.ac).concat(o.women || []);
   return `<div class="cinote rboffer"><b>🗣️ Tell the guest now — ${esc(o.room)} is a fan room:</b>
     <ul>
       ${o.kind === 'flying_boat' ? `<li>The Flying Boat is <b>lively</b>: right in the heart of the hostel, they will hear its life, especially in the evening. If they prefer quiet nights, they can ask to change room.</li>` : ''}
       ${o.tree ? `<li>A <b>Tree House</b> bed is free for the whole stay — <b>quieter</b>, away from the buzz (also a fan room, same price): offer to move there.</li>` : ''}
-      ${ac ? `<li>Their bed has a <b>fan</b>. An <b>AC bed</b> is possible for <b>${rp(o.price)} more per night</b> (free now: ${esc(list(o.ac))}).</li>` : '<li>Their bed has a fan (no AC bed free for these nights).</li>'}
+      ${ac ? `<li>Their bed has a <b>fan</b>. An <b>AC bed</b> is possible for <b>${rp(o.price)} more per night</b> (free now: ${esc(list(o.ac))}).</li>` : (o.women || []).length ? '' : '<li>Their bed has a fan (no AC bed free for these nights).</li>'}
+      ${(o.women || []).length ? `<li>For a woman: a bed in the <b>women-only dorm</b> (AC) is <b>${rp(o.womenPrice)} more per night</b> (free now: ${esc(list(o.women))}).</li>` : ''}
       ${show.length ? `<li>Ask the volunteer to <b>show them ${esc(list(show))}</b> during the tour.</li>` : ''}
     </ul>
     ${ci.rbTold ? '<span class="cidone">✓ Told the guest</span>' : '<button type="button" class="ghost small" id="rbTold">Done, I told the guest</button>'}</div>`;
@@ -625,7 +626,7 @@ function renderSession(root, d, ci, call, rerender) {
   if (told) told.onclick = async () => {
     told.disabled = true;
     const o = ci.rbOffer || {};
-    try { await call('rb_desk_told', { bookId: s.bookId, guest: s.name, room: o.room, offers: (o.tree ? 'tree ' : '') + (o.ac.length ? 'ac' : '') }); ci.rbTold = true; } catch (e) { told.disabled = false; alert(e.message); }
+    try { await call('rb_desk_told', { bookId: s.bookId, guest: s.name, room: o.room, offers: (o.tree ? 'tree ' : '') + (o.ac.length ? 'ac ' : '') + ((o.women || []).length ? 'acw' : '') }); ci.rbTold = true; } catch (e) { told.disabled = false; alert(e.message); }
     rerender();
   };
   root.querySelector('#ciCancel').onclick = async () => {

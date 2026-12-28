@@ -4,7 +4,7 @@
  * Why: some rooms need a word the desk forgets half of the time (owner: "on ne peut pas compter sur eux"). The guest
  * gets it himself, on WhatsApp, once he has seen the room, in his language, with buttons to answer:
  *   - Single Room (the "Monk") and Twin Room: how the AC works with the ventilation between the two rooms → "Got it".
- *   - Tree House, Flying Boat (fan beds): many guests don't know we have AC beds → move to an AC bed for 30 000 IDR
+ *   - Tree House, Flying Boat (fan beds): many guests don't know we have AC beds → move to an AC bed for 30 000 IDR (women-only dorm 40 000, owner 28/12)
  *     per night (owner). Flying Boat: always that it is lively (in the heart of the hostel, its noise) and that a guest
  *     who prefers quiet nights can ask to change; when a Tree House bed is free on every night left: the Tree House,
  *     quieter and more tucked away (owner 19/12).
@@ -32,6 +32,9 @@ var RB = (function () {
   var AC_DORMS = ['460594', '460592', '460593'];              // Twin Room, Bola Bola, Pillow Room (female dorms left out)
   var DOUBLES_AC = ['353330', '460597'];                       // Double inside building, White House: AC + own bathroom
   var AC_PRICE = 30000;                                        // per night (owner 19/12)
+  // owner 28/12: the women-only dorms (Familly Rabbit Cave, Gd Ma Female Dorm) are offered too, +40 000 a night (Beds24:
+  // 170 000 against 130 000 for a fan bed). We do not know who is a woman: the sentence says "women-only".
+  var FEMALE_DORMS = ['353054', '353328'], FEMALE_PRICE = 40000;
   var WINDOW_H = 23;                                           // WhatsApp lets us write freely 24 h after the guest's message
 
   // The texts, as written the first time in RB_Texts (the owner edits them there). {first} {room} {price} {diff} {total} {nights}
@@ -52,6 +55,14 @@ var RB = (function () {
       "Beaucoup de voyageurs ne le savent pas : nous avons aussi des lits climatisés. Vous pouvez en prendre un pour {price} IDR de plus par nuit.",
       "Banyak tamu belum tahu: kami juga punya tempat tidur ber-AC. Anda bisa pindah ke sana dengan tambahan {price} IDR per malam.",
       "Muchos no lo saben: también tenemos camas con aire acondicionado. Puedes cambiarte a una por {price} IDR más por noche.", ''],
+    ['fan_ac_w', "For women: a bed in our women-only dorm (with AC too) is {wprice} IDR per night more.",
+      "Pour les femmes : un lit dans notre dortoir réservé aux femmes (climatisé aussi) coûte {wprice} IDR de plus par nuit.",
+      "Untuk tamu perempuan: tempat tidur di dorm khusus perempuan kami (juga ber-AC) tambahan {wprice} IDR per malam.",
+      "Para mujeres: una cama en nuestro dormitorio solo para mujeres (también con aire) cuesta {wprice} IDR más por noche.", ''],
+    ['fan_ac_wonly', "Many guests don't know it: we also have air-conditioned beds in our women-only dorm, for {wprice} IDR per night more.",
+      "Beaucoup de voyageurs ne le savent pas : nous avons aussi des lits climatisés dans notre dortoir réservé aux femmes, pour {wprice} IDR de plus par nuit.",
+      "Banyak tamu belum tahu: kami juga punya tempat tidur ber-AC di dorm khusus perempuan, dengan tambahan {wprice} IDR per malam.",
+      "Muchos no lo saben: también tenemos camas con aire en nuestro dormitorio solo para mujeres, por {wprice} IDR más por noche.", ''],
     ['boat_life', "One thing to know: the Flying Boat is right in the heart of the hostel, so it's lively and you'll hear the life of the place, especially in the evening. If you'd rather have quieter nights, just tell us: we'll gladly find you another room.",
       "Une chose à savoir : le Flying Boat est en plein cœur de l'hostel, c'est donc un endroit animé où l'on entend la vie du lieu, surtout le soir. Si vous préférez des nuits plus calmes, dites-le-nous simplement : on vous trouvera volontiers une autre chambre.",
       "Satu hal yang perlu Anda tahu: Flying Boat ada di jantung hostel, jadi suasananya ramai dan Anda akan mendengar kehidupan hostel, terutama di malam hari. Kalau Anda lebih suka malam yang tenang, cukup beri tahu kami: dengan senang hati kami carikan kamar lain.",
@@ -155,13 +166,17 @@ var RB = (function () {
       return { kind: room === MONK ? 'monk' : 'twin', text: s, buttons: [btn('ok')], offers: [] };
     }
     if (room === TREE || room === BOAT) {
-      var ac = hasBed(AC_DORMS), tree = room === BOAT ? hasBed([TREE]) : [];
+      var ac = hasBed(AC_DORMS), fem = hasBed(FEMALE_DORMS), tree = room === BOAT ? hasBed([TREE]) : [];
       // Tree House: nothing to offer = nothing to say. Flying Boat: always told it is lively (owner 19/12), the Tree House only when free.
-      if (room === TREE && !ac.length) return null;
-      var text = t_(T, 'fan_hello', lang, vars) + (ac.length ? ' ' + t_(T, 'fan_ac', lang, vars) : '') +
+      if (room === TREE && !ac.length && !fem.length) return null;
+      vars.wprice = money_(FEMALE_PRICE);
+      var acText = ac.length ? t_(T, 'fan_ac', lang, vars) + (fem.length ? ' ' + t_(T, 'fan_ac_w', lang, vars) : '') : fem.length ? t_(T, 'fan_ac_wonly', lang, vars) : '';
+      var anyAc = ac.length || fem.length;
+      var text = t_(T, 'fan_hello', lang, vars) + (acText ? ' ' + acText : '') +
         (room === BOAT ? '\n\n' + t_(T, 'boat_life', lang, vars) : '') + (tree.length ? '\n\n' + t_(T, 'fan_tree', lang, vars) : '');
-      var buttons = (ac.length ? [btn('ac')] : []).concat(tree.length ? [btn('tree')] : []).concat([btn(ac.length || tree.length ? 'stay' : 'ok')]);
-      return { kind: room === BOAT ? 'flying_boat' : 'tree_house', text: text, buttons: buttons, offers: (ac.length ? ['ac'] : []).concat(tree.length ? ['tree'] : []) };
+      var buttons = (anyAc ? [btn('ac')] : []).concat(tree.length ? [btn('tree')] : []).concat([btn(anyAc || tree.length ? 'stay' : 'ok')]);
+      return { kind: room === BOAT ? 'flying_boat' : 'tree_house', text: text, buttons: buttons,
+        offers: (ac.length ? ['ac'] : []).concat(fem.length ? ['acw'] : []).concat(tree.length ? ['tree'] : []) };
     }
     if (room === NEST) {
       var text2 = t_(T, 'nest', lang, vars), offers = [];
@@ -252,11 +267,21 @@ var RB = (function () {
     if (idx < 0) return { reply: t_(T, 'thanks_old', 'en') };
     var r = rows[idx], lang = String(r[L.lang]) || 'en', choice = m[2] === 'nest' ? 'stay' : m[2];
     if (!r[L.answer]) log.getRange(idx + 2, L.answer + 1, 1, 2).setValues([[choice, new Date()]]); // a tap delivered twice writes once
-    return { reply: t_(T, 'thanks_' + choice, lang, { price: money_(AC_PRICE) }), answer: choice, lang: lang };
+    return { reply: t_(T, 'thanks_' + choice, lang, { price: acPrice_(r[L.offers]) }), answer: choice, lang: lang };
   }
 
   // ---------- the desk (Check-in tab) ----------
+  /** The AC price said to the guest: the mixed AC dorms, the women-only dorm (owner 28/12), or both. */
+  function acPrice_(offers) {
+    var o = ' ' + String(offers || '') + ' ', mixed = / ac /.test(o), w = / acw /.test(o);
+    return w && !mixed ? money_(FEMALE_PRICE) : money_(AC_PRICE) + (w ? ' / ' + money_(FEMALE_PRICE) : '');
+  }
   var LABEL = { ok: 'understood', ac: 'wants an AC bed (+30 000 / night)', tree: 'wants the Tree House', up: 'wants to see the double', stay: 'stays' };
+  function labelOf_(a, offers) {
+    if (a !== 'ac') return LABEL[a] || '';
+    var o = ' ' + String(offers || '') + ' ', mixed = / ac /.test(o), w = / acw /.test(o);
+    return w && !mixed ? 'wants an AC bed in the women-only dorm (+40 000 / night)' : w ? 'wants an AC bed (+30 000 / night; women-only dorm +40 000)' : LABEL.ac;
+  }
   function deskList(body, ui) {
     ui.user(body.token);
     var since = Date.now() - 3 * 86400000, out = [];
@@ -264,7 +289,7 @@ var RB = (function () {
       if (!(r[L.at] instanceof Date) || r[L.at].getTime() < since || r[L.status] === 'test' || r[L.status] === 'desk') return;
       var a = String(r[L.answer] || '');
       out.push({ row: i + 2, at: r[L.at].toISOString(), bookId: String(r[L.book]).replace(/^'/, ''), guest: String(r[L.guest]), room: String(r[L.room]),
-        kind: String(r[L.kind]), status: String(r[L.status]), detail: String(r[L.detail] || ''), answer: a, label: LABEL[a] || '',
+        kind: String(r[L.kind]), status: String(r[L.status]), detail: String(r[L.detail] || ''), answer: a, label: labelOf_(a, r[L.offers]),
         todo: /^(ac|tree|up)$/.test(a) && !r[L.doneAt], doneBy: String(r[L.doneBy] || '') });
     });
     return { live: props_().getProperty('RB_LIVE') === 'yes', list: out.reverse() };
@@ -277,7 +302,8 @@ var RB = (function () {
   }
 
   // ---------- at the desk, when the check-in starts (owner 19/12): what to offer a Tree House / Flying Boat guest ----------
-  var NAMES = { '460594': 'Twin Room', '460592': 'Bola Bola', '460593': 'Pillow Room', '460595': 'Tree House', '353329': 'Flying Boat' };
+  var NAMES = { '460594': 'Twin Room', '460592': 'Bola Bola', '460593': 'Pillow Room', '460595': 'Tree House', '353329': 'Flying Boat',
+    '353054': 'Familly Rabbit Cave', '353328': 'Gd Ma Female Dorm' };
   /** {show, kind, room, ac:[room names with a bed free every night left], tree, price, nights}; show = false for other rooms. */
   function deskOffer(body, ui) {
     ui.user(body.token);
@@ -290,6 +316,7 @@ var RB = (function () {
     var free = function (rid) { return o[rid] && o[rid].avail > 0; };
     return { show: true, kind: String(b.roomId) === BOAT ? 'flying_boat' : 'tree_house', room: NAMES[String(b.roomId)],
       ac: AC_DORMS.filter(free).map(function (rid) { return NAMES[rid]; }), tree: String(b.roomId) === BOAT && free(TREE),
+      women: FEMALE_DORMS.filter(free).map(function (rid) { return NAMES[rid]; }), womenPrice: FEMALE_PRICE,
       price: AC_PRICE, nights: nightsBetween_(from, last) };
   }
   /** The receptionist ticks "Told the guest": a line in RB_Log (status desk), so the owner can see who does it. */

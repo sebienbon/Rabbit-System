@@ -182,3 +182,28 @@ test('at the desk (owner 19/12): starting the check-in of a Flying Boat / Tree H
   guest(env, '102', 'Fred Boat', 'Flying Boat', 30 * MIN);
   assert.match(env.ctx.RB_tick(), /102: sent flying_boat/, 'told at the desk: the WhatsApp still goes 20 min later');
 });
+
+test('owner 28/12: the women-only dorms (+40 000) are offered too; alone, or after the mixed AC beds; the answer and the desk say the right price', () => {
+  const env = env0({ rooms: { '353054': { avail: 1, price: 510000 } } }); env.props.RB_LIVE = 'yes';
+  guest(env, '101', 'Tina Tree', 'Tree House', 25 * MIN);
+  env.ctx.RB_tick();
+  let m = env.sent[0].b.interactive;
+  assert.match(m.body.text, /air-conditioned beds in our women-only dorm, for 40,000 IDR per night more/);
+  assert.ok(!/30,000/.test(m.body.text));
+  assert.deepStrictEqual(m.action.buttons.map(b => b.reply.title), ['AC bed please', "I'm happy here"]);
+  const a = env.call({ action: 'rb_wa_answer', secret: 'gs', payload: m.action.buttons[0].reply.id });
+  assert.match(a.reply, /AC bed \(40,000 IDR per night\)/);
+  const list = env.call({ action: 'rb_list', token: login(env, 'ayu') }).list;
+  assert.strictEqual(list[0].label, 'wants an AC bed in the women-only dorm (+40 000 / night)');
+  // both free: the mixed AC beds first, then the women-only dorm
+  const env2 = env0({ rooms: { '460592': { avail: 1, price: 480000 }, '353328': { avail: 2, price: 510000 } } }); env2.props.RB_LIVE = 'yes';
+  guest(env2, '102', 'Fred Boat', 'Flying Boat', 25 * MIN, '+33622222222', 'fr');
+  env2.ctx.RB_tick();
+  m = env2.sent[0].b.interactive;
+  assert.match(m.body.text, /lits climatisés.*30,000 IDR de plus par nuit\. Pour les femmes : un lit dans notre dortoir réservé aux femmes \(climatisé aussi\) coûte 40,000 IDR de plus par nuit/s);
+  const a2 = env2.call({ action: 'rb_wa_answer', secret: 'gs', payload: m.action.buttons[0].reply.id });
+  assert.match(a2.reply, /30,000 \/ 40,000 IDR par nuit/);
+  // at the desk, the check-in of a Flying Boat guest shows the women-only dorm too
+  const o = env2.call({ action: 'rb_desk_offer', token: login(env2, 'ayu'), bookId: '102' });
+  assert.deepStrictEqual([o.ac, o.women, o.womenPrice], [['Bola Bola'], ['Gd Ma Female Dorm'], 40000]);
+});
