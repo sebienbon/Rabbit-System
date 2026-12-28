@@ -28,6 +28,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
       { bookId: '800004', name: 'Lucy anne harper', room: 'Single Room', arrival: Y, departure: T, guests: 1, channel: '' }, // her own booking (room change)
       { bookId: '800020', name: 'Greta Lindqvist', room: 'Familly Rabbit Cave (female)', arrival: T, departure: TM, guests: 1, channel: 'Hostelworld' },
       { bookId: '800050', name: 'Marco Bianchi', room: 'Tree House', arrival: Y, departure: TM, guests: 1, channel: 'Booking.com' }, // yesterday, never checked in
+      { bookId: '800070', name: 'Kate Moreno', room: 'Bola Bola', arrival: Y, departure: IN4, guests: 2, channel: 'Booking.com' }, // yesterday, 1 of 2 checked in (owner 28/12)
       { bookId: '800060', name: 'Vanessa Sierra', room: 'Flying Boat', arrival: TM, departure: IN4, guests: 1, channel: 'Booking.com' },
     ],
     house: () => [
@@ -50,6 +51,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
   ci('800040', 'Jonas Weber', 'Jonas Weber', 'White House', AGO3, IN4, 'P4');
   ci('800030', 'Holly Parker', 'Holly Parker', 'White House', AGO3, T, 'P5');
   ci('800030', 'Holly Parker', 'Sam Reilly', 'White House', AGO3, T, 'P6');
+  ci('800070', 'Kate Moreno', 'Kate Moreno', 'Bola Bola', Y, IN4, 'P7');
 
   [['353330', '1', DBL, 'Passion'], ['353330', '2', DBL, 'Bamboo 1'], ['460597', '1', 'White House', 'Bamboo 2'], ['460597', '2', 'White House', 'Rabbit Dream'],
     ['353054', '1', 'Familly Rabbit Cave (female)', 'Rabbit Cave 1']].forEach(u => env.book['Units'].appendRow(u.concat(['', ''])));
@@ -95,12 +97,12 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
     assert.doesNotMatch(all, /Marco Bianchi|Vanessa Sierra|Jonas Weber/, 'the other lists show their title only');
     const titles = await desk.locator('details.cifold > summary').allInnerTexts();
     const t = s => titles.map(x => x.replace(/\s+/g, ' ').trim()).find(x => x.startsWith(s));
-    assert.strictEqual(t('Arrived before today'), 'Arrived before today · check-in not done 1 check-in to do');
+    assert.strictEqual(t('Arrived before today'), 'Arrived before today 2 check-ins to do');
     assert.strictEqual(t('Arriving tomorrow'), 'Arriving tomorrow 1');
     assert.strictEqual(t('Staying'), 'Staying · room cleaning 2');
     assert.ok(t('Guest without a booking'), 'walk-in / volunteer form folded too');
     assert.strictEqual(await desk.locator('details.cifold[open]').count(), 0, 'every other list is folded');
-    step('the other lists are tiles with their count: Arrived before today (1, check-in to do) · Arriving tomorrow (1) · Staying (2) · Staff phones · Guest without a booking');
+    step('the other lists are tiles with their count: Arrived before today (2 check-ins to do: Marco, and the 2nd person of Kate) · Arriving tomorrow (1) · Staying (2) · Staff phones · Guest without a booking');
     await desk.screenshot({ path: shots + '/checkin-day-folded.png', fullPage: true });
 
     // one line per guest: the main button shows, the rare actions are behind "⋯"
@@ -134,6 +136,9 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
     await desk.locator('details.cifold[data-fold="late"] > summary').click();
     await desk.waitForSelector('[data-book="800050"]', { state: 'visible' });
     assert.match(await desk.locator('details.cifold[data-fold="late"]').innerText(), /Marco Bianchi[\s\S]*Arrived \d+\/\d+ · no check-in yet/);
+    const late = await desk.locator('details.cifold[data-fold="late"]').innerText();
+    assert.match(late, /Kate Moreno[\s\S]*Arrived \d+\/\d+ · 1 of 2 checked in · 1 more to check in/);
+    assert.doesNotMatch(late, /not done|not complete/, 'somebody is in: never "not done"');
     const [bl, bc] = [await box('details.cifold[data-fold="late"]'), await box('.ci .cifolds')];
     assert.ok(Math.abs(bl.width - bc.width) < 2, 'an open tile takes the whole width');
     await desk.locator('details.cifold[data-fold="staying"] > summary').click();

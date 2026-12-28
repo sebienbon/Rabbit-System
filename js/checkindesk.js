@@ -282,10 +282,11 @@ export async function renderCheckin(root, d) {
   const list = (ci.arrivals || []).filter(b => !(b.extensionOf && b.checkedIn.length) && !outToday(b.bookId)
     && !(b.arrival < ci.today && (b.checkedIn.length >= (b.guests || 1) || b.noShow)));
   const isIn = b => b.checkedIn.length >= (b.guests || 1); // everybody of the booking is checked in
+  const left = b => Math.max(0, (b.guests || 1) - b.checkedIn.length); // people of the booking still to check in
   const arrRow = b => { const full = isIn(b), mk = inOf(b.bookId);
     const start = `<button type="button" class="${full ? 'ghost' : 'primary'} small" data-book="${esc(b.bookId)}">${b.checkedIn.length ? 'Add a person' : 'Start check-in'}</button>`;
     return `<li class="${full ? 'done' : ''}">
-      <div><b>${esc(b.name)}</b>${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived ${day(b.arrival)} · ${b.checkedIn.length ? 'check-in not complete' : 'no check-in yet'}</span>` : ''}
+      <div><b>${esc(b.name)}</b>${b.noShow ? ' <span class="badge noshow">No-show</span>' : ''}${b.arrival < ci.today ? ` <span class="badge">Arrived ${day(b.arrival)} · ${b.checkedIn.length ? `${b.checkedIn.length} of ${b.guests || 1} checked in · ${left(b)} more to check in` : 'no check-in yet'}</span>` : ''}
         <div class="cimeta">${esc(b.room)} · ${day(b.arrival)} → ${day(b.departure)} · ${b.guests} guest${b.guests > 1 ? 's' : ''}${b.channel ? ' · ' + esc(b.channel) : ''}${mk && mk.at && !full ? ` · <span class="cidone">✓ In ${hm(mk.at)}</span>` : ''}</div>
         ${b.checkedIn.length ? `<div class="cidone">✓ Checked in: ${b.checkedIn.map(n => nameBtn(b, n)).join(', ')}</div>` : ''}</div>
       <span>${more('arr' + b.bookId, [b.arrival === ci.today ? mvBtn(b, 1) : '', mk ? markBtn(mk, 'in') : '', full ? start : '', contact(mk), renBtn(mk)])} ${full ? '' : start}</span>
@@ -296,7 +297,8 @@ export async function renderCheckin(root, d) {
   const inN = arrToday.filter(isIn).length;
   const arriving = !ci.arrivals ? '' : blk('arr', 'Arriving today', arrToday.length - inN, inN, '',
     arrToday.length ? twoParts(arrToday, isIn, arrRow, 'Checked in') : '<p class="muted">Nobody left to check in today.</p>');
-  const arrOther = fold('late', 'Arrived before today · check-in not done', count(arrLate.length, 'check-in to do'), 'Still somebody to check in on these bookings.', arrLate.length ? `<ul class="cilist">${arrLate.map(arrRow).join('')}</ul>` : '')
+  // owner 28/12: one badge = the people still to check in; once somebody of a booking is in, never "not done"
+  const arrOther = fold('late', 'Arrived before today', (n => ` <span class="badge unpaid">${n} check-in${n > 1 ? 's' : ''} to do</span>`)(arrLate.reduce((t, b) => t + left(b), 0)), '', arrLate.length ? `<ul class="cilist">${arrLate.map(arrRow).join('')}</ul>` : '')
     + fold('tomorrow', 'Arriving tomorrow', count(arrNext.length), '', arrNext.length ? `<ul class="cilist">${arrNext.map(arrRow).join('')}</ul>` : '');
   const leavingHtml = leaving, changingHtml = changing, stayingHtml = staying; // drawn first: they mark the extensions they show
   const restEx = recent.filter(e => !shownEx.has(e));
