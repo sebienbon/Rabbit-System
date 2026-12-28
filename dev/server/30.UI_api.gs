@@ -818,6 +818,8 @@ var UIAPI = (function () {
     if (da) da.getRange(2, 11, 29, 1).getValues().forEach(function (r, i) {
       var n = String(r[0]).trim(); if (n && i !== 1 && i !== 2) names[n] = true;   // i 1, 2 = rows 3, 4
     });
+    // owner 28/12 (Mirza): everybody in the house today, even a free stay with no line in Entries
+    try { if (typeof HK !== 'undefined' && HK.houseNames) HK.houseNames().forEach(function (n) { names[n] = true; }); } catch (e) { /* the sheet's names */ }
     return Object.keys(names).sort();
   }
   function shiftRows_() {

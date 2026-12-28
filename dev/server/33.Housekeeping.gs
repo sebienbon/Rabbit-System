@@ -324,6 +324,16 @@ var HK = (function () {
     return billsInfo();
   }
   /** The same for the bar POS (30.UI_api.gs pos_guests, owner 11/12): its open bills in the same groups. */
+  /**
+   * Owner 28/12 (Mirza, "teman boss", nothing to pay): a guest in the house today with no line in Entries (a free stay
+   * writes none) was missing from the guest lists (Sell, bar POS). Names of everybody in the house today, from the cached
+   * Beds24 list (+ volunteers); [] when Beds24 cannot be read.
+   */
+  function houseNames() {
+    try {
+      return house_(ymd_(new Date()), false).map(function (b) { return String(b.name || '').trim(); }).filter(function (n) { return n && !/^Booking \d+$/.test(n); });
+    } catch (e) { return []; }
+  }
   function billsInfo() {
     roots_ = null; moves_ = null; // also called by the bar POS (pos_guests)
     var today = ymd_(new Date()), list = house_(today, false), marks = marks_(today), map = unitMap_(), guests = values_(GUESTS, 18);
@@ -645,7 +655,7 @@ var HK = (function () {
   }
   /** Something changed outside an In / Out (a volunteer's last day): the Staff App is told at once. */
   function changed() { push_(ymd_(new Date())); }
-  return { handle: handle, setup: setup, check: check, changed: changed, billsInfo: billsInfo, waMorning: waMorning, waTemplates: waTemplates, waTest: waTest, waSetup: waSetup };
+  return { handle: handle, houseNames: houseNames, setup: setup, check: check, changed: changed, billsInfo: billsInfo, waMorning: waMorning, waTemplates: waTemplates, waTest: waTest, waSetup: waSetup };
 })();
 
 /** Run once from the editor: tabs CI_Moves and Units, and the key the Staff App reads with (HK_FEED_KEY). */

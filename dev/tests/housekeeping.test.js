@@ -456,3 +456,15 @@ test('owner 28/12: Check-in › ⋯ › Change name: B24.renameBooking with who 
   const bad = env.call({ action: 'hk_rename', token, bookId: '97000003', name: 'Cleo Stone' });
   assert.match(bad.message || bad.error, /did not take|beds24/);
 });
+
+test('owner 28/12 (Mirza, free stay): everybody in the house today is in the guest lists, even with no line in Entries', () => {
+  const env = env0(HOUSE), token = login(env, 'ayu');
+  const names = JSON.parse(JSON.stringify(env.ctx.HK.houseNames()));
+  assert.ok(names.length > 0 && names.every(n => typeof n === 'string' && n));
+  const r = env.call({ action: 'pull', token });
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 200));
+  for (const n of names) assert.ok(r.guests.includes(n), n + ' in the Sell list');
+  env.ctx.B24.house = () => { throw new Error('Beds24 down'); };
+  env.call({ action: 'hk_day', token, fresh: true });
+  assert.ok(env.call({ action: 'pull', token }).ok, 'Beds24 down: the list still comes');
+});
