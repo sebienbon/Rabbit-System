@@ -178,7 +178,7 @@ function bindMoney(root, onChange) {
 const diffText = d => d === 0 ? 'Exact' : (d > 0 ? `${money(d)} more than expected` : `${money(-d)} missing`);
 const diffTone = d => d === 0 ? 'ok' : (d > 0 ? 'more' : 'less');
 
-// owner 30/12: the PIN field (opening, closing, taking over a shift) and "Not you?". Typed in a plain text box
+// owner 30/12: the PIN field (opening a shift, or taking over a forgotten one: not to close one's own) and "Not you?". Typed in a plain text box
 // drawn as dots, so Chrome never offers to save it with the password.
 function pinField(user) {
   return `<div class="whoami" data-whoami><span>Logged in as <b>${esc(user.name || user.username)}</b>.</span> <button type="button" class="link" data-notme>Not you? Log out</button></div>
@@ -426,7 +426,6 @@ async function renderShift() {
       ${moneyField('cashout', 'Cash taken out', 'Money you remove from the box and hand over. Leave empty if none.')}
       <p class="diff" id="diff" hidden></p>
       <label class="field"><span>Comment <em>optional</em></span><input id="comment" maxlength="300"></label>
-      ${(await pinFor(ui.user)) ? pinField(ui.user) : ''}
       <button class="primary" type="submit">Review and close</button>
     </form></section>`;
   main().innerHTML = html + attention(rejected);
@@ -458,7 +457,6 @@ async function renderShift() {
       showError(f, new Error(`A payment just arrived: the box should now have Rp ${money(now)}. Check your count, then click again.`));
       return;
     }
-    if (!(await checkPin(f))) return;
     ui.closing = { ...calc(), comment: $('#comment').value.trim() };
     render();
   });

@@ -1,4 +1,4 @@
-// End-to-end (owner 30/12): the reception password is saved in Chrome, so opening, closing or taking over
+// End-to-end (owner 30/12): the reception password is saved in Chrome, so opening or taking over
 // a shift asks the person's own PIN (the bar POS one), and closing one's shift logs out at once.
 // Run: node tests/e2e-shiftpin.js  (CHROME=/path/to/chrome to use another browser)
 const { chromium } = (() => { try { return require('playwright-core'); } catch { return require('playwright'); } })();
@@ -37,17 +37,15 @@ const step = m => console.log('  ✓ ' + m);
     await p.screenshot({ path: shots + '/shiftpin-open.png' });
     step('her PIN opens her shift');
     await p.click('[data-tab="close"]');
-    await p.waitForSelector('#closeForm [data-shift-pin]');
-    await p.fill('#cash', '0'); await p.fill('#shiftPin', '9999'); await p.click('#closeForm button.primary');
-    await p.waitForSelector('#closeForm .error');
-    assert.match(await p.textContent('#closeForm .error'), /Wrong PIN/);
-    await p.fill('#shiftPin', '2468'); await p.click('#closeForm button.primary');
+    await p.waitForSelector('#closeForm');
+    assert.strictEqual(await p.$('#closeForm [data-shift-pin]'), null);
+    await p.fill('#cash', '0'); await p.click('#closeForm button.primary');
     await p.click('#confirmClose');
     await p.waitForSelector('[data-user="ayu"]', { timeout: 20000 });
     const until = async f => { const t = Date.now(); while (Date.now() - t < 20000) { if (f()) return; await p.waitForTimeout(250); } throw new Error('sheet not updated'); };
     await until(() => S().length === 2 && S()[1][10] === 'Closed');
     await p.screenshot({ path: shots + '/shiftpin-closed.png' });
-    step('closing asks the PIN too, then the computer is logged out at once');
+    step('closing needs no PIN (owner 30/12), then the computer is logged out at once');
     await p.click('[data-user="dewa"]'); await p.fill('#p', 'dewa123'); await p.click('button.primary');
     await p.waitForSelector('#openForm');
     assert.strictEqual(await p.$('[data-shift-pin]'), null);
