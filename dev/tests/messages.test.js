@@ -722,3 +722,36 @@ test('"Send to Manager": given with its origin, the wait stops with the name; th
   t = env.call({ action: 'msg_state', token: ayu }).messages.threads[0];
   assert.deepStrictEqual([t.manager, t.messages[1].by], [null, 'Seb (Telegram)']);
 });
+
+test('"Not appropriate" (owner 30/12): the owner or a manager only, with a reason; the person is told once; taken back; never shown to the staff', () => {
+  const env = envWa(), ayu = login(env, 'ayu'), told = []; env.in();
+  env.book['UI_Users'].appendRow(['wulan', 'Wulan', 'manager', 'wulan@x', 'pw', '', '', '']);
+  const mgr = login(env, 'wulan');
+  let answer = { code: 200, body: { ok: true, told: true } };
+  env.ctx.MESSAGES._flagHook(x => { told.push(x); return answer; });
+  const book = 'w33612345678';
+  env.call({ action: 'msg_send', token: ayu, bookingId: book, text: 'Read the website' });
+  const msgs = token => env.call({ action: 'msg_state', token }).messages.threads[0].messages;
+  const mine = msgs(mgr).find(m => m.from !== 'guest');
+  assert.deepStrictEqual(msgs(mgr).map(m => !!m.canFlag), [false, true], 'the answers of the desk only');
+  assert.ok(msgs(ayu).every(m => !m.canFlag && !m.bad), 'nothing for the staff');
+  const flag = (token, o) => env.call({ action: 'msg_bad', token, bookingId: book, id: mine.id, why: 'Rude: explain it kindly', ...o });
+  assert.strictEqual(flag(ayu).error, 'forbidden');
+  assert.match(flag(mgr, { why: ' ' }).message, /Write why/);
+  assert.match(flag(mgr, { id: msgs(mgr)[0].id }).message, /cannot be marked/, 'not the words of the guest');
+  assert.strictEqual(told.length, 0);
+  let r = flag(mgr);
+  assert.strictEqual(r.told, true);
+  assert.deepStrictEqual([r.messages.threads[0].messages[1].bad.by, r.messages.threads[0].messages[1].bad.why], ['Wulan', 'Rude: explain it kindly']);
+  assert.deepStrictEqual([told[0].user, told[0].name, told[0].text, told[0].by, told[0].day, told[0].undo], ['ayu', 'Ayu', 'Read the website', 'Wulan', '2026-12-10', false]);
+  flag(mgr); assert.strictEqual(told.length, 1, 'tapped twice: told once');
+  assert.ok(msgs(ayu).every(m => !m.bad), 'the mark is not on the shared computer of the staff');
+  assert.ok(env.call({ action: 'pull', token: ayu }).messages.threads[0].messages.every(m => !m.bad && !m.canFlag));
+  answer = null;
+  r = flag(mgr, { undo: true, why: '' });
+  assert.deepStrictEqual([r.told, r.messages.threads[0].messages[1].bad, told[1].undo], [false, undefined, true], 'taken back even when the Staff App does not answer');
+  // the manager's own words from Telegram are not marked
+  env.props.HK_FEED_KEY = 'feed';
+  env.call({ action: 'msg_manager_reply', key: 'feed', bookingId: book, text: 'Yes, come!', name: 'Seb' });
+  assert.strictEqual(msgs(mgr).filter(m => m.canFlag).length, 1);
+});

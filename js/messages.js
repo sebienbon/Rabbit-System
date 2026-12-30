@@ -83,6 +83,19 @@ function replyBox(ui, st, t) {
       <button type="button" class="primary small" data-msg="send" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>${ui.msgSending ? 'Sending…' : 'Send'}</button></div></div>`;
 }
 
+/** "Not appropriate" (owner 30/12): the owner or a manager marks an answer of the desk, with a reason the person receives.
+ *  Drawn only for them: the computer is shared. */
+const isBoss = ui => !!ui.user && (ui.user.role === 'manager' || ui.user.role === 'admin');
+function flagBox(ui, t, m) {
+  if (!m.canFlag || !isBoss(ui) || m.by === ui.user.name) return '';
+  const at = `data-book="${esc(t.bookingId)}" data-id="${esc(m.id)}"${ui.msgSending ? ' disabled' : ''}`;
+  if (m.bad) return `<p class="note msgbad">Not appropriate (${esc(m.bad.by)} ${esc(when(m.bad.at))}): ${esc(m.bad.why)} <button type="button" class="ghost small" data-msg="unflag" ${at}>Take it back</button></p>`;
+  if (ui.msgFlag !== m.id) return `<button type="button" class="ghost small msgflag" data-msg="flag" ${at}>Not appropriate</button>`;
+  return `<div class="msgreply msgwhy"><label>Why? ${esc(m.by)} will read it.
+      <textarea rows="2" maxlength="500" data-msgtext="flag:${esc(m.id)}" placeholder="What was wrong, and what to write next time">${esc((ui.msgDraft || {})['flag:' + m.id] || '')}</textarea></label>
+    <div class="msgsend"><button type="button" class="ghost small" data-msg="flagno" ${at}>Cancel</button><button type="button" class="primary small" data-msg="flagyes" ${at}>Mark it</button></div></div>`;
+}
+
 function messagesPanel(ui, st) {
   const threads = st.threads || [];
   const list = threads.map(t => {
@@ -92,7 +105,7 @@ function messagesPanel(ui, st) {
       ${t.isNew ? '<span class="msgdot" aria-label="new"></span>' : ''}<span class="msgch">${esc(channelName(t.channel))}</span>
       <b>${esc(who(t))}</b>${st.waOn && t.waiting ? `<span class="msgwait">To answer · ${esc(waited(t.waiting))}</span>` : ''}${t.manager ? '<span class="msgwith">With the manager</span>' : ''}<span class="muted small">${t.arrival ? esc(dm(t.arrival)) + '–' + esc(dm(t.departure)) : ''}</span>
       <span class="msgwhen">${esc(when(t.last))}</span></button>`;
-    const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree' + (m.by ? ' (' + esc(m.by) + ')' : '')} · ${esc(when(m.at))}${m.pending ? ' · waiting to be sent…' : ''}</span><p>${esc(m.text)}</p></li>`).join('')}</ol>
+    const body = open ? `<ol class="msgchat">${(t.messages || []).map(m => `<li class="${m.from === 'guest' ? 'g' : 'h'}"><span class="msgmeta">${m.from === 'guest' ? esc(who(t)) : 'Rabbit Tree' + (m.by ? ' (' + esc(m.by) + ')' : '')} · ${esc(when(m.at))}${m.pending ? ' · waiting to be sent…' : ''}</span><p>${esc(m.text)}</p>${flagBox(ui, t, m)}</li>`).join('')}</ol>
       ${replyBox(ui, st, t)}
       <p class="muted small">${t.mail ? 'Email conversation' + (t.email ? ' with ' + esc(t.email) : '') + '.' : t.wa ? 'WhatsApp' + (t.phone ? ' ' + esc(t.phone) : '') + '. Photos and voice messages: on the reception phone.' : 'Booking ' + esc(t.bookingId) + '.'} ${t.seen ? `Opened here by ${esc(t.seen.by)} ${esc(when(t.seen.at))}.` : ''}</p>
       ${st.waOn && t.waiting ? `<p class="small"><button type="button" class="ghost small" data-msg="noanswer" data-book="${esc(t.bookingId)}"${ui.msgSending ? ' disabled' : ''}>No answer needed</button> <span class="muted">A "thank you", an "ok"…: your name is kept.</span></p>` : ''}
@@ -189,6 +202,26 @@ async function tap(ui, render, id, action) {
   render();
 }
 
+async function flag(ui, render, a, b) {
+  const id = b.dataset.id, key = 'flag:' + id;
+  ui.msgDraft = ui.msgDraft || {}; ui.msgError = ''; ui.msgNotice = '';
+  if (a === 'flag') { ui.msgFlag = id; await render(); const box = document.querySelector(`[data-msgtext="${CSS.escape(key)}"]`); if (box) box.focus(); return; }
+  if (a === 'flagno') { ui.msgFlag = null; delete ui.msgDraft[key]; render(); return; }
+  const undo = a === 'unflag', why = (ui.msgDraft[key] || '').trim();
+  if (!undo && why.length < 5) { ui.msgError = 'Write why: the person will read it.'; render(); return; }
+  acts++; ui.msgSending = true; await render();
+  try {
+    const r = await api('msg_bad', { token: await tokenFor(ui.user.username), bookingId: b.dataset.book, id, why, undo }, 40000);
+    if (r.messages) await db.set('messages', r.messages);
+    ui.msgFlag = null; delete ui.msgDraft[key];
+    ui.msgNotice = (undo ? 'Taken back.' : 'Marked as not appropriate.') + (r.told ? ' The person was told in the Staff App.' : ' The Staff App could not tell the person: talk to them.');
+  } catch (err) {
+    ui.msgError = err.network ? 'No Internet: nothing changed. Try again.' : err.message;
+  }
+  ui.msgSending = false;
+  render();
+}
+
 /** WhatsApp on: the messages alone are read every 30 s (the full reading of the sheet stays every 2 minutes). */
 const FAST_MS = 30000;
 let reading = false;
@@ -249,6 +282,7 @@ export function bindMessages(getUi, render0, refresh = render0) {
     if (a === 'open') { ui.msgOpen = true; ui.msgError = ''; await render(); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* old browser */ } return; }
     if (a === 'close') { ui.msgOpen = false; ui.msgThread = null; ui.msgError = ''; ui.msgNotice = ''; render(); return; }
     if (a === 'chip' || a === 'send') { await answer(ui, render, a, b); return; }
+    if (a === 'flag' || a === 'flagno' || a === 'flagyes' || a === 'unflag') { await flag(ui, render, a, b); return; }
     if (a === 'notguest') { await notGuest(ui, render, b.dataset.book); return; }
     if (a === 'noanswer' || a === 'manager') { await tap(ui, render, b.dataset.book, a === 'manager' ? 'msg_manager' : 'msg_noanswer'); return; }
     if (a !== 'thread') return;

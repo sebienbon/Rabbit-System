@@ -46,14 +46,17 @@
  * manager (no manager yet = the owner). The receptionist's wait stops there ('Manager at', 'Manager by'). The manager
  * answers the robot's message in Telegram: msg_manager_reply {key, bookingId, text, name} (the Staff App's key) sends it
  * to the guest where he wrote, exactly as an answer from the desk, with the manager's name.
+ * "Not appropriate" (msg_bad, owner 30/12): the owner or a manager marks one answer of the desk, with a reason, kept in the
+ * last three columns for the reception's score. Only they see the mark here (the computer is shared); the person who wrote it
+ * is told by the Staff App (/api/hooks/flagged-answer). undo: true takes it back.
  */
 var MESSAGES = (function () {
   var BASE = 'https://beds24.com/api/v2';
   var TZ = 'Asia/Singapore';               // hostel time (UTC+8), as 35.Safe.gs
   var SHEET = 'UI_Messages';
   var HEAD = ['Message id', 'Booking id', 'Time', 'From', 'Message', 'Read in Beds24', 'Guest', 'Channel', 'Room id',
-    'Arrival', 'Departure', 'Seen at', 'Seen by', 'Sent by', 'AI suggestions', 'Email', 'No answer at', 'No answer by', 'Manager at', 'Manager by'];
-  var C = { id: 0, book: 1, time: 2, from: 3, text: 4, read: 5, guest: 6, channel: 7, room: 8, arr: 9, dep: 10, seenAt: 11, seenBy: 12, by: 13, ai: 14, email: 15, noAt: 16, noBy: 17, mgAt: 18, mgBy: 19 };
+    'Arrival', 'Departure', 'Seen at', 'Seen by', 'Sent by', 'AI suggestions', 'Email', 'No answer at', 'No answer by', 'Manager at', 'Manager by', 'Not appropriate at', 'Not appropriate by', 'Not appropriate why'];
+  var C = { id: 0, book: 1, time: 2, from: 3, text: 4, read: 5, guest: 6, channel: 7, room: 8, arr: 9, dep: 10, seenAt: 11, seenBy: 12, by: 13, ai: 14, email: 15, noAt: 16, noBy: 17, mgAt: 18, mgBy: 19, badAt: 20, badBy: 21, badWhy: 22 };
   // Email conversations the desk said are not from a guest (owner 12/12): one row each, never deleted by the app.
   // To bring one back, delete its row in this tab.
   var NOT_GUEST = 'UI_MailNotGuest', NOT_GUEST_HEAD = ['Time', 'Conversation', 'Email', 'By'];
@@ -191,7 +194,8 @@ var MESSAGES = (function () {
   function iso_(v) { var d = v instanceof Date ? v : new Date(String(v)); return isNaN(d.getTime()) ? String(v) : d.toISOString(); }
   function ymd_(v) { var d = v instanceof Date ? v : null; return d ? Utilities.formatDate(d, TZ, 'yyyy-MM-dd') : String(v || '').slice(0, 10); }
   /** The conversations of the last days, newest first, for every pull. */
-  function summary() {
+  function summary(me) {
+    if (me) boss_ = isBoss_(me);
     var since = clock_().getTime() - SHOW_DAYS * 86400000, by = {}, hidden = notGuest_().threads, wa = waOn_();
     rows_().forEach(function (r) {
       var b = String(r[C.book]);
@@ -216,6 +220,7 @@ var MESSAGES = (function () {
         mail: isMail_(b), email: isMail_(b) ? String(first[C.email] || '') : '',
         messages: list.slice(-MAX_PER_THREAD).map(function (r) {
           var m = { id: String(r[C.id]), at: iso_(r[C.time]), from: r[C.from], text: String(r[C.text] || ''), by: String(r[C.by] || '') };
+          if (boss_ && flaggable_(r)) { m.canFlag = true; if (r[C.badAt]) m.bad = { at: iso_(r[C.badAt]), by: String(r[C.badBy] || ''), why: String(r[C.badWhy] || '') }; }
           if (/^out-/.test(m.id)) m.pending = true;   // an email answer the mailbox has not sent yet
           return m;
         })
@@ -297,6 +302,36 @@ var MESSAGES = (function () {
     sendAs_({ name: name + ' (Telegram)' }, String(body.bookingId || ''), body.text, ctx);
     return { sent: true };
   }
+
+  // ---------- "Not appropriate" (owner 30/12) ----------
+  var boss_ = false;   // who asks is the owner or a manager (set for each call): only they get the marks
+  function isBoss_(u) { return u.role === 'manager' || u.role === 'admin'; }
+  /** An answer written at the desk by somebody we know: not the phone's, not the manager's from Telegram. */
+  function flaggable_(r) { var by = String(r[C.by] || ''); return r[C.from] !== 'guest' && !!by && by !== 'Phone' && !/\(Telegram\)$/.test(by); }
+  function flag(body, ctx) {
+    var me = ctx.user(body.token), id = String(body.id || ''), undo = body.undo === true, why = text_(body.why, 500).trim();
+    if (!isBoss_(me)) throw err_('forbidden', 'Only the owner or a manager can do this');
+    if (!undo && why.length < 5) throw err_('bad_request', 'Write why: the person will read it.');
+    var row = null, change = false;
+    var out = ctx.lock(function () {
+      row = rows_().filter(function (r) { return String(r[C.id]) === id && String(r[C.book]) === String(body.bookingId || ''); })[0];
+      if (!row || !flaggable_(row)) throw err_('bad_request', 'This answer cannot be marked.');
+      if (String(row[C.by]) === me.name) throw err_('bad_request', 'This is your own answer.');
+      change = undo ? !!row[C.badAt] : !row[C.badAt];   // tapped twice: told once
+      if (change) sheet_().getRange(row.row, C.badAt + 1, 1, 3).setValues([undo ? ['', '', ''] : [clock_().toISOString(), me.name, safe_(why)]]);
+      return { messages: summary() };
+    });
+    if (!change) return out;
+    // the mark is kept even when the Staff App does not answer: told = false says it on the screen
+    var res = null, who = (ctx.people ? ctx.people() : []).filter(function (u) { return u.name === String(row[C.by]); });
+    try {
+      res = managerOn_() ? flagHook_({ id: id, user: who.length === 1 ? who[0].username : '', name: String(row[C.by]), guest: String(row[C.guest] || ''),
+        text: text_(row[C.text], 200), why: why, by: me.name, day: Utilities.formatDate(new Date(iso_(row[C.time])), TZ, 'yyyy-MM-dd'), undo: undo }) : null;
+    } catch (e) { console.error(e); }
+    out.told = !!(res && res.code === 200 && res.body && res.body.told === true);
+    return out;
+  }
+  var flagHook_ = function (payload) { return ORDERS.hook('flagged-answer', payload); };   // tests replace it
 
   // ---------- answering ----------
   /** Quick replies written by the owner in the tab UI_Replies (Label | Text), offered under the answer box. */
@@ -992,14 +1027,15 @@ var MESSAGES = (function () {
     return 'Tab ' + SHEET + ' ready. Reading Beds24 every 5 minutes: ' + (has ? 'already installed' : 'installed');
   }
 
-  var DESK = { msg_state: stateCall, msg_seen: seen, msg_send: send, msg_mail_sync: mailSync, msg_notguest: notGuest, msg_noanswer: noAnswer, msg_manager: toManager, msg_manager_reply: managerReply, msg_wa_in: waIn };
+  var DESK = { msg_state: stateCall, msg_seen: seen, msg_send: send, msg_mail_sync: mailSync, msg_notguest: notGuest, msg_noanswer: noAnswer, msg_manager: toManager, msg_bad: flag, msg_manager_reply: managerReply, msg_wa_in: waIn };
   function handle(body, ctx) {
     var fn = DESK[body.action];
     if (!fn) throw err_('unknown_action', 'Unknown action');
-    return fn(body, ctx);
+    boss_ = false;
+    return fn(body, { lock: ctx.lock, people: ctx.people, user: function (t) { var u = ctx.user(t); boss_ = isBoss_(u); return u; } });
   }
   return { handle: handle, summary: summary, poll: poll, connect: connect, setup: setup, aiTest: aiTest, aiExamples: aiExamples, priceSync: priceSync, review: review,
-    _clock: function (f) { clock_ = f; }, _fetch: function (f) { fetch_ = f; }, _doc: function (f) { doc_ = f; }, _offer: function (f) { offer_ = f; }, _hook: function (f) { hook_ = f; managerOn_ = function () { return true; }; } };
+    _clock: function (f) { clock_ = f; }, _fetch: function (f) { fetch_ = f; }, _doc: function (f) { doc_ = f; }, _offer: function (f) { offer_ = f; }, _flagHook: function (f) { flagHook_ = f; managerOn_ = function () { return true; }; }, _hook: function (f) { hook_ = f; managerOn_ = function () { return true; }; } };
 })();
 
 /** Run once by the owner, from a temporary function, with a fresh Beds24 invite code (then delete the function). */
