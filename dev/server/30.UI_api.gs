@@ -498,6 +498,17 @@ var UIAPI = (function () {
     }) };
   }
   function publicUser_(u) { return { username: u.username, name: u.name, role: u.role, author: u.author || u.username }; }
+  // Owner 30/12: the staff app compares who opened a reception shift with the published schedule (the password is
+  // saved in Chrome: anybody can open a shift on the account left open). Shifts opened in the last 36 hours.
+  function shiftOpens_(body) {
+    staffAppKey_(body);
+    var since = Date.now() - 36 * 3600000;
+    return { v: 1, opens: shiftRows_().filter(function (r) {
+      return r[COL.id] && r[COL.openedAt] && new Date(r[COL.openedAt]).getTime() >= since;
+    }).map(function (r) {
+      return { id: String(r[COL.id]), user: String(r[COL.user]).toLowerCase(), openedAt: new Date(r[COL.openedAt]).toISOString() };
+    }) };
+  }
 
   // ---------- expenses written from the staff app's Telegram robot (owner 23/12) ----------
   // The owner (admin) or a manager tells the robot "gas 150k, from the main safe": the staff app asks ex_options (what can
@@ -578,7 +589,9 @@ var UIAPI = (function () {
     if (sess.reg) {
       // Hashes let the registered reception computer check passwords during an outage: staff only.
       out.users = readUsers_().filter(function (u) { return u.active && u.hash && u.role === 'staff'; }).map(function (u) {
-        return { username: u.username, name: u.name, role: u.role, author: u.author || u.username, hash: u.hash, salt: u.salt, rounds: HASH_ROUNDS };
+        return { username: u.username, name: u.name, role: u.role, author: u.author || u.username, hash: u.hash, salt: u.salt, rounds: HASH_ROUNDS,
+          // owner 30/12: the PIN (the bar POS one) is asked to open / close a shift, checked on this computer
+          pinHash: u.pinHash, pinSalt: u.pinSalt };
       });
     }
     return out;
@@ -3141,7 +3154,7 @@ var UIAPI = (function () {
     soldCache_ = null; gearDirty_ = false;
     try {
       var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-      var fn = { login: login, pull: pull, push: push, logout: logout, ping: ping, pos_pass: pos_pass, pos_verify: pos_verify, rs_pass: rs_pass, pass_login: pass_login, pos_staff: pos_staff, directory: directory, spend_options: exOptions_, spend_hook: exHook_, pos_lines: pos_lines, pos_address: pos_address, pos_guests: pos_guests }[body.action];
+      var fn = { login: login, pull: pull, push: push, logout: logout, ping: ping, pos_pass: pos_pass, pos_verify: pos_verify, rs_pass: rs_pass, pass_login: pass_login, pos_staff: pos_staff, directory: directory, shift_opens: shiftOpens_, spend_options: exOptions_, spend_hook: exHook_, pos_lines: pos_lines, pos_address: pos_address, pos_guests: pos_guests }[body.action];
       // Check-in on the guest's phone (32.Checkin.gs): guest calls carry a device key, desk calls a session token.
       if (!fn && /^ci_/.test(String(body.action)) && typeof CHECKIN !== 'undefined') {
         fn = function (b) { return CHECKIN.handle(b, { user: function (t) { return publicUser_(auth_(session_(t))); }, unpaid: unpaidOf_, unpaidMap: unpaidMap_, guests: readGuests_,

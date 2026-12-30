@@ -115,3 +115,14 @@ test('a sheet made before 28/11 (8 columns) keeps working and gets its new colum
   assert.ok(login(env, 'iky', 'pw-iky').ok);
   assert.strictEqual(u.data[0][9], 'Set new PIN here');
 });
+
+test('shift_opens (owner 30/12): the staff app reads who opened the reception shifts of the last 36 hours, with its key only', () => {
+  const env = freshEnv();
+  const s = env.book['UI_Shifts'] || (env.ctx.UI_setup(), env.book['UI_Shifts']);
+  s.appendRow(['S-old', 'kia', 'kia', new Date(Date.now() - 3 * 86400000), 0, 0, '', '', '', '', 'Closed', 'kia', '']);
+  s.appendRow(['S-new', 'Iky', 'r1@x', new Date(Date.now() - 3600000), 148000, 0, '', '', '', '', 'Open', '', '']);
+  assert.strictEqual(env.call({ action: 'shift_opens', key: 'wrong-key-0123456789' }).error, 'forbidden');
+  const r = env.call({ action: 'shift_opens', key: 'feed-key-0123456789' });
+  assert.deepStrictEqual(r.opens.map(o => [o.id, o.user]), [['S-new', 'iky']]);
+  assert.ok(Date.parse(r.opens[0].openedAt) > Date.now() - 2 * 3600000);
+});

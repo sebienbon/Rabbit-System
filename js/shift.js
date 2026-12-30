@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { hashPassword } from './auth.js';
 import { enqueue } from './sync.js';
 import { ledgerView, shiftLines, totals, cashboxView, shiftCash } from './ledger.js';
 
@@ -149,4 +150,23 @@ export async function reconcile() {
       openingCash: server.openingCash, status: 'open', comment: '', adopted: true,
     });
   }
+}
+
+/**
+ * owner 30/12: the password is saved in Chrome, so anybody can work on the account left open on the
+ * reception computer (30/12: a shift opened on Iky's account at 07:02 while Kia was there). Opening,
+ * closing or taking over a shift asks the person's own PIN (the one of the bar POS, 4 digits), checked
+ * on this computer against the hash of the last sync. Accounts with no PIN known here (managers, or a
+ * computer that is not the reception's) are not asked.
+ */
+export async function pinFor(user) {
+  const users = (await db.get('users')) || [];
+  const u = users.find(x => x.username === user.username);
+  return u && u.pinHash && u.pinSalt ? { hash: u.pinHash, salt: u.pinSalt, rounds: u.rounds || 2000 } : null;
+}
+export async function pinOk(user, pin) {
+  const p = await pinFor(user);
+  if (!p) return true;
+  if (!/^\d{4}$/.test(String(pin || '').trim())) return false;
+  return (await hashPassword(String(pin).trim(), p.salt, p.rounds)) === p.hash;
 }

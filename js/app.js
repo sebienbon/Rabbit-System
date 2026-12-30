@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { login, logout, currentUser, isRegistered, outboxOwners, cleanupTokens, tokenFor, loginWithPass } from './auth.js';
 import { api } from './api.js';
 import { startSync, onStatus, pushNow, pullNow, refreshNow, dismissRejected, waitingCount, sheetReachable, warnOtherOutboxes, status as syncStatus, opDetails, copyText, CLOCK_WARN_MS } from './sync.js';
-import { currentShift, cashInBoxBeforeOpening, expectedCash, cashMovements, openShift, closeShift, canClose, canTakeOver, takeOverShift, forgottenToTell, forgottenTold, reconcile, money, parseMoney } from './shift.js';
+import { currentShift, cashInBoxBeforeOpening, expectedCash, cashMovements, openShift, closeShift, canClose, canTakeOver, takeOverShift, pinFor, pinOk, forgottenToTell, forgottenTold, reconcile, money, parseMoney } from './shift.js';
 import { renderWork, workTabs, cartBusy as saleBusy, expenseBusy, cashBusy, partnerBusy, cardBusy, renderShiftPage, cardToSettle } from './work.js';
 import { barBusy } from './bar.js'; // TEMPORARY (bar cash-out)
 import { gearBusy, gearAlerts } from './gear.js';
@@ -178,6 +178,24 @@ function bindMoney(root, onChange) {
 const diffText = d => d === 0 ? 'Exact' : (d > 0 ? `${money(d)} more than expected` : `${money(-d)} missing`);
 const diffTone = d => d === 0 ? 'ok' : (d > 0 ? 'more' : 'less');
 
+// owner 30/12: the PIN field (opening, closing, taking over a shift) and "Not you?". Typed in a plain text box
+// drawn as dots, so Chrome never offers to save it with the password.
+function pinField(user) {
+  return `<div class="whoami" data-whoami><span>Logged in as <b>${esc(user.name || user.username)}</b>.</span> <button type="button" class="link" data-notme>Not you? Log out</button></div>
+    <label class="field"><span>Your PIN <em>the 4 digits of the bar POS</em></span><input id="shiftPin" data-shift-pin type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" style="-webkit-text-security:disc;text-security:disc;max-width:8em"></label>`;
+}
+async function checkPin(form) {
+  const box = $('#shiftPin');
+  if (!box) return true;
+  if (await pinOk(ui.user, box.value)) return true;
+  showError(form, new Error(`Wrong PIN. Type your own PIN (the bar POS one). Not ${ui.user.name || ui.user.username}? Log out and log in with your account.`));
+  box.value = ''; box.focus();
+  return false;
+}
+function bindNotMe() {
+  main().querySelectorAll('[data-notme]').forEach(b => b.onclick = () => { const l = $('#logout'); if (l) l.click(); });
+}
+
 async function renderShift() {
   const users = (await db.get('users')) || [];
   const nameOf = un => (users.find(u => u.username === un) || {}).name || un;
@@ -208,6 +226,7 @@ async function renderShift() {
         ${moneyField('cash', 'Cash counted now')}
         <p class="diff" id="diff" hidden></p>
         <label class="field"><span>Comment <em>optional</em></span><input id="comment" maxlength="300"></label>
+        ${(await pinFor(ui.user)) ? pinField(ui.user) : ''}
         <button class="primary" type="submit">Open my shift</button>
       </form></section>`;
     main().innerHTML = html + attention(rejected);
@@ -222,6 +241,7 @@ async function renderShift() {
       const v = parseMoney($('#cash').value);
       if (v === null) { $('#cash').focus(); $('#diff').hidden = false; $('#diff').textContent = 'Enter the cash you counted.'; $('#diff').dataset.tone = 'less'; return; }
       const btn = f.querySelector('button.primary'); btn.disabled = true;
+      if (!(await checkPin(f))) { btn.disabled = false; return; }
       try {
         await openShift(ui.user, v, $('#comment').value.trim());
         ui.notice = `Shift opened at ${time(new Date().toISOString())}.`;
@@ -229,6 +249,7 @@ async function renderShift() {
       } catch (err) { showError(f, err); btn.disabled = false; }
     });
     $('#cash').focus();
+    bindNotMe();
     bindAttention();
     return;
   }
@@ -290,6 +311,7 @@ async function renderShift() {
         ${moneyField('cash', 'Cash counted in the box now')}
         <p class="diff" id="diff" hidden></p>
         <label class="field"><span>Comment <em>optional</em></span><input id="comment" maxlength="300"></label>
+        ${(await pinFor(ui.user)) ? pinField(ui.user) : ''}
         <button class="primary" type="submit">Close ${owner}'s shift and open mine</button>
         <button class="ghost" type="button" id="takeLater">Not now (a guest is waiting)</button>
       </form></section>`;
@@ -317,6 +339,7 @@ async function renderShift() {
         showError(f, new Error(`A payment just arrived: the box should now have Rp ${money(now)}. Check your count, then click again.`));
         btn.disabled = false; return;
       }
+      if (!(await checkPin(f))) { btn.disabled = false; return; }
       if (v !== exp && !confirm(`${diffText(v - exp)} on ${nameOf(shift.user)}'s shift. The owner will be told. Continue?`)) { btn.disabled = false; return; }
       try {
         await takeOverShift(ui.user, shift, { cashCounted: v, comment: $('#comment').value.trim() });
@@ -326,6 +349,7 @@ async function renderShift() {
       } catch (err) { showError(f, err); btn.disabled = false; }
     });
     $('#cash').focus();
+    bindNotMe();
     bindAttention();
     return;
   }
@@ -377,7 +401,10 @@ async function renderShift() {
         const closed = await closeShift(ui.user, shift, c);
         ui.closing = null; ui.tab = 'sell';
         ui.notice = `Shift closed. ${diffText(closed.difference)}.`;
+        // owner 30/12: nobody works on this account after its shift is closed: log out at once
+        // (what waits is sent first; if it cannot be sent, the logout button says so).
         render();
+        if (shift.user === ui.user.username) setTimeout(() => { const l = $('#logout'); if (l && !l.disabled) l.click(); }, 300);
       } catch (err) { showError($('.confirm'), err); $('#confirmClose').disabled = false; }
     };
     $('#confirmClose').focus();
@@ -399,6 +426,7 @@ async function renderShift() {
       ${moneyField('cashout', 'Cash taken out', 'Money you remove from the box and hand over. Leave empty if none.')}
       <p class="diff" id="diff" hidden></p>
       <label class="field"><span>Comment <em>optional</em></span><input id="comment" maxlength="300"></label>
+      ${(await pinFor(ui.user)) ? pinField(ui.user) : ''}
       <button class="primary" type="submit">Review and close</button>
     </form></section>`;
   main().innerHTML = html + attention(rejected);
@@ -430,9 +458,11 @@ async function renderShift() {
       showError(f, new Error(`A payment just arrived: the box should now have Rp ${money(now)}. Check your count, then click again.`));
       return;
     }
+    if (!(await checkPin(f))) return;
     ui.closing = { ...calc(), comment: $('#comment').value.trim() };
     render();
   });
+  bindNotMe();
   bindAttention();
 }
 
