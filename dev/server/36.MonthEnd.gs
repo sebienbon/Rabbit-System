@@ -71,7 +71,10 @@ var MONTHEND = (function () {
     var s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET);
     if (!s || s.getLastRow() < 2) return [];
     return s.getRange(2, 1, s.getLastRow() - 1, HEAD.length).getValues().map(function (r, i) {
-      return { row: i + 2, month: String(r[0]), task: String(r[1]), at: String(r[2]), username: String(r[3]), name: String(r[4]),
+      // owner 31/12: Sheets turned the month written as "2026-12" into a date (the ticks of December were invisible,
+      // the desk pressed Done again and again): a date is read back as its month.
+      var mo = r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM') : String(r[0]).replace(/^'/, '');
+      return { row: i + 2, month: mo, task: String(r[1]), at: String(r[2]), username: String(r[3]), name: String(r[4]),
         note: String(r[5]), undone: String(r[6]) };
     }).filter(function (r) { return r.month === month && !r.undone; });
   }
@@ -94,7 +97,8 @@ var MONTHEND = (function () {
   function state_(now, forMonth) {
     var w = when_(now), month = forMonth || w.month, rows = rows_(month), safe = safeCount_(month);
     var tasks = TASKS.map(function (t) {
-      var ticks = rows.filter(function (r) { return r.task === t.key; }).map(function (r) {
+      var seen = {};
+      var ticks = rows.filter(function (r) { if (r.task !== t.key || seen[r.username]) return false; seen[r.username] = 1; return true; }).map(function (r) {
         return { username: r.username, name: r.name, at: r.at, note: r.note };
       });
       var done = ticks[0] || null;
@@ -141,7 +145,7 @@ var MONTHEND = (function () {
       var mine = rows.filter(function (r) { return r.username === me.username; })[0];
       // Already ticked (by me, or by someone else for a task done once): nothing written twice.
       if (!mine && (t.each || !rows.length)) {
-        sheet_().appendRow([w.month, t.key, now.toISOString(), me.username, me.name, text_(body.note, 500), '']);
+        sheet_().appendRow(["'" + w.month, t.key, now.toISOString(), me.username, me.name, text_(body.note, 500), '']);
       }
       return { monthEnd: state_(now) };
     });

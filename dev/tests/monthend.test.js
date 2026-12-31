@@ -162,3 +162,19 @@ test('setup: the tab and one daily trigger', () => {
   assert.strictEqual(env.triggers.filter(t => t.fn === 'ME_morningMail').length, 1);
   assert.ok(env.book['UI_MonthEnd']);
 });
+
+test('a month the sheet turned into a date is still read (owner 31/12: Done pressed, nothing shown)', () => {
+  const env = env0(at(2026, 12, 31));
+  const ayu = login(env, 'ayu');
+  env.call({ action: 'me_tick', token: ayu, month: '2026-12', task: 'unpaid' });
+  const sh = env.book['UI_MonthEnd'];
+  // what Sheets did: the month cell became a date (1 Dec 2026, hostel time), and a second tick of the same person
+  sh.data[1][0] = new Date(Date.UTC(2026, 10, 30, 16));
+  sh.appendRow([new Date(Date.UTC(2026, 10, 30, 16)), 'unpaid', new Date().toISOString(), 'ayu', 'Ayu', '', '']);
+  const t = task(state(env, ayu), 'unpaid');
+  assert.ok(t.done, 'the tick is seen');
+  assert.strictEqual(t.ticks.length, 1, 'the same person counted once');
+  env.call({ action: 'me_tick', token: login(env, 'dewa'), month: '2026-12', task: 'beds24' });
+  assert.ok(String(sh.data[sh.data.length - 1][0]).replace(/^'/, '') === '2026-12', 'written as text');
+  assert.ok(task(state(env, ayu), 'beds24').done);
+});
