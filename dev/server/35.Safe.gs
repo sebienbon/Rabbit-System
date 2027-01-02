@@ -515,7 +515,15 @@ var SAFE = (function () {
     return ctx.lock(function () {
       var now = clock_(), c = find_(body.id);
       if (c.status !== 'done' && c.status !== 'checked') throw err_('closed', 'Finish the count first');
-      c.status = 'checked'; c.review = stamp_(me, now) + (text_(body.comment, 300) ? ' · ' + text_(body.comment, 300) : '');
+      // owner 02/01/2027: checking a count also confirms what is left in the safe now
+      var conf = '';
+      if (body.left != null && body.left !== '') {
+        var lf = num_(body.left);
+        if (!/\d/.test(String(body.left)) || !(lf >= 0)) throw err_('bad_amount', 'Left in the safe: a number (0 if empty)');
+        var counted = num_(c.left);
+        conf = ' · left in the safe confirmed Rp ' + lf + (lf === counted ? '' : ' (NOT the ' + counted + ' left at the count)');
+      }
+      c.status = 'checked'; c.review = stamp_(me, now) + conf + (text_(body.comment, 300) ? ' · ' + text_(body.comment, 300) : '');
       save_(c);
       return { state: countState(body, ctx) };
     });

@@ -274,9 +274,12 @@ test('safe count: blind first, then every gap with the time, the person and wher
   // Seb checks it
   const boss = login(env, 'boss');
   assert.strictEqual(env.call({ action: 'sf_count_review', token: ayu, id }).error, 'forbidden');
-  st = env.call({ action: 'sf_count_review', token: boss, id, comment: 'ok' }).state;
+  assert.strictEqual(env.call({ action: 'sf_count_review', token: boss, id, left: 'abc' }).error, 'bad_amount');
+  st = env.call({ action: 'sf_count_review', token: boss, id, left: 50000, comment: 'ok' }).state;
   assert.strictEqual(st.history[0].status, 'checked');
-  assert.match(st.history[0].review, /^Seb · .* · ok$/);
+  assert.match(st.history[0].review, /^Seb · .* · left in the safe confirmed Rp 50000 · ok$/);
+  st = env.call({ action: 'sf_count_review', token: boss, id, left: 40000 }).state;
+  assert.match(st.history[0].review, /confirmed Rp 40000 \(NOT the 50000 left at the count\)$/);
   assert.strictEqual(st.history[0].firstOk, false);
   assert.strictEqual(st.history[0].unjustified, 0);
 });

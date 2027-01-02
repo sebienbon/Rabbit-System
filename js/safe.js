@@ -30,6 +30,7 @@ const AUTO = { move_in: true, move_out: true };
 // owner 02/01/2027: a difference with the system up to 5 000 (+ or -) is green, above it red
 const TOL = 5000;
 const okDiff = d => Math.abs(Number(d) || 0) <= TOL;
+const quiet = c => !!c && !(c.lines || []).some(l => l.amount > 0) && !(c.tickets || []).length && c.check && Number(c.cash) === Number(c.check.expected);
 const diffCell = d => `<td class="${okDiff(d) ? 'scgood' : 'scbad'}"><b>${signed(d)}</b></td>`;
 // owner 02/01/2027: money put IN the safe is already in the system (shift closings, bar cash-outs): from a count started
 // on 02/01/2027 the staff type only the tickets of money taken OUT. Same date in 35.Safe.gs (IN_FROM): change both together.
@@ -175,14 +176,20 @@ export async function renderSafe(root, d) {
       await act('sf_count_finish', { id: cur.id, given: sc.given }, async r => {
         sc.finishing = false; sc.given = null;
         sc.justSent = false; sc.msg = ''; sc.finished = r.id;
-        try { const g = await call('sf_count_get', { id: r.id }); printCount(g.count, 'final'); } catch { /* print from the list */ }
+        try { const g = await call('sf_count_get', { id: r.id }); if (quiet(g.count)) sc.msg = 'Nothing moved since the last count: nothing to print or sign.'; else printCount(g.count, 'final'); } catch { /* print from the list */ }
       });
     } else if (a === 'unfinish') { sc.finishing = false; rerender(); }
-    else if (a === 'print') printById(call, b.dataset.id, b.dataset.which || 'final', sc, rerender);
+    else if (a === 'print') { sc.forcePrint = true; await printById(call, b.dataset.id, b.dataset.which || 'final', sc, rerender); sc.forcePrint = false; }
     else if (a === 'printfirst') printById(call, cur.id, 'first', sc, rerender); else if (a === 'review') {
-      const c = prompt('Mark this count as checked. A comment (optional):', '');
+      // owner 02/01/2027: checking a count also confirms what is left in the safe now
+      const h = (sc.st && sc.st.history || []).find(x => x.id === b.dataset.id) || {};
+      const lf = prompt(`Mark this count as checked.\nLeft in the safe now (Rp ${money(h.left || 0)} at the count). Confirm the amount:`, String(h.left || 0));
+      if (lf === null) return;
+      const left = Number(String(lf).replace(/[^\d]/g, ''));
+      if (!/\d/.test(lf)) { sc.error = 'Type the amount left in the safe (0 if empty).'; rerender(); return; }
+      const c = prompt('A comment (optional):', left === Number(h.left || 0) ? '' : 'Why is it not the same?');
       if (c === null) return;
-      await act('sf_count_review', { id: b.dataset.id, comment: c });
+      await act('sf_count_review', { id: b.dataset.id, left, comment: c });
     }
   };
   root.oninput = e => {
@@ -375,7 +382,12 @@ function historyHtml(st) {
 }
 
 async function printById(call, id, which, sc, rerender) {
-  try { const g = await call('sf_count_get', { id }); printCount(g.count, which); } catch (x) { sc.error = 'Could not print: ' + x.message; rerender(); }
+  try {
+    const g = await call('sf_count_get', { id });
+    // owner 02/01/2027: a count where nothing moved (no money in or out, no ticket, cash as expected): nothing to print or sign
+    if (quiet(g.count) && !sc.forcePrint) { sc.msg = 'Nothing moved since the last count: nothing to print or sign.'; rerender(); return; }
+    printCount(g.count, which);
+  } catch (x) { sc.error = 'Could not print: ' + x.message; rerender(); }
 }
 
 /**

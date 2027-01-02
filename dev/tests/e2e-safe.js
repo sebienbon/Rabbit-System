@@ -32,7 +32,8 @@ const dayAt = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
   try {
     const p = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     p.on('pageerror', e => errors.push(e.message));
-    p.on('dialog', d => d.accept('all good'));
+    const asked = [];
+    p.on('dialog', d => { asked.push(d.message()); d.accept(/Left in the safe/.test(d.message()) ? '50000' : 'all good'); });
     await p.addInitScript(() => { window.__prints = []; window.print = () => window.__prints.push(document.getElementById('printArea')?.innerText || ''); });
     await p.goto(base);
     await p.fill('#u', 'boss'); await p.fill('#p', 'boss123'); await p.check('#reg'); await p.click('button.primary'); await p.click('button.primary');
@@ -155,8 +156,23 @@ const dayAt = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
     assert.match(await p.innerText('.schist'), /first count had differences/);
     await p.click('[data-sc="review"]');
     await p.waitForSelector('.schist >> text=Checked');
+    assert.ok(asked.some(m => /Left in the safe now \(Rp 50\.000 at the count\)/.test(m)), 'owner 02/01/2027: checking confirms what is left');
+    assert.match(await p.getAttribute('.schist .badge.ok[title]', 'title'), /left in the safe confirmed Rp 50000 · all good/);
     assert.match(await p.innerText('.safe'), /Rp 50\.000 \(left at the last count\)/);
-    step('Seb sees it, marks it checked; the next count starts with 50 000');
+    step('Seb sees it, marks it checked, confirms what is left; the next count starts with 50 000');
+    // owner 02/01/2027: a count where nothing moved: nothing printed, nothing to sign
+    const before = await p.evaluate(() => window.__prints.length);
+    await p.evaluate(() => document.querySelector('[data-sc="start"]').click());
+    await p.click('[data-sc="alone"]');
+    await p.click('[data-sc="wz"][data-to="1"]');
+    await p.click('[data-sc="wz"][data-to="2"]');
+    await p.fill('#scCash', '50000');
+    await p.click('[data-sc="wz"][data-to="3"]');
+    await p.click('[data-sc="send"]');
+    await p.click('text=Send >> nth=-1');
+    await p.waitForSelector('text=Nothing moved since the last count');
+    assert.strictEqual(await p.evaluate(() => window.__prints.length), before, 'nothing printed');
+    step('a count where nothing moved prints nothing');
     assert.deepStrictEqual(errors, []);
     console.log('e2e-safe: OK');
   } catch (e) { console.error('PAGE ERRORS:', errors); throw e; } finally { await browser.close(); srv.server.close(); }
