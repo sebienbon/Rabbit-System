@@ -217,6 +217,7 @@ function envCount() {
 
 test('safe count: blind first, then every gap with the time, the person and where it came from', () => {
   const env = envCount(), ayu = login(env, 'ayu'), d = env.dayOf;
+  env.ctx.SAFE._inFrom('9999');                 // a count of the old kind: the money put in is typed too
   let st = env.call({ action: 'sf_count_state', token: ayu });
   assert.ok(st.next && st.next.first && st.next.opening === 0);
   st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;
@@ -264,7 +265,9 @@ test('safe count: blind first, then every gap with the time, the person and wher
   st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 1410000 }).state;
   assert.strictEqual(st.current, null);
   assert.strictEqual(st.next.opening, 50000);
-  assert.strictEqual(env.mails.length, 0, 'all justified, money right: no email');
+  assert.strictEqual(env.mails.length, 1, 'owner 02/01/2027: a mail after every count');
+  assert.match(env.mails[0].subject, /Safe count RIGHT \(\+?Rp 0\)$/);
+  assert.match(env.mails[0].body, /github\.io\/Rabbit-System\/#safe/);
   assert.strictEqual(env.call({ action: 'sf_count_fix', token: ayu, id, cash: 1 }).error, 'closed');
   const got = env.call({ action: 'sf_count_get', token: ayu, id }).count;
   assert.deepStrictEqual([got.given, got.left, got.status], [1410000, 50000, 'done']);
@@ -280,19 +283,65 @@ test('safe count: blind first, then every gap with the time, the person and wher
 
 test('safe count: unjustified gaps at the end = an email to Seb; the next count starts where this one ended', () => {
   const env = envCount(), ayu = login(env, 'ayu');
+  env.ctx.SAFE._inFrom('9999');
   let st = env.call({ action: 'sf_count_start', token: ayu }).state;
   assert.strictEqual(st.current.second, '', 'alone is allowed');
   const id = st.current.id;
   env.call({ action: 'sf_count_send', token: ayu, id, tickets: [], cash: 0 });
   st = env.call({ action: 'sf_count_finish', token: ayu, id, given: 0 }).state;
   assert.strictEqual(env.mails.length, 1);
-  assert.match(env.mails[0].subject, /7 difference\(s\), 7 not justified/);
+  assert.match(env.mails[0].subject, /Safe count WRONG \(-Rp [\d.]+\), 7 not explained$/);
   assert.strictEqual(st.next.first, false);
   // a new line after the first count belongs to the next one
   st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;
   assert.strictEqual(st.current.opening, 0);
   const s2 = env.call({ action: 'sf_count_send', token: ayu, id: st.current.id, tickets: [], cash: 0 }).state;
   assert.strictEqual(s2.current.lines.length, 0, 'nothing new since the last count');
+});
+
+test('safe count from 02/01/2027 (owner): only the tickets of money taken out; the money put in is taken from the system', () => {
+  const env = envCount(), ayu = login(env, 'ayu'), d = env.dayOf;
+  let st = env.call({ action: 'sf_count_start', token: ayu, second: 'Dewa' }).state;
+  const id = st.current.id;
+  const tickets = [
+    { id: 't3', day: d(10), kind: 'supply', amount: 500000 },
+    { id: 't5', day: d(8), kind: 'kasbon', amount: 300000 },
+    { id: 't7', day: d(7), kind: 'expense', amount: 90000 },
+    { id: 't9', day: d(20), kind: 'bar', amount: 300000 },      // typed anyway: not counted, not a difference
+  ];
+  const expected = 1200000 + 850000 + 300000 - 500000 - 300000 - 90000;
+  st = env.call({ action: 'sf_count_send', token: ayu, id, tickets, cash: expected }).state;
+  const ch = st.current.check;
+  assert.strictEqual(ch.outOnly, true);
+  assert.strictEqual(ch.expected, expected);
+  assert.strictEqual(ch.byTickets, expected);
+  assert.deepStrictEqual(ch.gaps, [], 'no ticket asked for the shift closings nor the bar');
+  assert.deepStrictEqual(ch.noTicket, []);
+  // a ticket out forgotten: that line is the only difference
+  st = env.call({ action: 'sf_count_fix', token: ayu, id, tickets: tickets.filter(x => x.id !== 't5'), cash: expected }).state;
+  assert.deepStrictEqual(st.current.check.gaps.map(x => x.type + ':' + x.kind), ['no_ticket:kasbon']);
+  assert.strictEqual(st.current.check.noTicket.length, 1);
+});
+
+test('safe count (owner 02/01/2027): the Transferts tab to / from "Coffre réception" is taken as it is, no ticket', () => {
+  const env = envCount(), ayu = login(env, 'ayu'), d = env.dayOf;
+  const sh = env.ctx.SpreadsheetApp.getActiveSpreadsheet().insertSheet('Transferts');
+  sh.appendRow(['Date', 'Du compte', 'Vers le compte', 'Montant sorti', 'Montant reçu', 'Note', 'Saisi par']);
+  sh.appendRow([new Date(Date.now() - 5 * 3600000), 'Coffre de Seb', 'Coffre réception', 400000, 400000, 'float', 'Seb']);
+  sh.appendRow([new Date(Date.now() - 4 * 3600000), 'Coffre reception', 'Coffre de Seb', 100000, 100000, '', 'Seb']);
+  sh.appendRow([new Date(Date.now() - 4 * 3600000), 'CIMB', 'Wise', 50000, 50000, '', 'Seb']);          // not the safe
+  let st = env.call({ action: 'sf_count_start', token: ayu }).state;
+  assert.ok(!st.kinds.some(k => /^move/.test(k.id)), 'the staff never type a transfer');
+  const id = st.current.id;
+  const tickets = [{ id: 't3', day: d(10), kind: 'supply', amount: 500000 }, { id: 't5', day: d(8), kind: 'kasbon', amount: 300000 },
+    { id: 't7', day: d(7), kind: 'expense', amount: 90000 }];
+  const expected = 1200000 + 850000 + 300000 - 500000 - 300000 - 90000 + 400000 - 100000;
+  st = env.call({ action: 'sf_count_send', token: ayu, id, tickets, cash: expected }).state;
+  assert.strictEqual(st.current.check.expected, expected);
+  assert.deepStrictEqual(st.current.check.gaps, [], 'a transfer asks no ticket');
+  assert.deepStrictEqual(st.current.lines.filter(l => /^move/.test(l.kind)).map(l => l.kind + ':' + l.amount), ['move_in:400000', 'move_out:100000']);
+  const bad = env.call({ action: 'sf_count_fix', token: ayu, id, tickets: tickets.concat([{ id: 't9', day: d(1), kind: 'move_in', amount: 1 }]), cash: expected });
+  assert.strictEqual(bad.error, 'bad_ticket');
 });
 
 test('kasbon limit: only Seb / a manager changes it; then it is the limit', () => {

@@ -193,7 +193,14 @@ var SAFE = (function () {
     cash: 11, tickets: 12, notes: 13, changes: 14, given: 15, left: 16, doneAt: 17, review: 18 };
   var KINDS = { bar: { label: 'Bar money in', sign: 1 }, desk: { label: 'Reception money in (shift closing)', sign: 1 },
     supply: { label: 'Cash supply out', sign: -1 }, kasbon: { label: 'Kasbon out', sign: -1 },
-    expense: { label: 'Other expense out', sign: -1 } };   // owner 05/12: any other expense paid from the reception safe
+    expense: { label: 'Other expense out', sign: -1 },     // owner 05/12: any other expense paid from the reception safe
+    // owner 02/01/2027: a line of the tab Transferts to / from "Coffre réception" (Seb puts a float back, or takes money out):
+    // taken as it is, no ticket asked, never typed by the staff
+    move_in: { label: 'Transfer in (Transferts tab)', sign: 1, auto: true },
+    move_out: { label: 'Transfer out (Transferts tab)', sign: -1, auto: true } };
+  var SAFE_ACCOUNT = 'coffre reception', MOVES = 'Transferts';
+  var TOL = 5000;                                     // owner 02/01/2027: a difference up to 5 000 = right
+  var APP_URL = 'https://sebienbon.github.io/Rabbit-System/';
 
   function countSheet_() {
     var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName(COUNT);
@@ -257,12 +264,52 @@ var SAFE = (function () {
       if (!kind) return;
       out.push({ ts: ts, day: tsDay_(ts), time: tsTime_(ts), kind: kind, amount: r.amount, who: who, source: source, what: what });
     });
+    moves_(ctx).forEach(function (m) { if (m.ts > from && m.ts <= to) out.push(m); });
     return out.sort(function (a, b) { return a.ts < b.ts ? -1 : 1; });
   }
 
+  /** Lines of the tab Transferts (Date | From | To | Amount out | Amount received | Note | By) touching the reception safe.
+   *  A date with no time = the end of that day (Seb puts a float back after a count). */
+  function acc_(s) { return lc_(s).normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function moves_(ctx) {
+    var sh = ctx.movesSheet ? ctx.movesSheet() : SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MOVES);
+    var n = sh ? sh.getLastRow() : 0;
+    if (n < 2) return [];
+    var out = [];
+    sh.getRange(2, 1, n - 1, 7).getValues().forEach(function (r, i) {
+      var d = r[0], tin = acc_(r[2]) === SAFE_ACCOUNT, tout = acc_(r[1]) === SAFE_ACCOUNT;
+      if (tin === tout) return;                                   // not this safe (or from the safe to itself)
+      var amount = tin ? (num_(r[4]) || num_(r[3])) : (num_(r[3]) || num_(r[4]));
+      if (!(amount > 0)) return;
+      var ts;
+      if (d instanceof Date && !isNaN(d.getTime())) {
+        var hm = Utilities.formatDate(d, TZ, 'HHmmss');
+        ts = hm === '000000' ? Utilities.formatDate(d, TZ, 'yyyyMMdd') + '235959' + ('00' + (i % 1000)).slice(-3) : Utilities.formatDate(d, TZ, 'yyyyMMddHHmmss') + '000';
+      } else {
+        var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return;
+        ts = m[1] + m[2] + m[3] + '235959' + ('00' + (i % 1000)).slice(-3);
+      }
+      out.push({ ts: ts, day: tsDay_(ts), time: tsTime_(ts), kind: tin ? 'move_in' : 'move_out', amount: amount,
+        who: String(r[6] || 'Seb'), source: 'Transferts tab', what: (tin ? 'from ' + String(r[1]) : 'to ' + String(r[2])) + (r[5] ? ' (' + text_(r[5], 40) + ')' : '') });
+    });
+    return out;
+  }
+
+  // owner 02/01/2027: money put IN the safe (bar cash-outs, shift closings) is already recorded by the reception / the bar POS:
+  // from a count started on 02/01/2027 the staff type only the tickets of money taken OUT, and the lines IN are taken as they are.
+  var IN_FROM = '2027-01-01T16:00:00.000Z';         // 02/01/2027 00:00 hostel time
+  function outOnly_(c) { return String(c.at || '') >= IN_FROM; }
+
   /** Tickets against lines: matched, amounts that differ, lines with no ticket, tickets with nothing behind. */
   function check_(c, lines) {
-    var tickets = (c.tickets || []).map(function (t) { return { id: String(t.id), day: String(t.day), kind: String(t.kind), amount: num_(t.amount) }; });
+    var allLines = lines;
+    var tickets = (c.tickets || []).map(function (t) { return { id: String(t.id), day: String(t.day), kind: String(t.kind), amount: num_(t.amount) }; })
+      .filter(function (t) { return !(KINDS[t.kind] && KINDS[t.kind].auto); });
+    lines = lines.filter(function (l) { return !KINDS[l.kind].auto; });
+    if (outOnly_(c)) {
+      tickets = tickets.filter(function (t) { return KINDS[t.kind] && KINDS[t.kind].sign < 0; });
+      lines = lines.filter(function (l) { return KINDS[l.kind].sign < 0; });
+    }
     var usedT = {}, usedL = {}, gaps = [];
     var pass = function (maxDays, sameAmount) {
       lines.forEach(function (l) {
@@ -284,13 +331,18 @@ var SAFE = (function () {
     lines.forEach(function (l) { if (!usedL[l.ts]) gaps.push({ key: 'S:' + l.ts, type: 'no_ticket', kind: l.kind, day: l.day, line: l, diff: -KINDS[l.kind].sign * l.amount }); });
     tickets.forEach(function (t) { if (!usedT[t.id]) gaps.push({ key: 'T:' + t.id, type: 'no_line', kind: t.kind, day: t.day, ticket: t, diff: KINDS[t.kind] ? KINDS[t.kind].sign * t.amount : 0 }); });
     var sum = function (list, k) { return list.filter(function (x) { return x.kind === k; }).reduce(function (s, x) { return s + x.amount; }, 0); };
-    var expected = c.opening + sum(lines, 'bar') + sum(lines, 'desk') - sum(lines, 'supply') - sum(lines, 'kasbon') - sum(lines, 'expense');
-    var byTickets = c.opening + sum(tickets, 'bar') + sum(tickets, 'desk') - sum(tickets, 'supply') - sum(tickets, 'kasbon') - sum(tickets, 'expense');
+    var moved = sum(allLines, 'move_in') - sum(allLines, 'move_out');
+    var expected = c.opening + moved + sum(allLines, 'bar') + sum(allLines, 'desk') - sum(allLines, 'supply') - sum(allLines, 'kasbon') - sum(allLines, 'expense');
+    var inT = outOnly_(c) ? sum(allLines, 'bar') + sum(allLines, 'desk') : sum(tickets, 'bar') + sum(tickets, 'desk');
+    var byTickets = c.opening + moved + inT - sum(tickets, 'supply') - sum(tickets, 'kasbon') - sum(tickets, 'expense');
     var cash = c.cash == null ? 0 : c.cash;
     if (cash !== expected) gaps.push({ key: 'M', type: 'money', kind: '', day: '', diff: cash - expected, expected: expected, counted: cash });
     gaps.sort(function (a, b) { return (a.day || '9') < (b.day || '9') ? -1 : (a.day || '9') > (b.day || '9') ? 1 : 0; });
     gaps.forEach(function (g) { g.note = (c.notes || {})[g.key] || ''; });
-    return { gaps: gaps, expected: expected, byTickets: byTickets, counted: cash, lines: lines.length, tickets: tickets.length,
+    var matchedL = {};
+    gaps.forEach(function (g) { if (g.line && g.type === 'no_ticket') matchedL[g.line.ts] = 'none'; });
+    return { gaps: gaps, expected: expected, byTickets: byTickets, counted: cash, lines: lines.length, tickets: tickets.length, outOnly: outOnly_(c),
+      noTicket: Object.keys(matchedL),
       unjustified: gaps.filter(function (g) { return !g.note; }).length };
   }
 
@@ -301,7 +353,7 @@ var SAFE = (function () {
     var lines = safeLines_(ctx, c.from, c.to);
     v.firstCash = c.firstCash; v.firstTickets = c.firstTickets; v.cash = c.cash; v.tickets = c.tickets; v.notes = c.notes; v.changes = c.changes;
     v.check = check_(c, lines);
-    v.first = check_({ opening: c.opening, tickets: c.firstTickets, cash: c.firstCash, notes: {} }, lines);
+    v.first = check_({ opening: c.opening, tickets: c.firstTickets, cash: c.firstCash, notes: {}, at: c.at }, lines);
     v.lines = lines;
     return v;
   }
@@ -314,7 +366,7 @@ var SAFE = (function () {
       if (!/^t[\w-]{1,30}$/.test(id) || ids[id]) throw err_('bad_payload', 'Invalid ticket id');
       ids[id] = true;
       if (!day) throw err_('bad_ticket', 'Each ticket needs its date');
-      if (!KINDS[kind]) throw err_('bad_ticket', 'Each ticket needs its kind');
+      if (!KINDS[kind] || KINDS[kind].auto) throw err_('bad_ticket', 'Each ticket needs its kind');
       if (!(amount > 0 && amount <= 100000000)) throw err_('bad_ticket', 'Each ticket needs its amount');
       return { id: id, day: day, kind: kind, amount: amount };
     });
@@ -348,7 +400,7 @@ var SAFE = (function () {
     var cur = open_();
     var last = all.filter(function (c) { return c.status === 'done' || c.status === 'checked'; }).slice(-1)[0] || null;
     var out = {
-      today: ymd_(now), canReview: manager_(me), kinds: Object.keys(KINDS).map(function (k) { return { id: k, label: KINDS[k].label, sign: KINDS[k].sign }; }),
+      today: ymd_(now), canReview: manager_(me), kinds: Object.keys(KINDS).filter(function (k) { return !KINDS[k].auto; }).map(function (k) { return { id: k, label: KINDS[k].label, sign: KINDS[k].sign }; }),
       current: cur ? view_(ctx, me, cur, now) : null,
       next: cur ? null : { from: last ? last.to : firstFrom_(ctx, now, ''), opening: last ? (last.left || 0) : 0, first: !last,
         fromDay: last ? tsDay_(last.to) : firstDay_(now) },
@@ -440,10 +492,13 @@ var SAFE = (function () {
       c.changes.push({ at: now.toISOString(), by: me.name, what: 'Finished: ' + given + ' to Seb, ' + c.left + ' left in the safe' });
       save_(c);
       var ch = check_(c, safeLines_(ctx, c.from, c.to));
-      if (ch.unjustified || ch.gaps.some(function (g) { return g.type === 'money'; })) {
-        ctx.mail('Safe count with ' + ch.gaps.length + ' difference(s), ' + ch.unjustified + ' not justified',
-          'Counted by ' + c.by + (c.second ? ' and ' + c.second : '') + '. Cash counted ' + c.cash + ', expected ' + ch.expected + '. Open the Safe count in the reception app to see each one.');
-      }
+      // owner 02/01/2027: a short mail after EVERY count: right (difference up to 5 000) or wrong, and a link that opens the count
+      var diff = c.cash - ch.expected, right = Math.abs(diff) <= TOL;
+      var rp = function (n) { return (n < 0 ? '-' : '') + 'Rp ' + Math.abs(n).toLocaleString('en-US').replace(/,/g, '.'); };
+      ctx.mail('Safe count ' + (right ? 'RIGHT' : 'WRONG') + ' (' + (diff > 0 ? '+' : '') + rp(diff) + ')' + (ch.unjustified ? ', ' + ch.unjustified + ' not explained' : ''),
+        (right ? 'RIGHT' : 'WRONG') + ': cash counted ' + rp(c.cash) + ', expected ' + rp(ch.expected) + ', difference ' + (diff > 0 ? '+' : '') + rp(diff) + '.\n' +
+        'Counted by ' + c.by + (c.second ? ' and ' + c.second : '') + '. Given to Seb ' + rp(given) + ', left in the safe ' + rp(c.left) + '.\n' +
+        ch.gaps.length + ' difference(s), ' + ch.unjustified + ' not explained.\n\nOpen it and mark it checked: ' + APP_URL + '#safe');
       return { state: countState(body, ctx), id: c.id };
     });
   }
@@ -484,5 +539,5 @@ var SAFE = (function () {
     if (!fn) throw err_('unknown_action', 'Unknown action');
     return fn(body, ctx);
   }
-  return { handle: handle, CAP: CAP, FROM_DAY: FROM_DAY, _clock: function (f) { clock_ = f; } };
+  return { handle: handle, CAP: CAP, FROM_DAY: FROM_DAY, _clock: function (f) { clock_ = f; }, _inFrom: function (v) { IN_FROM = v; } };
 })();

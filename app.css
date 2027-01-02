@@ -863,6 +863,9 @@ textarea.ganote { font: inherit; }
 .scdl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; margin: 12px 0; }
 .scdl dt { color: var(--ink-soft); } .scdl dd { margin: 0; font-weight: 700; }
 .scdl input[type=date] { font: inherit; padding: 6px; border: 2px solid var(--line); border-radius: var(--radius-sm); }
+.scwz { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 8px 0; }
+.scwz li { padding: 4px 10px; border-radius: 999px; background: var(--line); font-size: .85rem; }
+.scwz li.on { background: #19C3B1; color: #fff; font-weight: 800; } .scwz li.done { background: #d6f5ec; }
 .scsum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
 .scsum > div { border: 2px solid var(--line); border-radius: var(--radius-sm); padding: 10px; }
 .scsum dt { font-size: .85rem; color: var(--ink-soft); } .scsum dd { margin: 2px 0 0; font-weight: 800; font-size: 1.1rem; }
@@ -884,6 +887,10 @@ textarea.ganote { font: inherit; }
   #printArea .scprint h1 { font-size: 18px; text-align: center; margin: 0 0 4px; }
   #printArea .scprint h2 { font-size: 14px; margin: 10px 0 4px; }
   #printArea .scprint table { margin: 6px 0; }
+  #printArea .scprint tr.scstray td { background: #fde2e2; }
+  #printArea .scprint td.scgood { background: #d6f5ec; color: #0b6b5e; }
+  #printArea .scprint td.scbad { background: #fde2e2; color: #B3243C; }
+  #printArea .scprint td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #printArea .scprint th { background: #eee; }
   #printArea .scsign { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
   #printArea .scsign > div { border: 1px solid #999; padding: 6px; min-height: 90px; }

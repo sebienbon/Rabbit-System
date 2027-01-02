@@ -689,6 +689,8 @@ async function boot() {
     try { ui.user = await loginWithPass(pass); ui.pickedUser = null; ui.notice = null; }
     catch (e) { ui.notice = e.network ? 'No internet: log in with your password.' : e.message; }
   }
+  // owner 02/01/2027: the link in the mail of a finished safe count (…/#safe) opens Cash box › Count the safe
+  if (/^#safe\b/.test(location.hash)) { ui.tab = 'cash'; ui.cashView = 'safe'; history.replaceState(null, '', location.pathname + location.search); }
   // Ask the browser to keep this computer's data even when the disk gets full.
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* not supported */ }
   await render();

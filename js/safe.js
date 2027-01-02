@@ -23,8 +23,19 @@ const startWhen = ts => {
   return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')} 00:00`;
 };
 const signed = n => `${n < 0 ? '−' : '+'}${money(Math.abs(n))}`;
-const KIND = { bar: 'Bar money in', desk: 'Reception money in', supply: 'Cash supply out', kasbon: 'Kasbon out', expense: 'Other expense out' };
-const SIGN = { bar: 1, desk: 1, supply: -1, kasbon: -1, expense: -1 };
+const KIND = { bar: 'Bar money in', desk: 'Reception money in', supply: 'Cash supply out', kasbon: 'Kasbon out', expense: 'Other expense out',
+  move_in: 'Transfer in', move_out: 'Transfer out' };   // owner 02/01/2027: lines of the Transferts tab, never typed, no ticket
+const SIGN = { bar: 1, desk: 1, supply: -1, kasbon: -1, expense: -1, move_in: 1, move_out: -1 };
+const AUTO = { move_in: true, move_out: true };
+// owner 02/01/2027: a difference with the system up to 5 000 (+ or -) is green, above it red
+const TOL = 5000;
+const okDiff = d => Math.abs(Number(d) || 0) <= TOL;
+const diffCell = d => `<td class="${okDiff(d) ? 'scgood' : 'scbad'}"><b>${signed(d)}</b></td>`;
+// owner 02/01/2027: money put IN the safe is already in the system (shift closings, bar cash-outs): from a count started
+// on 02/01/2027 the staff type only the tickets of money taken OUT. Same date in 35.Safe.gs (IN_FROM): change both together.
+const OUT_FROM = '2027-01-01T16:00:00.000Z';
+const outOnly = c => !c || !c.at || String(c.at) >= OUT_FROM;
+const kindsFor = c => Object.keys(KIND).filter(k => !AUTO[k] && (!outOnly(c) || SIGN[k] < 0));
 const store = {
   get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } },
@@ -115,6 +126,12 @@ export async function renderSafe(root, d) {
       list.push({ id: newId(), day: last ? last.day : (st.today || ''), kind: b.dataset.kind, amount: null });
       keep(sc, cur); rerender();
       const inputs = root.querySelectorAll('.sctickets input.amt'); if (inputs.length) inputs[inputs.length - 1].focus();
+    } else if (a === 'wz') {
+      const to = Number(b.dataset.to), from = Number(sc.draft.wz) || 0, err = root.querySelector('#scErr');
+      ticketsOf(sc, cur);
+      if (to > from && from === 1 && ticketsOf(sc, cur).find(x => !x.day || !x.kind || !x.amount)) { err.textContent = 'Each ticket needs its date, kind and amount (or remove it).'; return; }
+      if (to > from && from === 2 && sc.draft.cash == null) { err.textContent = 'Enter the cash counted in the safe (0 if empty).'; return; }
+      sc.draft.wz = to; sc.confirm = false; keep(sc, cur); rerender();
     } else if (a === 'del') {
       const list = ticketsOf(sc, cur); const i = list.findIndex(t => t.id === b.dataset.id);
       if (i >= 0) list.splice(i, 1);
@@ -212,24 +229,24 @@ function totals(list) {
 }
 function updateTotals(root, sc, cur) {
   const el = root.querySelector('#scTotals');
-  if (el) el.innerHTML = totalsHtml(ticketsOf(sc, cur), cur.opening);
+  if (el) el.innerHTML = totalsHtml(ticketsOf(sc, cur), cur.opening, cur);
 }
-function totalsHtml(list, opening) {
+function totalsHtml(list, opening, cur) {
   const t = totals(list);
   const inT = t.bar + t.desk, outT = t.supply + t.kasbon + t.expense;
-  return `<span>In: <b>Rp ${money(inT)}</b> <span class="muted">(bar ${money(t.bar)} · reception ${money(t.desk)})</span></span>
+  return `${outOnly(cur) ? '' : `<span>In: <b>Rp ${money(inT)}</b> <span class="muted">(bar ${money(t.bar)} · reception ${money(t.desk)})</span></span>`}
     <span>Out: <b>Rp ${money(outT)}</b> <span class="muted">(cash supply ${money(t.supply)} · kasbon ${money(t.kasbon)} · other ${money(t.expense)})</span></span>
     <span>${list.length} ticket${list.length === 1 ? '' : 's'}</span>`;
 }
-function ticketRows(list, today) {
+function ticketRows(list, today, cur) {
   return `<table class="sctickets"><thead><tr><th>Date on the ticket</th><th>Kind</th><th>Amount</th><th></th></tr></thead><tbody>
     ${list.map(t => `<tr>
       <td><input type="date" data-f="day" data-id="${esc(t.id)}" value="${esc(t.day)}" max="${esc(today)}"></td>
-      <td><select data-f="kind" data-id="${esc(t.id)}">${Object.keys(KIND).map(k => `<option value="${k}" ${t.kind === k ? 'selected' : ''}>${KIND[k]}</option>`).join('')}</select></td>
+      <td><select data-f="kind" data-id="${esc(t.id)}">${kindsFor(cur).concat(kindsFor(cur).includes(t.kind) ? [] : [t.kind]).map(k => `<option value="${k}" ${t.kind === k ? 'selected' : ''}>${KIND[k]}</option>`).join('')}</select></td>
       <td><span class="moneybox"><span class="cur">Rp</span><input class="amt" inputmode="numeric" data-f="amount" data-id="${esc(t.id)}" value="${t.amount ? money(t.amount) : ''}"></span></td>
       <td><button class="link" type="button" data-sc="del" data-id="${esc(t.id)}" aria-label="Remove this ticket">Remove</button></td></tr>`).join('')}
     </tbody></table>
-    <div class="scadd">Add a ticket: ${Object.keys(KIND).map(k => `<button class="ghost small" type="button" data-sc="add" data-kind="${k}">+ ${KIND[k]}</button>`).join('')}</div>`;
+    <div class="scadd">${outOnly(cur) ? 'Add a ticket of money taken out' : 'Add a ticket'}: ${kindsFor(cur).map(k => `<button class="ghost small" type="button" data-sc="add" data-kind="${k}">+ ${KIND[k]}</button>`).join('')}</div>`;
 }
 
 const STEPS = ['Start', 'Count blind', 'Send, print, sign', 'Find and explain', 'Finish, print, sign'];
@@ -240,30 +257,43 @@ function startHtml(st, sc, d) {
   const n = st.next;
   return `${stepsHtml(1)}
     ${tip(`<b>When:</b> at the end of the month (sometimes of the week). To be done normally <b>at the shift handover</b>, so that if several receptionists are working, they can all count together.<br>
-      <b>How:</b> open the safe, take out every envelope and ticket, type them here one by one, then count all the cash.
+      <b>How:</b> open the safe and take everything out. Type here only the <b>tickets of money taken out</b> (cash supply, kasbon, other expense), one by one. The envelopes of shift closings and of the bar are already in the system: do not type them. Then count all the cash.
       You do not see what the system expects until you send it: count honestly, mistakes are normal and you will look for them after.`)}
     <dl class="scdl"><dt>Period</dt><dd>${n.first ? `from <input type="date" id="scFrom" value="${esc(sc.start.from || n.fromDay)}" max="${esc(st.today)}"> (first count)` : `since the last count (${esc(startWhen(n.from))})`} to now</dd>
-      <dt>In the safe at the start</dt><dd>${n.first && st.canReview ? `<span class="moneybox"><span class="cur">Rp</span><input id="scOpening" inputmode="numeric" value="${sc.start.opening != null ? money(sc.start.opening) : ''}" placeholder="0"></span>` : `Rp ${money(n.opening)}${n.first ? ' (first count)' : ' (left at the last count)'}`}</dd></dl>
+      <dt>In the safe at the start${n.first ? '' : ` (${esc(startWhen(n.from))})`}</dt><dd>${n.first && st.canReview ? `<span class="moneybox"><span class="cur">Rp</span><input id="scOpening" inputmode="numeric" value="${sc.start.opening != null ? money(sc.start.opening) : ''}" placeholder="0"></span>` : `Rp ${money(n.opening)}${n.first ? ' (first count)' : ' (left at the last count)'}`}</dd></dl>
     <label class="field"><span>The other receptionist(s) who count with you</span><input id="scStartSecond" maxlength="60" value="${esc(sc.start.second)}" placeholder="Name"></label>
     ${sc.aloneAsk ? `<div class="inline warn"><span><b>Counting alone?</b> If several receptionists are working, they should all count together (normally at the shift handover). If you are the only receptionist, you can start alone.</span>
       <button class="primary small" type="button" data-sc="alone">Start alone</button><button class="ghost small" type="button" data-sc="addname">Add a name</button></div>`
       : '<button class="primary wide" type="button" data-sc="start">Start the count</button>'}`;
 }
 
+// owner 02/01/2027: the blind count as a small wizard, one thing at a time (a = take out, b = tickets, c = cash, d = check and send)
+const WZ = ['Take everything out', 'Type the tickets', 'Count the cash', 'Check and send'];
 function blindHtml(cur, sc, st) {
   const list = ticketsOf(sc, cur);
-  return `<p class="lead">Started by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''} · ${esc(isoWhen(cur.at))} · period ${esc(startWhen(cur.from))} → ${esc(tsWhen(cur.to))}</p>
-    ${stepsHtml(2)}
-    ${tip(`Take <b>everything</b> out of the safe. If you are several: one reads each ticket aloud, another types it <b>exactly as written</b> (even if it looks wrong).
-      Then count all the cash, twice. In the safe at the start of this period: <b>Rp ${money(cur.opening)}</b>.`)}
-    ${ticketRows(list, st.today)}
-    <div class="sctotals" id="scTotals">${totalsHtml(list, cur.opening)}</div>
+  const w = Math.min(3, Math.max(0, Number(sc.draft.wz) || 0));
+  const bar = `<ol class="scwz">${WZ.map((t, i) => `<li class="${i === w ? 'on' : i < w ? 'done' : ''}">${'abcd'[i]}. ${t}</li>`).join('')}</ol>`;
+  const nav = (next, label) => `<div class="scbtns">${w ? '<button class="ghost" type="button" data-sc="wz" data-to="' + (w - 1) + '">‹ Back</button>' : ''}
+    ${next == null ? '' : `<button class="primary wide" type="button" data-sc="wz" data-to="${next}">${label} ›</button>`}</div>`;
+  const t = totals(list), outT = t.supply + t.kasbon + t.expense;
+  let body = '';
+  if (w === 0) body = `${tip(`<b>1.</b> Open the safe and take <b>everything</b> out: envelopes, tickets, cash.<br>
+      <b>2.</b> Put the <b>tickets of money taken out</b> (cash supply, kasbon, other expense) on one side, the <b>cash</b> on the other.${outOnly(cur) ? '<br>The envelopes of shift closings and of the bar: do not type them, they are already in the system. Just put their cash with the rest.' : ''}<br>
+      In the safe at the start (${esc(startWhen(cur.from))}): <b>Rp ${money(cur.opening)}</b>.`)}${nav(1, 'Everything is out')}`;
+  else if (w === 1) body = `${tip(`Type each ticket of money taken out, <b>one by one</b>, <b>exactly as written</b> (even if it looks wrong). If you are several: one reads aloud, the other types.<br>
+      Choose the kind with the buttons, then the date and the amount written on the ticket. No ticket at all? Go to the next step.`)}
+    ${ticketRows(list, st.today, cur)}<div class="sctotals" id="scTotals">${totalsHtml(list, cur.opening, cur)}</div>${nav(2, list.length ? 'All the tickets are typed' : 'There is no ticket')}`;
+  else if (w === 2) body = `${tip(`Count <b>all the cash</b> of the safe, <b>twice</b>. If the two counts are not the same, count a third time. Type the total here (0 if empty).`)}
     <label class="field money"><span>Cash counted in the safe now</span><span class="moneybox"><span class="cur">Rp</span><input id="scCash" inputmode="numeric" value="${sc.draft.cash != null ? money(sc.draft.cash) : ''}"></span></label>
-    <label class="field"><span>The other receptionist who counted with you</span><input id="scSecond" maxlength="60" value="${esc(sc.draft.second || '')}"></label>
+    <label class="field"><span>The other receptionist who counted with you</span><input id="scSecond" maxlength="60" value="${esc(sc.draft.second || '')}"></label>${nav(3, 'Check before sending')}`;
+  else body = `${tip('Check what you typed. Something wrong? Go back and fix it. Then send: you will not be able to see the system before.')}
+    <dl class="scdl"><dt>Tickets of money taken out</dt><dd>${list.length} · Rp ${money(outT)} <span class="muted">(cash supply ${money(t.supply)} · kasbon ${money(t.kasbon)} · other ${money(t.expense)})</span></dd>
+      <dt>Cash counted</dt><dd><b>Rp ${money(sc.draft.cash || 0)}</b></dd><dt>Counted by</dt><dd>${esc(cur.by)}${sc.draft.second ? ' and ' + esc(sc.draft.second) : ' (alone)'}</dd></dl>
     ${sc.confirm ? `<div class="inline warn"><span>Send this count? It is kept as your <b>first count</b> and prints at once: <b>both of you sign it</b>. Then you see the differences and can still fix them.</span>
       <button class="primary small" type="button" data-sc="send">Send</button><button class="ghost small" type="button" data-sc="cancelsend">Not yet</button></div>`
-      : '<button class="primary wide" type="button" data-sc="send">Send the count</button>'}
-    <p class="error" id="scErr" role="alert"></p>`;
+      : `<div class="scbtns"><button class="ghost" type="button" data-sc="wz" data-to="2">‹ Back</button><button class="primary wide" type="button" data-sc="send">Send the count</button></div>`}`;
+  return `<p class="lead">Started by ${esc(cur.by)}${cur.second ? ` with ${esc(cur.second)}` : ''} · ${esc(isoWhen(cur.at))} · period ${esc(startWhen(cur.from))} → ${esc(tsWhen(cur.to))}</p>
+    ${stepsHtml(2)}${bar}${body}<p class="error" id="scErr" role="alert"></p>`;
 }
 
 function gapHtml(g, editable) {
@@ -300,7 +330,7 @@ function checkHtml(cur, sc, st) {
     <div class="scsum">
       <div><dt>Cash counted</dt><dd>Rp ${money(ch.counted)}</dd></div>
       <div><dt>Expected by the system</dt><dd>Rp ${money(ch.expected)}</dd></div>
-      <div class="${ch.counted === ch.expected ? 'ok' : 'bad'}"><dt>Difference</dt><dd>${signed(ch.counted - ch.expected)}</dd></div>
+      <div class="${okDiff(ch.counted - ch.expected) ? 'ok' : 'bad'}"><dt>Difference</dt><dd>${signed(ch.counted - ch.expected)}</dd></div>
       <div><dt>By your tickets</dt><dd>Rp ${money(ch.byTickets)}</dd></div>
     </div>
     <p class="muted">${matched} ticket${matched === 1 ? ' matches' : 's match'} the system. First count (kept): cash Rp ${money(cur.firstCash)}, ${cur.firstTickets.length} tickets, ${cur.first.gaps.length} difference${cur.first.gaps.length === 1 ? '' : 's'}. <button class="link" type="button" data-sc="printfirst">Print the first count</button></p>`;
@@ -314,7 +344,7 @@ function checkHtml(cur, sc, st) {
       What you cannot find: write what happened and <i>Save</i>. Leaving it empty is allowed, but it stays red <b>Not explained</b> for Seb.`)}
     <ul class="scgaps">${ch.gaps.map(g => gapHtml(g, true)).join('')}</ul>`;
   if (sc.edit) {
-    h += `<h3>Fix my count</h3>${ticketRows(sc.edit.tickets, st.today)}<div class="sctotals" id="scTotals">${totalsHtml(sc.edit.tickets, cur.opening)}</div>
+    h += `<h3>Fix my count</h3>${ticketRows(sc.edit.tickets, st.today, cur)}<div class="sctotals" id="scTotals">${totalsHtml(sc.edit.tickets, cur.opening, cur)}</div>
       <label class="field money"><span>Cash counted in the safe</span><span class="moneybox"><span class="cur">Rp</span><input id="scCash" inputmode="numeric" value="${sc.edit.cash != null ? money(sc.edit.cash) : ''}"></span></label>
       <div class="row"><button class="primary" type="button" data-sc="editsave">Save the changes</button><button class="ghost" type="button" data-sc="editcancel">Cancel</button></div>`;
   } else h += '<button class="ghost wide" type="button" data-sc="editopen">Fix my count (tickets or cash)</button>';
@@ -358,26 +388,36 @@ export function printCount(c0, which = 'final') {
   const c = first ? { ...c0, tickets: c0.firstTickets, cash: c0.firstCash, check: c0.first } : c0;
   let el = document.getElementById('printArea');
   if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el); }
-  const days = [...new Set(c.tickets.map(t => t.day))].sort();
-  let left = c.opening;
-  const rows = days.map(dd => {
-    const of = k => c.tickets.filter(t => t.day === dd && t.kind === k).reduce((s, t) => s + t.amount, 0);
-    const bar = of('bar'), desk = of('desk'), out = of('supply') + of('kasbon') + of('expense');
-    left += bar + desk - out;
-    return `<tr><td>${esc(dmy(dd))}</td><td>${bar ? money(bar) : ''}</td><td>${desk ? money(desk) : ''}</td><td>${out ? money(out) : ''}</td><td>${money(left)}</td></tr>`;
-  }).join('');
   const ch = c.check;
+  // owner 02/01/2027: one line per movement of the safe (from the system), money in and money out apart, the total after
+  // each line; a line out says if its ticket was found. The start line carries its date.
+  // owner 02/01/2027: every case shows in this table: a line out with no ticket = MISSING; a ticket whose amount differs = its
+  // amount; a ticket found with nothing in the system = its own line (red), which does not change the system's total.
+  const noT = new Set(ch.noTicket || []);
+  const diffOf = {};
+  ch.gaps.forEach(g => { if (g.type === 'differ' && g.line) diffOf[g.line.ts] = g.ticket.amount; });
+  let left = c.opening;
+  const items = (c.lines || []).map(l => ({ key: l.ts, l })).concat(ch.gaps.filter(g => g.type === 'no_line')
+    .map(g => ({ key: g.ticket.day.replace(/-/g, '') + '235959999', t: g.ticket })));
+  items.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const rows = items.map(({ l, t }) => {
+    if (t) return `<tr class="scstray"><td>${esc(dmy(t.day))}</td><td><b>Ticket found · ${esc(KIND[t.kind] || '')} · NOTHING IN THE SYSTEM</b></td><td></td><td></td><td><b>${money(t.amount)}</b></td><td>${money(left)}</td></tr>`;
+    const inn = SIGN[l.kind] > 0;
+    left += inn ? l.amount : -l.amount;
+    const tk = AUTO[l.kind] || (inn && outOnly(c)) ? '' : noT.has(l.ts) ? `<b>MISSING</b> · noted by ${esc(l.who)}` : l.ts in diffOf ? `<b>✓ but ${money(diffOf[l.ts])}</b>` : '✓';
+    return `<tr><td>${esc(dmy(l.day))} ${esc(l.time)}</td><td>${esc((KIND[l.kind] || '') + ' · ' + l.what + ', ' + l.who)}</td><td>${inn ? money(l.amount) : ''}</td><td>${inn ? '' : money(l.amount)}</td><td>${tk}</td><td>${money(left)}</td></tr>`;
+  }).join('');
   const gapRow = g => {
     const what = g.type === 'money' ? 'Cash in the safe' : `${KIND[g.kind] || ''}${g.line ? ` · ${g.line.what}, ${g.line.time}, ${g.line.who} (${g.line.source})` : ''}`;
     return `<tr><td>${esc(g.day ? dmy(g.day) : '')}</td><td>${esc(what)}</td><td>${g.ticket ? money(g.ticket.amount) : g.type === 'money' ? money(g.counted) : '—'}</td>
-      <td>${g.line ? money(g.line.amount) : g.type === 'money' ? money(g.expected) : '—'}</td><td>${signed(g.diff)}</td><td>${esc(first ? '' : g.note || 'NOT EXPLAINED')}</td></tr>`;
+      <td>${g.line ? money(g.line.amount) : g.type === 'money' ? money(g.expected) : '—'}</td>${diffCell(g.diff)}<td>${esc(first ? '' : g.note || 'NOT EXPLAINED')}</td></tr>`;
   };
   el.innerHTML = `<div class="scprint">
     <h1>Report Cash Collection · The Rabbit Tree · ${first ? 'FIRST COUNT (as sent)' : 'CORRECTED COUNT'}</h1>
     <p>Period ${esc(startWhen(c.from))} → ${esc(tsWhen(c.to))} · counted by ${esc(c.by)}${c.second ? ' and ' + esc(c.second) : ''} · ${first ? 'sent ' + esc(isoWhen(c.sentAt)) : 'finished ' + esc(isoWhen(c.doneAt))} · ref. ${esc(c.id)}</p>
-    <table><tr><th>Date</th><th>In Bar</th><th>In Reception</th><th>Out</th><th>Total left</th></tr>
-      <tr><td>Start</td><td></td><td></td><td></td><td>${money(c.opening)}</td></tr>${rows}</table>
-    <table class="scnum"><tr><th>Cash counted</th><td>${money(c.cash)}</td><th>Expected by the system</th><td>${money(ch.expected)}</td><th>Difference</th><td>${signed(c.cash - ch.expected)}</td></tr>
+    <table><tr><th>Date</th><th>What</th><th>In the safe</th><th>Out of the safe</th><th>Ticket</th><th>Total left</th></tr>
+      <tr><td>${esc(startWhen(c.from))}</td><td>Start: left at the last count</td><td></td><td></td><td></td><td>${money(c.opening)}</td></tr>${rows}</table>
+    <table class="scnum"><tr><th>Cash counted</th><td>${money(c.cash)}</td><th>Expected by the system</th><td>${money(ch.expected)}</td><th>Difference</th>${diffCell(c.cash - ch.expected)}</tr>
       ${first ? '' : `<tr><th>Given to Seb</th><td>${c.given == null ? '' : money(c.given)}</td><th>Left in the safe</th><td>${c.left == null ? '' : money(c.left)}</td><th>First count</th><td>${money(c.firstCash)} · ${c.firstTickets.length} tickets · ${c.first.gaps.length} diff.</td></tr>`}</table>
     ${first ? '<p><b>Signed before looking for mistakes: it shows what was counted. The corrected count follows on another sheet.</b></p>' : ''}
     ${ch.gaps.length ? `<h2>Differences with the system</h2><table><tr><th>Date</th><th>What</th><th>Ticket</th><th>System</th><th>Diff.</th><th>Explanation</th></tr>${ch.gaps.map(gapRow).join('')}</table>` : '<p><b>Everything matches the system.</b></p>'}
