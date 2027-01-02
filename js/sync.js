@@ -28,6 +28,22 @@ let chain = Promise.resolve();          // one network job at a time
 const serial = job => (chain = chain.then(job, job));
 let failures = 0;
 let nextPushAt = 0;
+// owner 02/01/2027: at a hand-over the next shift took 5 minutes to show on the other screens. For 10 minutes after
+// this screen sees "no shift open" (a shift just closed), and only while the page is on the screen, it reads the
+// sheet every 30 s; the rest of the time every 2 minutes as before (a screen that never has a shift, like a
+// manager's, does not ask the sheet more all day).
+export const HANDOVER_PULL_MS = 30000, HANDOVER_WINDOW_MS = 10 * 60000;
+let lastOpen, handoverUntil = 0;
+export function pullGap(now = Date.now(), visible = typeof document === 'undefined' || document.visibilityState === 'visible') {
+  const normal = globalThis.RABBIT_PULL_MS || CONFIG.PULL_EVERY_MS;
+  return lastOpen === false && now < handoverUntil && visible ? Math.min(normal, HANDOVER_PULL_MS) : normal;
+}
+export function noteShift(shift, now = Date.now()) {
+  if (!shift) return;
+  const open = !!shift.open;
+  if (!open && lastOpen !== false) handoverUntil = now + HANDOVER_WINDOW_MS;
+  lastOpen = open;
+}
 let nextPullAt = 0;
 
 export async function enqueue(type, payload) {
@@ -180,7 +196,8 @@ async function doPull(opts = {}) {
     }
     await db.batch(writes);
     if (r.serverTime) status.clockSkew = Date.parse(r.serverTime) - Date.now();
-    nextPullAt = Date.now() + (globalThis.RABBIT_PULL_MS || CONFIG.PULL_EVERY_MS);
+    noteShift(r.shift);
+    nextPullAt = Date.now() + pullGap();
     if (status.state === 'offline' || status.state === 'error') failures = 0;
     emit(status.pending ? { lastSync: new Date().toISOString() } : { state: 'idle', message: '', lastSync: new Date().toISOString() }, { pulled: true });
   } catch (e) {
@@ -210,7 +227,7 @@ export async function refreshNow() {
 function tick() {
   const now = Date.now();
   if (now >= nextPushAt) { nextPushAt = now + CONFIG.PUSH_EVERY_MS; pushNow(); }
-  if (now >= nextPullAt) { nextPullAt = now + (globalThis.RABBIT_PULL_MS || CONFIG.PULL_EVERY_MS); pullNow(); }
+  if (now >= nextPullAt) { nextPullAt = now + pullGap(now); pullNow(); }
 }
 
 // A tab coming back to the screen (Chrome freezes hidden tabs) refreshes at once.

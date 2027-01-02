@@ -267,3 +267,18 @@ test('line_lost on the device: owner only; the line leaves the unpaid ones at on
   out = applyOps(out, [op('line_lost', { items: ['T1'], undo: true }, '2026-12-07T10:05:00')]);
   assert.strictEqual(by('T1').payment, 'Unpaid');
 });
+
+test('owner 02/01/2027: after a shift closes, the screen reads the sheet every 30 s for 10 min (visible page only), else every 2 min', async () => {
+  const { pullGap, noteShift, HANDOVER_PULL_MS, HANDOVER_WINDOW_MS } = await js('sync.js');
+  const t = Date.parse('2027-01-02T07:00:00Z'), normal = 2 * 60000;
+  noteShift({ open: true, id: 'S1' }, t);
+  assert.strictEqual(pullGap(t, true), normal, 'a shift is open: as before');
+  noteShift({ open: false }, t + 1000);
+  assert.strictEqual(pullGap(t + 2000, true), HANDOVER_PULL_MS, 'just closed: every 30 s');
+  assert.strictEqual(pullGap(t + 2000, false), normal, 'page hidden: as before');
+  noteShift({ open: false }, t + 5 * 60000);
+  assert.strictEqual(pullGap(t + 5 * 60000, true), HANDOVER_PULL_MS, 'still the same 10 minutes');
+  assert.strictEqual(pullGap(t + 1000 + HANDOVER_WINDOW_MS + 1, true), normal, 'after 10 min with no shift (a manager screen): as before');
+  noteShift({ open: true, id: 'S2' }, t + 6 * 60000);
+  assert.strictEqual(pullGap(t + 6 * 60000, true), normal, 'the next shift is open: as before');
+});
