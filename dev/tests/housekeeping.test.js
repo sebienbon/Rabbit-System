@@ -533,7 +533,12 @@ test('owner 02/01/2027 (semut): a phone past its departure: longer stay in Beds2
   const leaving = { ...stay, kind: 'departure', departure: TODAY };
   env = setup([leaving], TODAY); assert.strictEqual(who(env).guest, 'semut');
   move(env, 'out', TODAY); assert.strictEqual(who(env).error, 'unknown_device', 'the Out day too');
-  assert.strictEqual(env.call({ action: 'ci_menu_pass', key: k, table: '5' }).error, 'unknown_device');
+  // the table menu keeps the name, marked out: the POS opens an outside bill in that name; an older POS is refused
+  const out = () => env.call({ action: 'ci_menu_pass', key: k, table: '5' }).pass;
+  const pos = env.call({ action: 'login', username: 'boss', password: 'boss123', deviceId: 'pos' }).token || (env.book['UI_Users'].appendRow(['bar-pos', 'Bar', 'manager', 'Bar POS', 'pw', '', '', '']), login(env, 'bar-pos'));
+  const v = env.call({ action: 'ci_menu_verify', token: pos, pass: out(), outs: true });
+  assert.deepStrictEqual([v.guest, v.out], ['semut', true], JSON.stringify(v));
+  assert.strictEqual(env.call({ action: 'ci_menu_verify', token: pos, pass: out() }).error, 'checked_out');
   move(env, 'undo_out', TODAY); assert.strictEqual(who(env).guest, 'semut');
   // Beds24 does not answer: the Out alone decides
   env = setup([], YEST); env.ctx.B24.house = () => { throw new Error('down'); };

@@ -291,7 +291,10 @@ var CHECKIN = (function () {
       lock_(function () { setCells_(r.rowNo, ch); }); r[C.dep] = st.until;
       return r;
     }
-    if (st.out && !st.until) return null;
+    if (st.out && !st.until) { // the table menu still knows the name, but as somebody from outside (owner 02/01/2027)
+      if (open !== 'menu' || plus(dep, NO_OUT_DAYS) < today) return null;
+      r.isOut = true; return r;
+    }
     return dep === today || (open && plus(dep, NO_OUT_DAYS) >= today) ? r : null;
   }
   function whoami(body) {
@@ -424,14 +427,16 @@ var CHECKIN = (function () {
   // pass with its own session (ci_menu_verify) and learns the guest. A pass works once, within 2 minutes.
   var PASS_MS = 120000;
   function menuPass(body) {
-    var guest = whoami(body), hash = keyHash_(body.key), now = Date.now(), p = props_();
+    var hash = keyHash_(body.key), row = phoneRow_(hash, 'menu'), now = Date.now(), p = props_();
+    if (!row) throw err_('unknown_device', 'Please check in at the reception');
+    var guest = { guest: String(row[C.name]), room: String(row[C.room]), departure: cellYmd_(row[C.dep]), staff: staffRow_(row) };
     var all = p.getProperties();
     Object.keys(all).forEach(function (k) { if (k.indexOf('CI_P_') === 0) { try { if (JSON.parse(all[k]).exp < now) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); } } });
     var code = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
     var table = text_(body.table, 20), today = ymd_(new Date());
     // date passed but no Out yet: the POS refuses a pass two days after its departure, so it is given today's
     var until = guest.departure && guest.departure < today ? today : guest.departure;
-    p.setProperty('CI_P_' + code, JSON.stringify({ g: guest.guest, r: guest.room, d: until, t: table, dev: hash.slice(0, 16), exp: now + PASS_MS, s: guest.staff ? 1 : 0 }));
+    p.setProperty('CI_P_' + code, JSON.stringify({ g: guest.guest, r: guest.room, d: until, t: table, dev: hash.slice(0, 16), exp: now + PASS_MS, s: guest.staff ? 1 : 0, o: row.isOut ? 1 : 0 }));
     return { pass: code, validMs: PASS_MS, guest: guest.guest, table: table, posUrl: p.getProperty('UI_POS_URL') || '' };
   }
   function menuVerify(body, ui) {
@@ -442,7 +447,9 @@ var CHECKIN = (function () {
     if (raw) p.deleteProperty(key); // once
     var x = raw ? JSON.parse(raw) : null;
     if (!x || x.exp < Date.now()) { Utilities.sleep(500); throw err_('bad_pass', 'This link expired: scan the QR code on the table again'); }
-    return { guest: x.g, room: x.r, departure: x.d, table: x.t, device: x.dev, staff: !!x.s };
+    // a POS not updated yet does not know "out" and would use the room bill: refused, its menu asks for a name instead
+    if (x.o && !body.outs) throw err_('checked_out', 'This guest checked out');
+    return { guest: x.g, room: x.r, departure: x.d, table: x.t, device: x.dev, staff: !!x.s, out: !!x.o };
   }
 
   // ---------- desk side ----------
