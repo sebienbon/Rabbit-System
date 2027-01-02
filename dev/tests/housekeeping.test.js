@@ -501,7 +501,7 @@ test('owner 02/01/2027: a guest leaving today who never checked in: nothing for 
   assert.strictEqual(env2.call({ action: 'hk_moves', key: env2.props.HK_FEED_KEY, date: TODAY }).departures[0].status, 'expected');
 });
 
-test('owner 02/01/2027 (semut): a phone past its departure: longer stay in Beds24 followed, known until the Out is recorded (30 days at most)', () => {
+test('owner 02/01/2027 (semut): a phone past its departure: longer stay in Beds24 followed, known until the Out, 2 days more at most', () => {
   const k = 'd'.repeat(64), AGO2 = ymd(Date.now() - 2 * 86400000), IN2 = ymd(Date.now() + 2 * 86400000);
   const crypto = require('crypto');
   const setup = (house, dep) => {
@@ -525,11 +525,38 @@ test('owner 02/01/2027 (semut): a phone past its departure: longer stay in Beds2
   env = setup([], YEST); assert.strictEqual(who(env).guest, 'semut');
   move(env, 'out', YEST); assert.strictEqual(who(env).error, 'unknown_device');
   move(env, 'undo_out', YEST); assert.strictEqual(who(env).guest, 'semut');
-  env = setup([], ymd(Date.now() - 10 * 86400000)); assert.strictEqual(who(env).guest, 'semut', 'ten days, no Out: still known');
+  env = setup([], AGO2); assert.strictEqual(who(env).guest, 'semut', 'two days, no Out: still known');
   const p = env.call({ action: 'ci_menu_pass', key: k, table: '5' });
   assert.strictEqual(JSON.parse(env.props['CI_P_' + p.pass]).d, TODAY, 'the POS gets a date it accepts');
-  assert.strictEqual(who(setup([], ymd(Date.now() - 40 * 86400000))).error, 'unknown_device', 'safety net');
+  assert.strictEqual(who(setup([], AGO3)).error, 'unknown_device', 'three days: no more');
+  // leaves today: known until the Out, unknown right after it, known again when it is undone
+  const leaving = { ...stay, kind: 'departure', departure: TODAY };
+  env = setup([leaving], TODAY); assert.strictEqual(who(env).guest, 'semut');
+  move(env, 'out', TODAY); assert.strictEqual(who(env).error, 'unknown_device', 'the Out day too');
+  assert.strictEqual(env.call({ action: 'ci_menu_pass', key: k, table: '5' }).error, 'unknown_device');
+  move(env, 'undo_out', TODAY); assert.strictEqual(who(env).guest, 'semut');
   // Beds24 does not answer: the Out alone decides
   env = setup([], YEST); env.ctx.B24.house = () => { throw new Error('down'); };
   assert.strictEqual(who(env).guest, 'semut');
+});
+
+test('owner 02/01/2027: a forgotten Out stays at the desk the days after; the late Out keeps the day of departure and who tapped it', () => {
+  const AGO2 = ymd(Date.now() - 2 * 86400000), IN2 = ymd(Date.now() + 2 * 86400000);
+  const row = (book, name, dep) => { const r = new Array(18).fill(''); r[2] = book; r[3] = name; r[4] = name; r[5] = 'Monk'; r[6] = AGO3; r[7] = dep; r[12] = 'checked in'; r[16] = 'P' + book; return r; };
+  const longer = { bookId: '93', name: 'Longer', room: 'Single Room', roomId: '353950', unitId: '1', kind: 'stay', arrival: AGO3, departure: IN2, guests: 1 };
+  const env = env0([longer]);
+  [row('91', 'Forgotten', YEST), row('92', 'Tapped', YEST), row('93', 'Longer', YEST), row('94', 'Leaves today', TODAY), row('95', 'Old', '2026-12-20')].forEach(r => env.book['CI_Guests'].appendRow(r));
+  env.book['CI_Moves'].appendRow([new Date(), 'out', '92', 'Tapped', 'Monk', '1', 'Ayu', YEST]);
+  const token = login(env, 'ayu'), d = env.call({ action: 'hk_day', token });
+  assert.deepStrictEqual(d.forgotten.map(x => [x.bookId, x.name, x.departure]), [['91', 'Forgotten', YEST]]);
+  assert.strictEqual(env.book['CI_Guests'].data.find(r => r[2] === '93')[7], IN2, 'made longer in Beds24: followed, not forgotten');
+  assert.strictEqual(env.call({ action: 'hk_late_out', token, bookId: '92' }).error, 'not_found');
+  assert.strictEqual(env.call({ action: 'hk_late_out', token: login(env, 'gear1'), bookId: '91' }).error, 'forbidden');
+  const r = env.call({ action: 'hk_late_out', token, bookId: '91' });
+  assert.ok(r.ok, JSON.stringify(r)); assert.deepStrictEqual(r.forgotten, []);
+  const m = env.book['CI_Moves'].data.slice(-1)[0];
+  assert.deepStrictEqual([m[1], m[2], m[6], String(m[7])], ['out', '91', 'Ayu', YEST]); assert.strictEqual(ymd(m[0].getTime()), TODAY);
+  // the bar POS hears of it too
+  const b = env.ctx.HK.billsInfo().stays.filter(x => x.out && x.bookId === '91');
+  assert.strictEqual(b.length, 1); assert.strictEqual(b[0].names[0], 'Forgotten');
 });

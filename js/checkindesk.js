@@ -336,6 +336,13 @@ export async function renderCheckin(root, d) {
       <span class="cochoice"><button type="button" class="primary small" data-hk="out" data-id="${esc(x.bookId)}">Already checked out</button>
         ${x.house || ci.exOff ? '' : `<button type="button" class="ghost small" data-ex="${esc(x.bookId)}">Still here · Extend?</button>`}
         ${ci.coSeen[x.bookId] ? '' : `<button type="button" class="ghost small" data-cosee="${esc(x.bookId)}">Not seen the guest yet</button>`}</span></li>`).join('')}</ul></div>`;
+  // Owner 02/01/2027: a check-out nobody tapped stays here the days after, until it is done.
+  const forgot = hk.forgotten || [];
+  const forgotPanel = !forgot.length ? '' : `<div class="cinote cotodo coforgot"><b>⚠ Check-out forgotten · ${forgot.length} guest${forgot.length > 1 ? 's' : ''}</b>
+    <p class="muted">The departure day has passed and nobody tapped Out. It counts as a forgotten check-out for the reception.</p>
+    <ul class="cilist">${forgot.map(x => `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${esc(x.room)} · should have left ${day(x.departure)}</span>${owes(x) ? ' ' + owesTag(x) : ''}
+      <p class="muted">Still here? Make the stay longer in Beds24: this line goes away by itself.</p></div>
+      <span class="cochoice"><button type="button" class="primary small" data-lateout="${esc(x.bookId)}">The guest left · Out</button></span></li>`).join('')}</ul></div>`;
   const rbList = (ci.rb && ci.rb.list) || [], rbTodo = rbList.filter(x => x.todo);
   const RBK = { tree_house: 'Tree House', flying_boat: 'Flying Boat', bird_nest: 'Bird Nest', monk: 'Monk', twin: 'Twin' };
   const rbStatus = x => x.status === 'failed' ? `<span class="badge noshow" title="${esc(x.detail)}">not delivered</span>`
@@ -360,7 +367,7 @@ export async function renderCheckin(root, d) {
     ${ci.hkError && ci.hkError !== 'off' ? `<p class="cinote">In / Out: ${esc(ci.hkError)}</p>` : ''}`}
     ${exPanel}
     ${mvPanel}
-    ${coPanel}
+    ${coPanel}${forgotPanel}
     ${rbPanel}
     <div class="citoday">${arriving}${leavingHtml}</div>
     <p class="cilabel">Other lists · tap to open</p>
@@ -528,6 +535,13 @@ export async function renderCheckin(root, d) {
     if (b.dataset.early && !confirm('Check out now? The last day becomes today and the housekeeping is told to clean.')) return;
     b.disabled = true;
     try { ci.hk = await call('hk_mark', { bookId: b.dataset.id, type, undo }); ci.hkError = ''; } catch (e) { ci.hkError = e.message; }
+    rerender();
+  });
+  root.querySelectorAll('[data-lateout]').forEach(b => b.onclick = async () => {
+    const x = (hk.forgotten || []).find(y => y.bookId === b.dataset.lateout), o = x && owes(x);
+    if (!confirm(`${o ? `⚠ ${o.who.join(', ')} still owe${o.who.length > 1 ? '' : 's'} Rp ${money(o.total)} (${o.count} item${o.count > 1 ? 's' : ''}).\n\nCollect it first in Guest bills.\n\n` : ''}${x ? x.name : 'This guest'} has left? Check out now?`)) return;
+    b.disabled = true;
+    try { ci.hk = await call('hk_late_out', { bookId: b.dataset.lateout }); ci.hkError = ''; } catch (e) { ci.hkError = e.message; }
     rerender();
   });
   root.querySelectorAll('[data-rename]').forEach(b => b.onclick = async () => {

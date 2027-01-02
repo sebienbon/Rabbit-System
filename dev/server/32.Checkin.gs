@@ -271,26 +271,28 @@ var CHECKIN = (function () {
   }
   /** For the menu (later): the guest this phone was checked in for, during the stay. */
   /**
-   * The check-in of this phone. Owner 02/01/2027: the check-out recorded at the desk (Out) ends it, not the date. Once the
-   * date has passed, Beds24 is asked (stay made longer there by hand: the new departure is written here); else the phone
-   * stays known until the Out, 30 days at most (safety net for an Out never tapped). `open` false = a real stay only
-   * (extending needs nights in Beds24).
+   * The check-in of this phone. Owner 02/01/2027: the check-out recorded at the desk (Out) ends it, at once: from then on
+   * the guest orders like somebody from outside and pays at the bar. Once the date has passed with no Out, Beds24 is asked
+   * (stay made longer there by hand: the new departure is written here); else the phone stays known NO_OUT_DAYS more days
+   * (an Out forgotten). `open` false = a real stay only (extending needs nights in Beds24).
    */
-  var NO_OUT_DAYS = 30;
+  var NO_OUT_DAYS = 2, ASK_DAYS = 30;
   function phoneRow_(hash, open) {
-    var today = ymd_(new Date());
+    var today = ymd_(new Date()), plus = function (d, n) { return ymd_(addDays_(d, n)); };
     var mine = rows_().filter(function (x) { return String(x[C.key]) === hash && String(x[C.status]) === ST.done; });
-    var r = mine.filter(function (x) { return !cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today; }).pop();
-    if (r) return r;
-    r = mine.pop();
-    if (!r || staffRow_(r) || ymd_(addDays_(cellYmd_(r[C.dep]), NO_OUT_DAYS)) < today || typeof HK === 'undefined' || !HK.phoneStay) return null;
-    var st = HK.phoneStay({ book: String(r[C.book]).replace(/^'/, ''), name: String(r[C.name]), bookName: String(r[C.bookName]), arrival: cellYmd_(r[C.arr]) });
-    if (st.until) {
+    var r = mine.filter(function (x) { return !cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today; }).pop() || mine.pop();
+    if (!r) return null;
+    var dep = cellYmd_(r[C.dep]), hk = typeof HK !== 'undefined' && HK.phoneStay;
+    if (staffRow_(r) || !dep || dep > today || !hk) return !dep || dep >= today ? r : null;
+    if (plus(dep, ASK_DAYS) < today) return null;
+    var st = HK.phoneStay({ book: String(r[C.book]).replace(/^'/, ''), name: String(r[C.name]), bookName: String(r[C.bookName]), arrival: cellYmd_(r[C.arr]), departure: dep });
+    if (st.until > dep) {
       var ch = {}; ch[C.dep] = st.until; ch[C.photoDel] = addDays_(st.until, PHOTO_DAYS);
       lock_(function () { setCells_(r.rowNo, ch); }); r[C.dep] = st.until;
       return r;
     }
-    return open && !st.out ? r : null;
+    if (st.out && !st.until) return null;
+    return dep === today || (open && plus(dep, NO_OUT_DAYS) >= today) ? r : null;
   }
   function whoami(body) {
     var r = phoneRow_(keyHash_(body.key), true);

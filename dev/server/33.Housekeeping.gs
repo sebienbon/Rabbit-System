@@ -256,7 +256,7 @@ var HK = (function () {
         waFail: marks[b.bookId + '|wafail'] && !a ? marks[b.bookId + '|wafail'].by : '',
         answerBy: c ? c.by : '', answerAt: c ? iso_(c.at) : null, phones: phones_(b, guests), house: b.house || '', next: nextOf_(b, guests) };
     }).sort(function (a, b) { return (b.due === true) - (a.due === true) || byName(a, b); });
-    return { today: today, checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due, changes: changes.sort(byName),
+    return { today: today, forgotten: forgotten_(today), checkoutHour: CHECKOUT_HOUR, late: hour_(now) >= CHECKOUT_HOUR, stays: stays, dueKnown: !!due, changes: changes.sort(byName),
       arrivals: list.filter(function (b) { return b.kind === 'arrival'; }).map(function (b) { return line(b, 'in'); }).sort(byName),
       departures: list.filter(function (b) { return b.kind === 'departure' && !hidden[b.bookId]; }).map(function (b) {
         // owner 26/12: for the check-out box: is the room needed today, and the guest's WhatsApp for the 11:30 message
@@ -327,21 +327,77 @@ var HK = (function () {
    */
   function phoneStay(x) {
     roots_ = null;
-    var today = ymd_(new Date()), book = String(x.book), rootOf = function (id) { return String(rootOf_(id) || id); }, outs = {};
-    var names = [nameKey_(x.name), nameKey_(x.bookName)].filter(String);
+    var today = ymd_(new Date()), root = rootId_(x.book), out = outOf_(outs_(), x);
+    // no Beds24 question on the day of departure itself unless the desk marked somebody Out
+    if (!out.any && String(x.departure) >= today) return { until: '', out: false };
+    return { until: untilOf_(root, out.ids, today), out: out.any };
+  }
+  function rootId_(id) { return String(rootOf_(id) || id); }
+  /** Every Out still standing: [{ id, key (name), day }]. */
+  function outs_() {
+    var o = {};
     values_(MOVES, MOVES_HEAD.length).forEach(function (r) {
-      var t = String(r[1]), id = String(r[2]), d = r[7] instanceof Date ? ymd_(r[7]) : String(r[7]).slice(0, 10);
-      if (d < String(x.arrival)) return; // an Out of an earlier stay
-      if (t === 'out') outs[id] = nameKey_(r[3]); else if (t === 'undo_out') delete outs[id];
+      var t = String(r[1]), id = String(r[2]).replace(/^'/, '');
+      if (t === 'out') o[id] = { id: id, key: nameKey_(r[3]), day: r[7] instanceof Date ? ymd_(r[7]) : String(r[7]).slice(0, 10) };
+      else if (t === 'undo_out') delete o[id];
     });
+    return Object.keys(o).map(function (k) { return o[k]; });
+  }
+  /** The Outs of one check-in (same booking chain, or same name), never one of an earlier stay. */
+  function outOf_(outs, x) {
+    var root = rootId_(x.book), keys = [nameKey_(x.name), nameKey_(x.bookName)].filter(String), ids = {}, any = false;
+    outs.forEach(function (o) {
+      if (o.day < String(x.arrival)) return;
+      if (rootId_(o.id) === root || keys.indexOf(o.key) >= 0) { ids[o.id] = true; any = true; }
+    });
+    return { ids: ids, any: any };
+  }
+  /** The departure Beds24 has now for this chain of bookings, without those marked Out; '' = not in the house. */
+  function untilOf_(root, outIds, today) {
     var until = '';
     try {
       house_(today, false).forEach(function (b) {
-        if (b.house || outs[b.bookId] !== undefined || rootOf(b.bookId) !== rootOf(book)) return;
+        if (b.house || outIds[b.bookId] || rootId_(b.bookId) !== root) return;
         if (String(b.departure) >= today && String(b.departure) > until) until = String(b.departure);
       });
     } catch (e) { /* Beds24 does not answer: the Out alone decides */ }
-    return { until: until, out: Object.keys(outs).some(function (id) { return rootOf(id) === rootOf(book) || names.indexOf(outs[id]) >= 0; }) };
+    return until;
+  }
+  /**
+   * Owner 02/01/2027: guests who checked in, whose departure has passed, with no Out: shown at the desk until somebody
+   * taps it (14 days). The Out is then written with the day of departure in "Day" and the real time in "At": an Out whose
+   * At is a later day than Day = a forgotten check-out (read by the evaluation of the reception).
+   */
+  var FORGOT_FROM = '2027-01-01', FORGOT_DAYS = 14;
+  function forgotten_(today) {
+    var min = ymd_(new Date(Date.now() - FORGOT_DAYS * 86400000)), outs = outs_(), by = {};
+    if (min < FORGOT_FROM) min = FORGOT_FROM;
+    values_(GUESTS, 18).forEach(function (r) {
+      var book = String(r[2]).replace(/^'/, ''), d = function (v) { return v instanceof Date ? ymd_(v) : String(v || '').slice(0, 10); }, dep = d(r[7]);
+      if (String(r[12]) !== 'checked in' || !book || /^S/.test(book) || !dep || dep < min || dep >= today) return;
+      var x = { book: book, name: String(r[4]), bookName: String(r[3]), arrival: d(r[6]) }, out = outOf_(outs, x);
+      if (out.any) return;
+      var until = /^H/.test(book) ? '' : untilOf_(rootId_(book), {}, today);
+      if (until) { // stay made longer by hand in Beds24: the phone follows, nothing was forgotten
+        if (until > dep && typeof CHECKIN !== 'undefined' && CHECKIN.moveDeparture) CHECKIN.moveDeparture(book, until);
+        return;
+      }
+      var g = by[book] = by[book] || { bookId: book, name: x.bookName || x.name, room: String(r[5]), departure: dep, names: [x.bookName] };
+      if (g.names.indexOf(x.name) < 0) g.names.push(x.name);
+    });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.departure < b.departure ? -1 : 1; });
+  }
+  function lateOut(body, ui) {
+    var u = deskUser_(body, ui), today = ymd_(new Date()), id = text_(body.bookId, 20), l = LockService.getScriptLock();
+    roots_ = null;
+    if (!l.tryLock(15000)) throw err_('busy', 'The server is busy, try again');
+    try {
+      var g = forgotten_(today).filter(function (x) { return x.bookId === id; })[0];
+      if (!g) throw err_('not_found', 'This check-out is already done: refresh');
+      sheet_(MOVES, MOVES_HEAD).appendRow([new Date(), 'out', id, safe_(g.name), safe_(g.room), '', safe_(u.name || u.username), g.departure]);
+      SpreadsheetApp.flush();
+    } finally { l.releaseLock(); }
+    return day({ token: body.token }, ui);
   }
   /** The names that can carry a bill for a booking (owner 11/12): its own + the people checked in on it. */
   function namesOf_(b, guests) {
@@ -391,6 +447,12 @@ var HK = (function () {
     setHere_(today, list);
     var stays = list.map(function (b) {
       return { bookId: b.bookId, names: namesOf_(b, guests), room: place_(b, map).room, departure: b.departure, out: !!marks[b.bookId + '|out'], house: b.house || '' }; // house: 'Volunteer' | 'No booking' (no Beds24 booking)
+    });
+    // owner 02/01/2027: a forgotten Out tapped today (departure passed): the bar POS must know too, the guest pays at the bar now
+    values_(MOVES, MOVES_HEAD.length).forEach(function (r) {
+      var d = r[7] instanceof Date ? ymd_(r[7]) : String(r[7]).slice(0, 10);
+      if (String(r[1]) === 'out' && r[0] instanceof Date && ymd_(r[0]) === today && d < today)
+        stays.push({ bookId: String(r[2]), names: [String(r[3])], room: String(r[4]), departure: d, out: true, house: '' });
     });
     var staff = [], da = ss_().getSheetByName('Data activities');
     if (da) da.getRange(2, 11, 29, 1).getValues().forEach(function (r, i) {
@@ -672,6 +734,7 @@ var HK = (function () {
     var a = String(body.action);
     roots_ = null; moves_ = null; everInTaps_ = null;
     if (a === 'hk_moves') return moves(body);
+    if (a === 'hk_late_out') return lateOut(body, ui);
     if (a === 'hk_day') return day(body, ui);
     if (a === 'hk_bills') return bills(body, ui);
     if (a === 'hk_mark') return mark(body, ui);
