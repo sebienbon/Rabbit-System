@@ -123,8 +123,16 @@ export async function renderCheckin(root, d) {
   // owner 11/12: a guest leaving with something unpaid: red "owes" next to Out, and Out asks first
   const owes = x => d.unpaid ? billOf(d.unpaid, x.names || [x.name]) : null;
   const owesTag = x => { const o = owes(x); return o ? `<span class="badge bad" title="${esc(o.who.join(', '))}">Owes Rp ${money(o.total)}</span> ` : ''; };
-  const markBtn = (x, type) => x.at
+  // Owner 02/01/2027: a guest leaving today who never checked in (a paid no-show kept as a stay) is not told to the
+  // housekeeping: the desk says whether the guest stayed (the check-in was forgotten: Out, the room is cleaned) or never came.
+  const neverBtns = x => `<span class="badge unpaid" title="No check-in was ever made for this booking">Never checked in</span>
+    <button type="button" class="ghost small" data-hk="out" data-forgot="1" data-id="${esc(x.bookId)}">Stayed · Out</button>
+    <button type="button" class="primary small" data-hk="noshow" data-id="${esc(x.bookId)}">Never came</button>`;
+  const markBtn = (x, type) => x.at && x.noshow
+    ? `<span class="cidone">✓ Never came · ${hm(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</span> <button type="button" class="tool" data-hk="noshow" data-id="${esc(x.bookId)}" data-undo="1">Undo</button>`
+    : x.at
     ? `<span class="cidone">✓ ${type === 'in' ? 'In' : 'Out'} ${hm(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</span> <button type="button" class="tool" data-hk="${type}" data-id="${esc(x.bookId)}" data-undo="1">Undo</button>`
+    : type === 'out' && x.neverIn ? neverBtns(x)
     : `${type === 'out' ? owesTag(x) : ''}<button type="button" class="${type === 'out' ? 'primary' : 'ghost'} small" data-hk="${type}" data-id="${esc(x.bookId)}">${type === 'in' ? 'In' : 'Out'}</button>`;
   // Guests who stay: the cleaning of every 3 days is offered first (owner 24/11). The message leaves from the hostel's
   // own WhatsApp (wa.me link); the guest answers on his page (clean.html) or in WhatsApp, then the desk notes it.
@@ -320,7 +328,9 @@ export async function renderCheckin(root, d) {
   ci.coSeen = ci.coSeen || {};
   const coPanel = !coTodo.length ? '' : `<div class="cinote cotodo"><b>⏰ Check-out time (${CHECKOUT_HM}) has passed · ${coTodo.length} guest${coTodo.length > 1 ? 's' : ''} not marked as left</b>
     <p class="muted">For each one: has the guest left?</p>
-    <ul class="cilist">${coTodo.map(x => `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)}</span>${owes(x) ? ' ' + owesTag(x) : ''}
+    <ul class="cilist">${coTodo.map(x => x.neverIn ? `<li><div><b>${esc(x.name)}</b> <span class="muted">· ${where(x)}</span>
+      <p class="coneed">This guest never checked in. Did the guest come? <b>Never came</b>: nothing to clean, nobody to wake up. <b>Stayed · Out</b>: the check-in was forgotten, the room is cleaned.</p></div>
+      <span class="cochoice">${neverBtns(x)}</span></li>` : `<li><div><b>${esc(x.name)}</b>${tag(x)} <span class="muted">· ${where(x)}</span>${owes(x) ? ' ' + owesTag(x) : ''}
       ${coMore(x)}
       ${ci.coSeen[x.bookId] ? `<p class="cogo">🚪 Please go to <b>${where(x)}</b> and ask the guest to free the room (check-out was at ${CHECKOUT_HM}), or to extend the stay. Then tap <b>Already checked out</b> or <b>Still here · Extend?</b></p>` : ''}</div>
       <span class="cochoice"><button type="button" class="primary small" data-hk="out" data-id="${esc(x.bookId)}">Already checked out</button>
@@ -507,7 +517,9 @@ export async function renderCheckin(root, d) {
   });
   root.querySelectorAll('[data-hk]').forEach(b => b.onclick = async () => {
     const type = b.dataset.hk, undo = !!b.dataset.undo;
-    if (undo && !confirm(`Undo this ${type === 'in' ? 'In' : 'Out'}?`)) return;
+    if (undo && !confirm(`Undo this ${type === 'in' ? 'In' : type === 'noshow' ? '"Never came"' : 'Out'}?`)) return;
+    if (type === 'noshow' && !undo && !confirm('This guest never came?\n\nThe housekeeping is not asked to clean the room or to knock. Nothing changes in Beds24 or in the bills.')) return;
+    if (b.dataset.forgot && !confirm('The guest stayed and the check-in was forgotten?\n\nOut: the housekeeping cleans the room.')) return;
     if (type === 'out' && !undo) {
       const x = [...(hk.departures || []), ...(hk.stays || [])].find(y => y.bookId === b.dataset.id);
       const o = x && owes(x);

@@ -201,6 +201,8 @@ var HK = (function () {
       if (type === 'in' || type === 'out') m[id + '|' + type] = { at: r[0] instanceof Date ? r[0] : new Date(r[0]), by: String(r[6]) };
       else if (type === 'undo_in') delete m[id + '|in'];
       else if (type === 'undo_out') delete m[id + '|out'];
+      else if (type === 'noshow') m[id + '|noshow'] = { at: r[0] instanceof Date ? r[0] : new Date(r[0]), by: String(r[6]) };
+      else if (type === 'undo_noshow') delete m[id + '|noshow'];
       else if (type === 'ask') m[id + '|ask'] = { at: r[0] instanceof Date ? r[0] : new Date(r[0]), by: String(r[6]) };
       else if (type === 'clean_yes' || type === 'clean_no') m[id + '|clean'] = { answer: type === 'clean_yes' ? 'yes' : 'no', at: r[0] instanceof Date ? r[0] : new Date(r[0]), by: String(r[6]) };
       else if (type === 'clean_undo') delete m[id + '|clean'];
@@ -258,7 +260,12 @@ var HK = (function () {
       arrivals: list.filter(function (b) { return b.kind === 'arrival'; }).map(function (b) { return line(b, 'in'); }).sort(byName),
       departures: list.filter(function (b) { return b.kind === 'departure' && !hidden[b.bookId]; }).map(function (b) {
         // owner 26/12: for the check-out box: is the room needed today, and the guest's WhatsApp for the 11:30 message
-        var l = line(b, 'out'); l.needed = !!needed[b.bookId]; return l;
+        var l = line(b, 'out'); l.needed = !!needed[b.bookId];
+        // owner 02/01/2027: never checked in → the desk chooses: stayed (check-in forgotten, Out) or never came
+        var ns = marks[b.bookId + '|noshow'];
+        if (ns && !l.at) { l.noshow = true; l.at = iso_(ns.at); l.by = ns.by; }
+        else if (!l.at) l.neverIn = !everIn_(b, guests);
+        return l;
       }).sort(byName) };
   }
   // ---------- who is on which booking (owner 14/12) ----------
@@ -291,6 +298,26 @@ var HK = (function () {
       } else if (mine && nk && nameKey_(mine.guest) === nk && (book === mine.from || rootOf_(book) === mine.from)) out.push({ r: r, own: true });
     });
     return out;
+  }
+  /**
+   * Owner 02/01/2027: a guest who never came but paid (Expedia: not put in no-show) still "leaves" today in Beds24.
+   * Did anybody of this booking ever check in? A check-in row (phone or desk), or an In tapped on any day. A volunteer
+   * (no Beds24 booking) always counts as here.
+   */
+  var everInTaps_ = null;
+  function everIn_(b, guests) {
+    if (b.house) return true;
+    if (rowsOf_(b, guests).some(function (x) { return ['checked in', 'checked out', 'left'].indexOf(String(x.r[12])) >= 0; })) return true;
+    if (everInTaps_ === null) {
+      everInTaps_ = {};
+      values_(MOVES, MOVES_HEAD.length).forEach(function (r) {
+        var t = String(r[1]), id = String(r[2]);
+        if (t === 'in') everInTaps_[id] = (everInTaps_[id] || 0) + 1;
+        else if (t === 'undo_in') everInTaps_[id] = (everInTaps_[id] || 0) - 1;
+      });
+    }
+    var id = String(b.bookId), root = rootOf_(id) || id;
+    return (everInTaps_[id] || 0) > 0 || (everInTaps_[root] || 0) > 0;
   }
   /** The names that can carry a bill for a booking (owner 11/12): its own + the people checked in on it. */
   function namesOf_(b, guests) {
@@ -356,10 +383,11 @@ var HK = (function () {
   function mark(body, ui) {
     var u = deskUser_(body, ui);
     var type = String(body.type), id = text_(body.bookId, 20);
-    if ((type !== 'in' && type !== 'out') || !id) throw err_('bad_payload', 'Pick a guest');
+    if ((type !== 'in' && type !== 'out' && type !== 'noshow') || !id) throw err_('bad_payload', 'Pick a guest');
     var now = new Date(), today = ymd_(now);
     // a volunteer (no Beds24 booking) may check out any day: Out on a stay = leaves today
     var fits = function (x) { return x.bookId === id && (x.kind === (type === 'in' ? 'arrival' : 'departure') || (type === 'out' && x.house && x.kind === 'stay' && !body.undo)); };
+    if (type === 'noshow' && !body.undo && marks_(today)[id + '|out']) throw err_('bad_payload', 'Already marked Out: undo the Out first');
     var b = house_(today, false).filter(fits)[0];
     if (!b) b = house_(today, true).filter(fits)[0];
     if (!b) throw err_('not_found', 'This booking is not ' + (type === 'in' ? 'arriving' : 'leaving') + ' today any more: refresh');
@@ -555,7 +583,8 @@ var HK = (function () {
 
   // ---------- Staff App ----------
   function feed_(dayStr) {
-    var now = new Date(), today = ymd_(now), list = house_(dayStr, false), marks = marks_(dayStr), map = unitMap_();
+    var now = new Date(), today = ymd_(now), list = house_(dayStr, false), marks = marks_(dayStr), map = unitMap_(), guests = values_(GUESTS, 18);
+    setHere_(dayStr, list);
     var past = dayStr < today, noon = dayStr === today && hour_(now) >= AUTO_OUT_HOUR, needed = neededRooms_(list);
     var out = { date: dayStr, generatedAt: now.toISOString(), checkoutHour: CHECKOUT_HOUR, arrivals: [], departures: [], stays: [], units: rooms_(map) };
     list.forEach(function (b) {
@@ -566,8 +595,11 @@ var HK = (function () {
         out.arrivals.push(x);
       } else if (b.kind === 'departure') {
         var o = marks[b.bookId + '|out'];
-        var auto = !o && (past || (noon && needed[b.bookId]));
-        x.status = o ? 'checked_out' : auto ? 'checked_out_auto' : 'expected'; x.checkedOutAt = o ? iso_(o.at) : null;
+        // owner 02/01/2027: never checked in = nothing for the housekeeping (no late card, no cleaning, no bags) until the
+        // desk says the guest stayed (Out); "never came" (noshow) = no_stay for good.
+        var none = !o && (marks[b.bookId + '|noshow'] ? 'no_stay' : !everIn_(b, guests) ? 'never_in' : '');
+        var auto = !o && !none && (past || (noon && needed[b.bookId]));
+        x.status = o ? 'checked_out' : none ? none : auto ? 'checked_out_auto' : 'expected'; x.checkedOutAt = o ? iso_(o.at) : null;
         if (auto && !past) x.packBags = true; // the guest may still have things in the room: pack them, bring them to the reception
         out.departures.push(x);
       } else {
@@ -614,7 +646,7 @@ var HK = (function () {
 
   function handle(body, ui) {
     var a = String(body.action);
-    roots_ = null; moves_ = null;
+    roots_ = null; moves_ = null; everInTaps_ = null;
     if (a === 'hk_moves') return moves(body);
     if (a === 'hk_day') return day(body, ui);
     if (a === 'hk_bills') return bills(body, ui);

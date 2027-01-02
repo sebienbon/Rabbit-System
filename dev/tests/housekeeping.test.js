@@ -8,7 +8,7 @@ const ymd = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 const TODAY = ymd(Date.now()), YEST = ymd(Date.now() - 86400000), TOMORROW = ymd(Date.now() + 86400000), AGO3 = ymd(Date.now() - 3 * 86400000);
 const HOUR = Number(new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 13));
 
-function env0(house) {
+function env0(house, checkins) {
   const env = makeEnv({ sheets: { 'Entries': [['Date']], 'Entries Manual': [['Date']], 'New guest': [['']] } });
   env.ctx.UI_setup();
   env.book['UI_Users'].appendRow(['ayu', 'Ayu', 'staff', 'r1@x', 'pw', '', '', '']);
@@ -20,6 +20,12 @@ function env0(house) {
     { roomId: '460592', room: 'Bola Bola', unitId: '1', unit: '1' }] };
   env.ctx.CI_setup();
   env.ctx.HK_setup();
+  // owner 02/01/2027: a guest leaving today checked in once (else it is "never checked in"); `noCheckin: true` = never
+  if (checkins || house.some(b => b.noCheckin)) house.forEach(b => {
+    if (b.kind === 'arrival' || b.noCheckin || b.house) return;
+    const r = new Array(18).fill(''); r[2] = b.bookId; r[3] = b.name; r[4] = b.name; r[12] = 'checked in';
+    env.book['CI_Guests'].appendRow(r);
+  });
   return env;
 }
 const login = (env, u) => env.call({ action: 'login', username: u, password: 'pw', deviceId: 'dev-' + u }).token;
@@ -68,7 +74,7 @@ test('Out and In: one line each in CI_Moves, undo adds a line, twice the same ta
 });
 
 test('feed for the Staff App: needs the key, no personal data, statuses follow the taps', () => {
-  const env = env0(HOUSE), token = login(env, 'ayu'), key = env.props.HK_FEED_KEY;
+  const env = env0(HOUSE, true), token = login(env, 'ayu'), key = env.props.HK_FEED_KEY;
   assert.strictEqual(env.call({ action: 'hk_moves', key: 'wrong', date: TODAY }).error, 'forbidden');
   assert.strictEqual(env.call({ action: 'hk_moves', date: TODAY }).error, 'forbidden');
   let f = env.call({ action: 'hk_moves', key, date: TODAY });
@@ -88,7 +94,7 @@ test('feed for the Staff App: needs the key, no personal data, statuses follow t
 test('owner 26/12: an unmarked departure is taken as gone at 12:00 only when an arrival of today takes its bed / room', () => {
   const coming = { bookId: '7', name: 'Dan Next', room: 'Double inside building', roomId: '353330', unitId: '1', kind: 'arrival', arrival: TODAY, departure: TOMORROW, guests: 2 };
   const other = { bookId: '8', name: 'Eva Bed', room: 'Double inside building', roomId: '353330', unitId: '2', kind: 'arrival', arrival: TODAY, departure: TOMORROW, guests: 1 };
-  const env = env0(HOUSE.concat([coming])), key = env.props.HK_FEED_KEY, token = login(env, 'ayu');
+  const env = env0(HOUSE.concat([coming]), true), key = env.props.HK_FEED_KEY, token = login(env, 'ayu');
   let f = env.call({ action: 'hk_moves', key, date: TODAY });
   const anna = f.departures.find(d => d.guest === 'Anna Out');
   assert.strictEqual(anna.status, HOUR >= 12 ? 'checked_out_auto' : 'expected');
@@ -96,7 +102,7 @@ test('owner 26/12: an unmarked departure is taken as gone at 12:00 only when an 
   const d = env.call({ action: 'hk_day', token });
   assert.strictEqual(d.departures.find(x => x.name === 'Anna Out').needed, true);
   // another bed of the same room type is free for the newcomer: not needed, nothing by itself
-  const env2 = env0(HOUSE.concat([other]));
+  const env2 = env0(HOUSE.concat([other]), true);
   f = env2.call({ action: 'hk_moves', key: env2.props.HK_FEED_KEY, date: TODAY });
   assert.strictEqual(f.departures.find(x => x.guest === 'Anna Out').status, 'expected');
   assert.strictEqual(env2.call({ action: 'hk_day', token: login(env2, 'ayu') }).departures.find(x => x.name === 'Anna Out').needed, false);
@@ -467,4 +473,30 @@ test('owner 28/12 (Mirza, free stay): everybody in the house today is in the gue
   env.ctx.B24.house = () => { throw new Error('Beds24 down'); };
   env.call({ action: 'hk_day', token, fresh: true });
   assert.ok(env.call({ action: 'pull', token }).ok, 'Beds24 down: the list still comes');
+});
+
+test('owner 02/01/2027: a guest leaving today who never checked in: nothing for the housekeeping until the desk says', () => {
+  const ghost = { bookId: '5', name: 'Gina Ghost', room: 'Bola Bola', roomId: '460592', unitId: '1', kind: 'departure', arrival: AGO3, departure: TODAY, guests: 1, noCheckin: true };
+  const env = env0(HOUSE.concat([ghost])), token = login(env, 'ayu'), key = env.props.HK_FEED_KEY;
+  let d = env.call({ action: 'hk_day', token });
+  assert.strictEqual(d.departures.find(x => x.name === 'Gina Ghost').neverIn, true);
+  assert.ok(!d.departures.find(x => x.name === 'Anna Out').neverIn, 'checked in: a normal departure');
+  let f = env.call({ action: 'hk_moves', key, date: TODAY });
+  assert.strictEqual(f.departures.find(x => x.guest === 'Gina Ghost').status, 'never_in', 'no late card, no cleaning, no bags at 12:00');
+  assert.strictEqual(f.departures.find(x => x.guest === 'Anna Out').status, 'expected');
+  // "Never came"
+  d = env.call({ action: 'hk_mark', token, bookId: '5', type: 'noshow' });
+  const g = d.departures.find(x => x.name === 'Gina Ghost');
+  assert.ok(g.noshow && g.at && g.by === 'Ayu');
+  assert.strictEqual(env.call({ action: 'hk_moves', key, date: TODAY }).departures.find(x => x.guest === 'Gina Ghost').status, 'no_stay');
+  // undo, then "Stayed · Out" (the check-in was forgotten): a normal Out, the room is cleaned
+  env.call({ action: 'hk_mark', token, bookId: '5', type: 'noshow', undo: true });
+  assert.strictEqual(env.call({ action: 'hk_moves', key, date: TODAY }).departures.find(x => x.guest === 'Gina Ghost').status, 'never_in');
+  env.call({ action: 'hk_mark', token, bookId: '5', type: 'out' });
+  assert.strictEqual(env.call({ action: 'hk_moves', key, date: TODAY }).departures.find(x => x.guest === 'Gina Ghost').status, 'checked_out');
+  assert.strictEqual(env.call({ action: 'hk_mark', token, bookId: '5', type: 'noshow' }).error, 'bad_payload', 'already Out');
+  // an In tapped on the arrival day counts as a check-in
+  const env2 = env0([Object.assign({}, ghost)]);
+  env2.book['CI_Moves'].appendRow([new Date(), 'in', '5', 'Gina Ghost', 'Bola Bola', '1', 'Ayu', AGO3]);
+  assert.strictEqual(env2.call({ action: 'hk_moves', key: env2.props.HK_FEED_KEY, date: TODAY }).departures[0].status, 'expected');
 });

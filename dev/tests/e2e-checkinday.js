@@ -35,6 +35,7 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
       { bookId: '800003', name: 'Clara Moreau', room: DBL, roomId: '353330', unitId: '1', kind: 'departure', arrival: Y, departure: T, guests: 2, phone: '' },
       { bookId: '800004', name: 'Lucy anne harper', room: 'Single Room', roomId: '353950', unitId: '1', kind: 'departure', arrival: Y, departure: T, guests: 1, phone: '' },
       { bookId: '800030', name: 'Holly Parker', room: 'White House', roomId: '460597', unitId: '2', kind: 'departure', arrival: AGO3, departure: T, guests: 2, phone: '' },
+      { bookId: '800090', name: 'Nina Ghost', room: 'White House', roomId: '460597', unitId: '1', kind: 'departure', arrival: AGO3, departure: T, guests: 1, phone: '' }, // paid, never came (owner 02/01/2027)
       { bookId: '800010', name: 'tomas', room: DBL, roomId: '353330', unitId: '2', kind: 'stay', arrival: Y, departure: TM, guests: 1, phone: '' },
       { bookId: '800040', name: 'Jonas Weber', room: 'White House', roomId: '460597', unitId: '1', kind: 'stay', arrival: AGO3, departure: IN4, guests: 1, phone: '+43 660 0000000' },
       { bookId: '800020', name: 'Greta Lindqvist', room: 'Familly Rabbit Cave (female)', roomId: '353054', unitId: '1', kind: 'arrival', arrival: T, departure: TM, guests: 1, phone: '' },
@@ -88,11 +89,11 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
     step('Arriving today (left): Greta only — not the extension, not the guest of yesterday, not the room change — "1 to do"');
     assert.match(leaving, /Clara Moreau/); assert.match(leaving, /Lucy anne harper/); assert.match(leaving, /Holly Parker/);
     assert.doesNotMatch(leaving, /tomas|Jonas/);
-    assert.match(leaving, /Leaving today\s*3 to do/);
+    assert.match(leaving, /Leaving today\s*4 to do/);
     const box = s => desk.locator(s).boundingBox();
     const [ba, bd] = [await box('.ci .ciblk.arr'), await box('.ci .ciblk.dep')];
     assert.ok(bd.x > ba.x + ba.width - 2 && Math.abs(bd.y - ba.y) < 2, 'arrivals on the left, departures on the right, side by side');
-    step('Leaving today (right, beside the arrivals): Clara, Lucy, Holly — "3 to do"');
+    step('Leaving today (right, beside the arrivals): Clara, Lucy, Holly, Nina — "4 to do"');
     assert.doesNotMatch(all, /Arrived yesterday/, 'no "Arrived yesterday" anywhere');
     assert.doesNotMatch(all, /Marco Bianchi|Vanessa Sierra|Jonas Weber/, 'the other lists show their title only');
     const titles = await desk.locator('details.cifold > summary').allInnerTexts();
@@ -126,12 +127,24 @@ const T = ymd(Date.now()), Y = ymd(Date.now() - DAY), TM = ymd(Date.now() + DAY)
     await clara.locator('[data-hk="out"]').click();
     await desk.waitForSelector('.ci .ciblk.dep li.done');
     const dep2 = await text('.ci .ciblk.dep');
-    assert.match(dep2, /Leaving today\s*2 to do · 1 done/);
+    assert.match(dep2, /Leaving today\s*3 to do · 1 done/);
     assert.match(dep2, /Holly Parker[\s\S]*LEFT · 1[\s\S]*Clara Moreau[\s\S]*✓ Out/i, 'Clara is under "Left", below the guests still to go');
     await desk.locator('.ci .ciblk.dep li.done [data-undo]').click();
     await desk.waitForSelector('.ci .ciblk.dep li.done', { state: 'detached' });
-    assert.match(await text('.ci .ciblk.dep'), /Leaving today\s*3 to do/);
-    step('Out: the guest goes under "Left · 1" at the bottom, the title says "2 to do · 1 done"; Undo puts the line back');
+    assert.match(await text('.ci .ciblk.dep'), /Leaving today\s*4 to do/);
+    step('Out: the guest goes under "Left · 1" at the bottom, the title says "3 to do · 1 done"; Undo puts the line back');
+
+    // owner 02/01/2027: never checked in → "Never checked in", Stayed · Out / Never came
+    const nina = desk.locator('.ci .ciblk.dep li', { hasText: 'Nina Ghost' });
+    assert.match(await nina.innerText(), /Never checked in[\s\S]*Stayed · Out[\s\S]*Never came/);
+    assert.strictEqual(await desk.locator('.ci .ciblk.dep li', { hasText: 'Holly Parker' }).locator('text=Never checked in').count(), 0, 'checked in: the usual Out');
+    await nina.locator('[data-hk="noshow"]').first().click();
+    await desk.waitForSelector('.ci .ciblk.dep li.done');
+    assert.match(await text('.ci .ciblk.dep'), /Nina Ghost[\s\S]*✓ Never came/);
+    await desk.screenshot({ path: shots + '/checkinday-never-came.png' });
+    await desk.locator('.ci .ciblk.dep li.done [data-undo]').click();
+    await desk.waitForSelector('.ci .ciblk.dep li.done', { state: 'detached' });
+    step('never checked in: "Never checked in" with Stayed · Out / Never came; Never came puts the line under Left ("✓ Never came"), Undo brings it back');
 
     await desk.locator('details.cifold[data-fold="late"] > summary').click();
     await desk.waitForSelector('[data-book="800050"]', { state: 'visible' });
