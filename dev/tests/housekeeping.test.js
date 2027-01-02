@@ -500,3 +500,36 @@ test('owner 02/01/2027: a guest leaving today who never checked in: nothing for 
   env2.book['CI_Moves'].appendRow([new Date(), 'in', '5', 'Gina Ghost', 'Bola Bola', '1', 'Ayu', AGO3]);
   assert.strictEqual(env2.call({ action: 'hk_moves', key: env2.props.HK_FEED_KEY, date: TODAY }).departures[0].status, 'expected');
 });
+
+test('owner 02/01/2027 (semut): a phone past its departure: longer stay in Beds24 followed, known until the Out is recorded (30 days at most)', () => {
+  const k = 'd'.repeat(64), AGO2 = ymd(Date.now() - 2 * 86400000), IN2 = ymd(Date.now() + 2 * 86400000);
+  const crypto = require('crypto');
+  const setup = (house, dep) => {
+    const env = env0(house), r = new Array(18).fill('');
+    r[2] = '77'; r[3] = 'semut'; r[4] = 'semut'; r[5] = 'Single Room'; r[6] = AGO3; r[7] = dep; r[12] = 'checked in'; r[16] = 'Psemut';
+    r[8] = crypto.createHash('sha256').update('ci:' + k).digest('hex');
+    env.book['CI_Guests'].appendRow(r);
+    return env;
+  };
+  const who = env => env.call({ action: 'ci_whoami', key: k });
+  const move = (env, type, day) => env.book['CI_Moves'].appendRow([new Date(), type, '77', 'semut', 'Single Room', '1', 'Ayu', day]);
+  const stay = { bookId: '77', name: 'semut', room: 'Single Room', roomId: '353950', unitId: '1', kind: 'stay', arrival: AGO3, departure: IN2, guests: 1 };
+  // the stay was made longer by hand in Beds24
+  let env = setup([stay], AGO2);
+  assert.strictEqual(who(env).departure, IN2);
+  assert.strictEqual(env.book['CI_Guests'].data.find(r => r[2] === '77')[7], IN2, 'written: the next scans do not ask Beds24');
+  // left early (Out), the nights still in Beds24: unknown
+  env = setup([stay], YEST); move(env, 'out', YEST);
+  assert.strictEqual(who(env).error, 'unknown_device');
+  // not in Beds24 any more, no Out recorded: still known; not after an Out (an undone Out does not count)
+  env = setup([], YEST); assert.strictEqual(who(env).guest, 'semut');
+  move(env, 'out', YEST); assert.strictEqual(who(env).error, 'unknown_device');
+  move(env, 'undo_out', YEST); assert.strictEqual(who(env).guest, 'semut');
+  env = setup([], ymd(Date.now() - 10 * 86400000)); assert.strictEqual(who(env).guest, 'semut', 'ten days, no Out: still known');
+  const p = env.call({ action: 'ci_menu_pass', key: k, table: '5' });
+  assert.strictEqual(JSON.parse(env.props['CI_P_' + p.pass]).d, TODAY, 'the POS gets a date it accepts');
+  assert.strictEqual(who(setup([], ymd(Date.now() - 40 * 86400000))).error, 'unknown_device', 'safety net');
+  // Beds24 does not answer: the Out alone decides
+  env = setup([], YEST); env.ctx.B24.house = () => { throw new Error('down'); };
+  assert.strictEqual(who(env).guest, 'semut');
+});

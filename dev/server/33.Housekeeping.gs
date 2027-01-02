@@ -319,6 +319,30 @@ var HK = (function () {
     var id = String(b.bookId), root = rootOf_(id) || id;
     return (everInTaps_[id] || 0) > 0 || (everInTaps_[root] || 0) > 0;
   }
+  /**
+   * Owner 02/01/2027 (semut: stay made longer in Beds24 by hand, his phone "unknown" the day after the first departure):
+   * asked by 32.Checkin.gs for a phone whose departure has passed. until = the departure Beds24 has now for this booking
+   * (or the one it was extended into), '' when it is not in the house any more; out = marked Out at the desk.
+   * A booking itself marked Out does not count, even if Beds24 still has nights on it (left early).
+   */
+  function phoneStay(x) {
+    roots_ = null;
+    var today = ymd_(new Date()), book = String(x.book), rootOf = function (id) { return String(rootOf_(id) || id); }, outs = {};
+    var names = [nameKey_(x.name), nameKey_(x.bookName)].filter(String);
+    values_(MOVES, MOVES_HEAD.length).forEach(function (r) {
+      var t = String(r[1]), id = String(r[2]), d = r[7] instanceof Date ? ymd_(r[7]) : String(r[7]).slice(0, 10);
+      if (d < String(x.arrival)) return; // an Out of an earlier stay
+      if (t === 'out') outs[id] = nameKey_(r[3]); else if (t === 'undo_out') delete outs[id];
+    });
+    var until = '';
+    try {
+      house_(today, false).forEach(function (b) {
+        if (b.house || outs[b.bookId] !== undefined || rootOf(b.bookId) !== rootOf(book)) return;
+        if (String(b.departure) >= today && String(b.departure) > until) until = String(b.departure);
+      });
+    } catch (e) { /* Beds24 does not answer: the Out alone decides */ }
+    return { until: until, out: Object.keys(outs).some(function (id) { return rootOf(id) === rootOf(book) || names.indexOf(outs[id]) >= 0; }) };
+  }
   /** The names that can carry a bill for a booking (owner 11/12): its own + the people checked in on it. */
   function namesOf_(b, guests) {
     var names = [b.name];
@@ -687,7 +711,7 @@ var HK = (function () {
   }
   /** Something changed outside an In / Out (a volunteer's last day): the Staff App is told at once. */
   function changed() { push_(ymd_(new Date())); }
-  return { handle: handle, houseNames: houseNames, setup: setup, check: check, changed: changed, billsInfo: billsInfo, waMorning: waMorning, waTemplates: waTemplates, waTest: waTest, waSetup: waSetup };
+  return { handle: handle, houseNames: houseNames, phoneStay: phoneStay, setup: setup, check: check, changed: changed, billsInfo: billsInfo, waMorning: waMorning, waTemplates: waTemplates, waTest: waTest, waSetup: waSetup };
 })();
 
 /** Run once from the editor: tabs CI_Moves and Units, and the key the Staff App reads with (HK_FEED_KEY). */

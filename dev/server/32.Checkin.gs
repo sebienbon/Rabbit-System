@@ -270,20 +270,36 @@ var CHECKIN = (function () {
     });
   }
   /** For the menu (later): the guest this phone was checked in for, during the stay. */
+  /**
+   * The check-in of this phone. Owner 02/01/2027: the check-out recorded at the desk (Out) ends it, not the date. Once the
+   * date has passed, Beds24 is asked (stay made longer there by hand: the new departure is written here); else the phone
+   * stays known until the Out, 30 days at most (safety net for an Out never tapped). `open` false = a real stay only
+   * (extending needs nights in Beds24).
+   */
+  var NO_OUT_DAYS = 30;
+  function phoneRow_(hash, open) {
+    var today = ymd_(new Date());
+    var mine = rows_().filter(function (x) { return String(x[C.key]) === hash && String(x[C.status]) === ST.done; });
+    var r = mine.filter(function (x) { return !cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today; }).pop();
+    if (r) return r;
+    r = mine.pop();
+    if (!r || staffRow_(r) || ymd_(addDays_(cellYmd_(r[C.dep]), NO_OUT_DAYS)) < today || typeof HK === 'undefined' || !HK.phoneStay) return null;
+    var st = HK.phoneStay({ book: String(r[C.book]).replace(/^'/, ''), name: String(r[C.name]), bookName: String(r[C.bookName]), arrival: cellYmd_(r[C.arr]) });
+    if (st.until) {
+      var ch = {}; ch[C.dep] = st.until; ch[C.photoDel] = addDays_(st.until, PHOTO_DAYS);
+      lock_(function () { setCells_(r.rowNo, ch); }); r[C.dep] = st.until;
+      return r;
+    }
+    return open && !st.out ? r : null;
+  }
   function whoami(body) {
-    var hash = keyHash_(body.key), today = ymd_(new Date());
-    var r = rows_().filter(function (x) {
-      return String(x[C.key]) === hash && String(x[C.status]) === ST.done && (!cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today);
-    }).pop();
+    var r = phoneRow_(keyHash_(body.key), true);
     if (!r) throw err_('unknown_device', 'Please check in at the reception');
     return { guest: String(r[C.name]), room: String(r[C.room]), departure: cellYmd_(r[C.dep]), staff: staffRow_(r) };
   }
   /** Extension (34.Extend.gs): the booking this phone was checked in for (same rule as whoami). */
   function stayOf(key) {
-    var hash = keyHash_(key), today = ymd_(new Date());
-    var r = rows_().filter(function (x) {
-      return String(x[C.key]) === hash && String(x[C.status]) === ST.done && (!cellYmd_(x[C.dep]) || cellYmd_(x[C.dep]) >= today);
-    }).pop();
+    var hash = keyHash_(key), r = phoneRow_(hash, false);
     if (!r || staffRow_(r)) throw err_('unknown_device', 'Please see the reception'); // a staff phone has no stay to extend
     return { bookId: String(r[C.book]).replace(/^'/, ''), guest: String(r[C.name]), bookName: String(r[C.bookName]), room: String(r[C.room]),
       departure: cellYmd_(r[C.dep]), device: hash.slice(0, 16) };
@@ -410,8 +426,10 @@ var CHECKIN = (function () {
     var all = p.getProperties();
     Object.keys(all).forEach(function (k) { if (k.indexOf('CI_P_') === 0) { try { if (JSON.parse(all[k]).exp < now) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); } } });
     var code = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-    var table = text_(body.table, 20);
-    p.setProperty('CI_P_' + code, JSON.stringify({ g: guest.guest, r: guest.room, d: guest.departure, t: table, dev: hash.slice(0, 16), exp: now + PASS_MS, s: guest.staff ? 1 : 0 }));
+    var table = text_(body.table, 20), today = ymd_(new Date());
+    // date passed but no Out yet: the POS refuses a pass two days after its departure, so it is given today's
+    var until = guest.departure && guest.departure < today ? today : guest.departure;
+    p.setProperty('CI_P_' + code, JSON.stringify({ g: guest.guest, r: guest.room, d: until, t: table, dev: hash.slice(0, 16), exp: now + PASS_MS, s: guest.staff ? 1 : 0 }));
     return { pass: code, validMs: PASS_MS, guest: guest.guest, table: table, posUrl: p.getProperty('UI_POS_URL') || '' };
   }
   function menuVerify(body, ui) {
