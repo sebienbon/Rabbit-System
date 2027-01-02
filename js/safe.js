@@ -256,7 +256,7 @@ const tip = html => `<div class="sctip">${html}</div>`;
 function startHtml(st, sc, d) {
   const n = st.next;
   return `${stepsHtml(1)}
-    ${tip(`<b>When:</b> at the end of the month (sometimes of the week). To be done normally <b>at the shift handover</b>, so that if several receptionists are working, they can all count together.<br>
+    ${tip(`<b>When:</b> for the month, on the <b>1st at the shift handover (~14:00)</b>, never on the last day (the last evening must be in it). Sometimes also during the month. Always <b>at the shift handover</b>, so that if several receptionists are working, they can all count together.<br>
       <b>How:</b> open the safe and take everything out. Type here only the <b>tickets of money taken out</b> (cash supply, kasbon, other expense), one by one. The envelopes of shift closings and of the bar are already in the system: do not type them. Then count all the cash.
       You do not see what the system expects until you send it: count honestly, mistakes are normal and you will look for them after.`)}
     <dl class="scdl"><dt>Period</dt><dd>${n.first ? `from <input type="date" id="scFrom" value="${esc(sc.start.from || n.fromDay)}" max="${esc(st.today)}"> (first count)` : `since the last count (${esc(startWhen(n.from))})`} to now</dd>

@@ -71,9 +71,11 @@ const TEXT = {
   safe: {
     en: { title: 'Count of the safe', how: [
       'The <b>1st of the month at the shift handover (~14:00)</b>: tab <b>Cash box</b> › <b>Count the safe</b>, the two receptionists together (alone if you are alone).',
+      '<b>NOT on the last day of the month</b>: the last afternoon and evening must be in the count. A count done on the 31st does not close the month: it has to be done again on the 1st.',
       'This task ticks itself when the count is finished. The month is closed automatically the night after.'] },
     id: { title: 'Hitung brankas', how: [
       '<b>Tanggal 1 saat ganti shift (~14:00)</b>: tab <b>Cash box</b> › <b>Count the safe</b>, dua resepsionis bersama (sendiri kalau sendirian).',
+      '<b>JANGAN di hari terakhir bulan</b>: sore dan malam terakhir harus masuk hitungan. Hitungan tanggal 31 tidak menutup bulan: harus dihitung lagi tanggal 1.',
       'Tugas ini tercentang sendiri kalau hitungan selesai. Bulan ditutup otomatis malam berikutnya.'] },
   },
 };
@@ -83,7 +85,7 @@ const OPENS = { partners: { tab: 'sell', view: 'partners', en: 'Open Partners', 
 
 const W = {
   en: { soon: m => `Tomorrow is the last day of ${m}: you can already start the month-end tasks.`,
-    orange: (m, n) => `Last day of ${m}: ${n} month-end task${n > 1 ? 's' : ''} to do today.`,
+    orange: (m, n) => `Last day of ${m}: ${n} month-end task${n > 1 ? 's' : ''} to do today. The count of the safe: tomorrow, not today.`,
     first: (m, n) => `Today, at the shift handover (~14:00): count of the safe for ${m}.`,
     red: (m, n) => `${n} month-end task${n > 1 ? 's' : ''} of ${m} not done yet!`,
     open: 'Open the list', heading: m => `Month-end tasks · ${m}`, close: 'Close',
@@ -92,7 +94,7 @@ const W = {
     noNet: 'No Internet: nothing ticked. Try again when the connection is back.', unpaidNone: 'No unpaid guest bill now.',
     ticked: 'Ticked by', lang: 'Bahasa Indonesia', all: 'Everything is ticked. Thank you!', each: 'Ticked by:' },
   id: { soon: m => `Besok hari terakhir ${m}: tugas akhir bulan sudah bisa dimulai.`,
-    orange: (m, n) => `Hari terakhir ${m}: ${n} tugas akhir bulan untuk hari ini.`,
+    orange: (m, n) => `Hari terakhir ${m}: ${n} tugas akhir bulan untuk hari ini. Hitung brankas: besok, bukan hari ini.`,
     first: (m, n) => `Hari ini, saat ganti shift (~14:00): hitung brankas untuk ${m}.`,
     red: (m, n) => `${n} tugas akhir bulan ${m} belum selesai!`,
     open: 'Buka daftar', heading: m => `Tugas akhir bulan · ${m}`, close: 'Tutup',
